@@ -205,6 +205,7 @@ namespace Basis
                 name = $"Basis{label}Capture"
             };
             target.Create();
+            Basis.Scripts.Common.BasisProtectedTextures.Protect(target);
 
             Session = session;
             this.nextSegment = nextSegment;

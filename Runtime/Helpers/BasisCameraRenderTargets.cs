@@ -1,3 +1,4 @@
+using Basis.Scripts.Common;
 using UnityEngine;
 using UnityEngine.Rendering;
 public static class BasisCameraRenderTargets
@@ -14,12 +15,14 @@ public static class BasisCameraRenderTargets
         RenderTexture texture = new RenderTexture(new RenderTextureDescriptor(width, height, format, depth) { msaaSamples = msaaSamples, useMipMap = false, autoGenerateMips = false, sRGB = srgb });
         if (name != null) texture.name = name;
         texture.Create();
+        BasisProtectedTextures.Protect(texture);
         return texture;
     }
     public static RenderTexture CreateCube(int faceSize, int depth)
     {
         RenderTexture texture = new RenderTexture(faceSize, faceSize, depth, RenderTextureFormat.ARGBFloat) { dimension = TextureDimension.Cube, useMipMap = false, autoGenerateMips = false };
         texture.Create();
+        BasisProtectedTextures.Protect(texture);
         return texture;
     }
     public static void Release(ref RenderTexture texture)
@@ -40,6 +43,7 @@ public static class BasisCameraRenderTargets
         if (texture != null && texture.width == width && texture.height == height && texture.format == format) return;
         if (texture != null) Object.Destroy(texture);
         texture = new Texture2D(width, height, format, false);
+        BasisProtectedTextures.Protect(texture);
     }
     public static bool EnsureOverlay(ref RenderTexture overlay, RenderTexture source, string name)
     {
@@ -56,6 +60,7 @@ public static class BasisCameraRenderTargets
 
         overlay = new RenderTexture(descriptor) { name = name };
         overlay.Create();
+        BasisProtectedTextures.Protect(overlay);
         return true;
     }
     public static Material LoadOverlayMaterial(ref Material material, ref bool missing, string resource, string failure)

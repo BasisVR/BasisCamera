@@ -97,6 +97,7 @@ namespace Basis
                 name = "BasisPhotogrammetryCapture"
             };
             target.Create();
+            Basis.Scripts.Common.BasisProtectedTextures.Protect(target);
 
             pendingReadbacks.Clear();
             lock (frameLock) frames.Clear();
