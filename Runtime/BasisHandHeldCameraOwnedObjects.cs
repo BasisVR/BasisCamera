@@ -1,12 +1,14 @@
 using System.Collections.Generic;
+using Basis;
 using UnityEngine;
-public partial class BasisHandHeldCamera
+public partial class BasisHandHeldCamera : IBasisKeepAcrossWorldSwap
 {
     private readonly List<Transform> spawnedRoots = new List<Transform>(4);
     public void RegisterSpawnedObject(GameObject spawned)
     {
         if (spawned == null) return;
 
+        KeepAcrossWorldSwap(spawned);
         Transform root = spawned.transform;
         if (!spawnedRoots.Contains(root)) spawnedRoots.Add(root);
     }
@@ -15,6 +17,13 @@ public partial class BasisHandHeldCamera
         if (spawned == null) return;
 
         spawnedRoots.Remove(spawned.transform);
+    }
+    private static void KeepAcrossWorldSwap(GameObject spawned)
+    {
+        if (spawned != null && spawned.transform.parent == null && Application.isPlaying)
+        {
+            DontDestroyOnLoad(spawned);
+        }
     }
     public bool OwnsTransform(Transform candidate)
     {

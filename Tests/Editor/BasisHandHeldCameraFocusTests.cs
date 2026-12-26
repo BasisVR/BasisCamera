@@ -243,18 +243,6 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void AutoFocus_DoesNotDriveWhileTheStackIsFittedButFilmingNobody()
-        {
-            // A modifier can be fitted with the Subject slot on None — a dolly track needs no
-            // subject to run. Focus then falls back to the local player, which is the same shot-wide
-            // blur as holding the camera, so it must not drive here either.
-            _camera.SetPositionModifier(BasisCameraPositionModifier.DollyTrack);
-            _camera.SetSubjectModifier(BasisCameraSubjectModifier.None);
-
-            Assert.That(_camera.CanAutoFocusOnFollowSubject, Is.False);
-        }
-
-        [Test]
         public void AutoFocus_ReportsHavingNoSubject_OnlyWhileFollowSubjectIsSelected()
         {
             // The notice under the focus dropdown reads this, so it has to be false whenever the
@@ -274,14 +262,8 @@ namespace Basis.Tests.Camera
         public void AutoFocus_StopsReportingNoSubject_OnceTheStackFilmsSomebody()
         {
             _camera.autoFocusFollowSubject = true;
-            _camera.SetPositionModifier(BasisCameraPositionModifier.FollowSubject);
-            _camera.SetSubjectModifier(BasisCameraSubjectModifier.None);
-
-            Assert.That(_camera.Modifiers.positionModifier, Is.EqualTo(BasisCameraPositionModifier.FreeFly),
-                "Nobody to follow unfits Follow Subject rather than leaving it filming nobody.");
             Assert.That(_camera.AutoFocusHasNoSubject, Is.True);
 
-            _camera.SetSubjectModifier(BasisCameraSubjectModifier.FollowPlayer);
             _camera.SetPositionModifier(BasisCameraPositionModifier.FollowSubject);
 
             Assert.That(_camera.AutoFocusHasNoSubject, Is.False);

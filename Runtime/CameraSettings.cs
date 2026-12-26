@@ -16,7 +16,7 @@ public partial class BasisHandHeldCameraUI
         /// the film grading — grain shape, halation tint, vignette colour, split toning and lift.
         /// v12 added the Aim Along Track block.
         /// </summary>
-        public const int CurrentVersion = 13;
+        public const int CurrentVersion = 15;
         public int settingsVersion = CurrentVersion;
 
         public CameraSettings()
@@ -145,6 +145,8 @@ public partial class BasisHandHeldCameraUI
             flyTurnSpeed = 90f;
             flyMouseSensitivity = 0.5f;
             flyMomentum = true;
+            flyReturns = true;
+            flyReturnDelay = 2f;
             flyMovementFollowsPitch = true;
 
             vrHandFlyMoveDeadzone = 0.02f;
@@ -426,21 +428,15 @@ public partial class BasisHandHeldCameraUI
         /// </summary>
         public float detachedMarkerScale;
 
+        /// <summary>Puck sharing: 0 Local, 1 Shared (other players can grab the puck and fly the camera).</summary>
+        public int puckSharing;
+
         /// <summary>
         /// Whether a detached camera turned back toward you puts its feed up in front of it. Off is
         /// the zero fill and is what shipped before it existed, so an older file loads as the
         /// camera it was saved as and no version bump is owed.
         /// </summary>
         public bool puckLookAtPreview;
-
-        /// <summary>
-        /// Whether a playspace anchor rides your body rather than your playspace origin. Off is the
-        /// zero fill and is the steadier of the two, so an older file loads as the playspace anchor
-        /// it was written as. Which anchor is selected is deliberately not saved, for the same
-        /// reason a fitted follow was not: a camera that restored bolted to a vehicle from the last
-        /// world has nothing to be bolted to in this one.
-        /// </summary>
-        public bool anchorFollowsBody;
 
         // Capture-mode toggles.
         public bool capture360;
@@ -490,6 +486,9 @@ public partial class BasisHandHeldCameraUI
         /// in the constructor rather than migrated, so a file written before it existed still glides.
         /// </summary>
         public bool flyMomentum;
+
+        public bool flyReturns;
+        public float flyReturnDelay;
 
         /// <summary>
         /// On (the fixed behaviour), VR fly's forward/strafe follow wherever the lens is aimed,
@@ -627,7 +626,7 @@ public partial class BasisHandHeldCameraUI
         public int giMode;
         /// <summary>Index into <c>SMModuleGlobalIlluminationURP.SkinnedMeshesOptions</c> (Off / Proxy). Ray traced only.</summary>
         public int giSkinnedMeshes;
-        /// <summary>Index into <c>SMModuleGlobalIlluminationURP.LayersOptions</c> (Avatars / World / World And Avatars). Ray traced only.</summary>
+        /// <summary>Index into <c>SMModuleGlobalIlluminationURP.LayersOptions</c> (Avatars / World / World And Avatars / Avatar Glow). Ray traced only.</summary>
         public int giLayers;
         /// <summary>Index into <c>SMModuleGlobalIlluminationURP.QualityOptions</c> (Low / Medium / High / Ultra).</summary>
         public int giQuality;

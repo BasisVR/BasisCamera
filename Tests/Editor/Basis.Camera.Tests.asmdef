@@ -6,6 +6,7 @@
         "Basis Framework",
         "BasisNetworkCore",
         "BasisCommon",
+        "BasisSDK",
         "BasisGizmos",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.RenderPipelines.Universal.Runtime",

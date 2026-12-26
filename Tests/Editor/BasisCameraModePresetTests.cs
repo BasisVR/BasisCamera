@@ -281,13 +281,13 @@ namespace Basis.Tests.Camera
             _camera.ApplyCameraMode(BasisCameraMode.FollowMe);
             _camera.ApplyCameraMode(BasisCameraMode.Cinematic);
 
-            // Following and composing are no longer rival modes: Cinematic is Follow Subject in
-            // the position slot with Compose in the rotation slot, which is the coupling the
-            // modifier slots were introduced to remove.
+            // Following and soft framing are no longer rival modes: Cinematic is Follow Subject in
+            // the position slot with a soft Look At Subject in the rotation slot.
             Assert.That(_camera.Modifiers.positionModifier,
                 Is.EqualTo(BasisCameraPositionModifier.FollowSubject));
             Assert.That(_camera.Modifiers.rotationModifier,
-                Is.EqualTo(BasisCameraRotationModifier.Compose));
+                Is.EqualTo(BasisCameraRotationModifier.LookAtSubject));
+            Assert.That(_camera.Modifiers.lookAt.softness, Is.EqualTo(1f));
             Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace),
                 "Swapping modes must not drag the camera back to the hand.");
         }
@@ -349,7 +349,7 @@ namespace Basis.Tests.Camera
             // is the whole of what a restore re-arms. The modifier stack IS saved, so re-running
             // the preset here would overwrite the values the load had only just finished restoring.
             _camera.Modifiers.positionModifier = BasisCameraPositionModifier.Orbit;
-            _camera.Modifiers.rotationModifier = BasisCameraRotationModifier.Compose;
+            _camera.Modifiers.rotationModifier = BasisCameraRotationModifier.MatchSubject;
             _camera.Modifiers.follow.positionOffset = new Vector3(1.25f, 0.6f, 2.4f);
             _camera.autoFocusFollowSubject = true;
             _camera.useAutoLeveling = true;
@@ -362,7 +362,7 @@ namespace Basis.Tests.Camera
 
             Assert.That(_camera.Modifiers.positionModifier, Is.EqualTo(BasisCameraPositionModifier.Orbit),
                 "The loaded position modifier was overwritten by the preset's.");
-            Assert.That(_camera.Modifiers.rotationModifier, Is.EqualTo(BasisCameraRotationModifier.Compose),
+            Assert.That(_camera.Modifiers.rotationModifier, Is.EqualTo(BasisCameraRotationModifier.MatchSubject),
                 "The loaded rotation modifier was overwritten by the preset's.");
             Assert.That(_camera.Modifiers.follow.positionOffset, Is.EqualTo(new Vector3(1.25f, 0.6f, 2.4f)),
                 "The loaded follow offset was overwritten by the preset's.");
@@ -419,18 +419,6 @@ namespace Basis.Tests.Camera
                 Assert.That(descriptor.TitleKey, Is.Not.Null.And.Not.Empty);
                 Assert.That(descriptor.DescriptionKey, Is.Not.Null.And.Not.Empty);
             }
-        }
-
-        [Test]
-        public void AModeThatFilmsSomebodyBringsASubjectWithIt()
-        {
-            _camera.SetSubjectModifier(BasisCameraSubjectModifier.None);
-
-            _camera.ApplyCameraMode(BasisCameraMode.FollowMe);
-
-            Assert.That(_camera.Modifiers.subject.modifier, Is.EqualTo(BasisCameraSubjectModifier.FollowPlayer),
-                "Follow Me with nobody selected would otherwise sanitize itself back to a free camera.");
-            Assert.That(_camera.Modifiers.DrivesPosition, Is.True);
         }
     }
 }

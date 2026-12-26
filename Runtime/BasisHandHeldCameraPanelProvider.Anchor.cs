@@ -1,5 +1,7 @@
 using Unity.Scripting.LifecycleManagement;
 using System.Collections.Generic;
+using System.Globalization;
+using Basis.Cinematics;
 using UnityEngine;
 using CameraAnchorKind = BasisHandHeldCameraInteractable.CameraAnchorKind;
 using CameraPinSpace = BasisHandHeldCameraInteractable.CameraPinSpace;
@@ -7,36 +9,20 @@ using CameraPinSpace = BasisHandHeldCameraInteractable.CameraPinSpace;
 namespace Basis.BasisUI.HandHeldCamera
 {
     /// <summary>
-    /// Panel surface for the camera's anchor: which frame it sits in, and what carries it.
-    ///
-    /// <para>The anchor sits above the modifier slots because it is the frame they solve in. A
-    /// position modifier decides where the camera goes relative to its subject; the anchor decides
-    /// what the whole shot is bolted to, which is the difference between a tripod on the dock and a
-    /// tripod on the boat.</para>
+    /// The rows the two anchor modifiers read: what the camera rides or looks at, and how it is riding it. Both slots write
+    /// the one anchor, so only the first of them that reads it shows the picker.
     /// </summary>
     public partial class BasisHandHeldCameraPanelProvider
     {
-        /// <summary>
-        /// One entry per <see cref="CameraPinSpace"/>, in enum order — the dropdown reads its
-        /// selection back as an index into this.
-        /// </summary>
-        [NoAutoStaticsCleanup] private static readonly string[] AnchorSpaceKeys =
-        {
-            "camera.anchor.hand", "camera.anchor.playspace", "camera.anchor.world", "camera.anchor.attached",
-        };
-
-        private PanelSectionToggle _anchorSection;
-        private PanelElementDescriptor _anchorGroup;
-        private PanelDropdown _anchorDropdown;
         private PanelDropdown _anchorTargetDropdown;
-        private PanelToggle _anchorFollowsBodyToggle;
-        private PanelElementDescriptor _anchorStatus;
+        private PanelDropdown _aimAnchorTargetDropdown;
 
-        /// <summary>
-        /// Net ids behind the target rows, offset by the leading entries the list always carries.
-        /// Held rather than parsed back out of the entry, the way the follow roster does it.
-        /// </summary>
-        private readonly List<ushort> _anchorTargetIds = new List<ushort>();
+        private readonly List<BasisCameraPropTargets.Entry> _anchorTargetProps = new List<BasisCameraPropTargets.Entry>();
+        private int _anchorPropsVersion = -1;
+        private string _lastAnchorProp;
+
+        /// <summary>Counts spawns and removals, so each target list knows when its props are out of date.</summary>
+        private int _propsVersion;
 
         /// <summary>
         /// Whether the target dropdown has ever been given entries. The first build is never
@@ -46,335 +32,301 @@ namespace Basis.BasisUI.HandHeldCamera
         /// </summary>
         private bool _anchorTargetsBuilt;
 
-        private string _lastAnchorStatusText;
-        private string _lastAnchorObjectLabel;
         private CameraPinSpace _lastAnchorSpace = (CameraPinSpace)(-1);
 
         private const string AnchorTargetNoneKey = "camera.anchorTarget.none";
-        private const string AnchorTargetLocalKey = "camera.anchorTarget.local";
-        private const string AnchorTargetObjectEntry = "object";
+        private const string PropEntryPrefix = "prop:";
 
-        private void BuildAnchorGroup(RectTransform parent)
+        private void OnSpawnRegistryChanged(
+            BasisRuntimeSpawnRegistry.RegistryChangeType change, BasisRuntimeSpawnRegistry.SpawnInstance instance)
         {
-            _anchorSection = PanelSectionToggle.CreateNewEntry(parent);
-            _anchorGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
-                _anchorSection, parent, BasisLocalization.Get("camera.anchor"), false);
-            RectTransform content = _anchorGroup.ContentParent;
+            _propsVersion++;
+        }
 
-            _anchorDropdown = PanelDropdown.CreateNewEntry(content);
-            _anchorDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.anchor"));
-            _anchorDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.anchor.description"));
-            _anchorDropdown.AssignLocalizedEntries(
-                new List<string>(AnchorSpaceKeys), new List<string>(AnchorSpaceKeys));
-            _anchorDropdown.OnValueChanged = _ =>
-            {
-                int index = _anchorDropdown != null ? _anchorDropdown.Index : -1;
-                if (_activeCamera == null || index < 0 || index >= AnchorSpaceKeys.Length) return;
+        private void BuildAnchorRows(RectTransform content)
+        {
+            BasisRuntimeSpawnRegistry.OnRegistryChanged -= OnSpawnRegistryChanged;
+            BasisRuntimeSpawnRegistry.OnRegistryChanged += OnSpawnRegistryChanged;
+            _propsVersion++;
 
-                _activeCamera.SetAnchorSpace((CameraPinSpace)index);
-                RefreshAnchorVisibility();
-            };
+            _anchorTargetDropdown = BuildAnchorTargetDropdown(content);
+        }
 
-            _anchorFollowsBodyToggle = Favouritable(PanelToggle.CreateNewEntry(content), "camera.anchorFollowsBody");
-            _anchorFollowsBodyToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.anchorFollowsBody"));
-            _anchorFollowsBodyToggle.Descriptor.SetTooltip(
-                BasisLocalization.Get("camera.anchorFollowsBody.description"));
-            _anchorFollowsBodyToggle.OnValueChanged = v =>
-            {
-                if (_activeCamera != null) _activeCamera.anchorFollowsBody = v;
-            };
-
-            _anchorTargetDropdown = PanelDropdown.CreateNewEntry(content);
-            _anchorTargetDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.anchorTarget"));
-            _anchorTargetDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.anchorTarget.description"));
-            _anchorTargetDropdown.OnValueChanged = _ => OnAnchorTargetPicked();
-
-            RectTransform pickRow = PanelElementDescriptor.BuildActionRow(content, "CameraAnchorPickRow");
-
-            PanelButton surfaceButton = PanelButton.CreateNew(pickRow);
-            surfaceButton.Descriptor.SetTitle(BasisLocalization.Get("camera.anchorToSurface"));
-            surfaceButton.Descriptor.SetTooltip(BasisLocalization.Get("camera.anchorToSurface.description"));
-            surfaceButton.OnClicked += () =>
-            {
-                _activeCamera?.TryAnchorToSurfaceBelow();
-                RefreshAnchorVisibility();
-            };
-
-            PanelButton viewButton = PanelButton.CreateNew(pickRow);
-            viewButton.Descriptor.SetTitle(BasisLocalization.Get("camera.anchorToView"));
-            viewButton.Descriptor.SetTooltip(BasisLocalization.Get("camera.anchorToView.description"));
-            viewButton.OnClicked += () =>
-            {
-                _activeCamera?.TryAnchorToViewTarget();
-                RefreshAnchorVisibility();
-            };
-
-            // Under the controls it reports on, because what an anchor is actually riding is not
-            // visible from any of them: a picked object is named nowhere else, and a target that
-            // has gone away leaves every control reading exactly as it did while it worked.
-            _anchorStatus = BuildRecordingStatusCard(content, "camera.anchor.status", "camera.anchor.status.none");
-
-            RefreshAnchorTargets();
-            RefreshAnchorVisibility();
+        private PanelDropdown BuildAnchorTargetDropdown(RectTransform content)
+        {
+            PanelDropdown dropdown = PanelDropdown.CreateNewEntry(content);
+            dropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.anchorTarget"));
+            dropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.anchorTarget.description"));
+            dropdown.OnValueChanged = _ => OnAnchorTargetPicked(dropdown);
+            _anchorTargetsBuilt = false;
+            return dropdown;
         }
 
         /// <summary>
-        /// Applies a target-dropdown selection. Row 0 is "nothing", which is a world anchor by
-        /// another name; the object row is only ever present while an object is already anchored,
-        /// so selecting it changes nothing rather than re-running a pick the user did not ask for.
+        /// Applies a target-dropdown selection. Row 0 is "nothing", which leaves the camera holding
+        /// where it is.
         /// </summary>
-        private void OnAnchorTargetPicked()
+        private void OnAnchorTargetPicked(PanelDropdown dropdown)
         {
-            if (_activeCamera == null || _anchorTargetDropdown == null) return;
+            if (_activeCamera == null) return;
 
-            List<string> entries = _anchorTargetDropdown.Entries;
-            int index = _anchorTargetDropdown.Index;
+            List<string> entries = dropdown.Entries;
+            int index = dropdown.Index;
             if (entries == null || index < 0 || index >= entries.Count) return;
 
             string entry = entries[index];
-            if (entry == AnchorTargetObjectEntry) return;
-
             if (entry == AnchorTargetNoneKey)
             {
                 _activeCamera.ClearAnchorTarget();
             }
-            else if (entry == AnchorTargetLocalKey)
+            else if (entry.StartsWith(PropEntryPrefix, System.StringComparison.Ordinal))
             {
-                _activeCamera.SetAnchorToPlayer(0, false);
-            }
-            else
-            {
-                int row = index - LeadingAnchorRows(entries);
-                if (row >= 0 && row < _anchorTargetIds.Count)
-                {
-                    _activeCamera.SetAnchorToPlayer(_anchorTargetIds[row], true);
-                }
+                _activeCamera.SetAnchorToProp(entry.Substring(PropEntryPrefix.Length));
             }
 
-            RefreshAnchorVisibility();
+            _activeCamera.SettleAnchorFrame();
+            SeedAnchorTargets();
+            RefreshAnchorRows();
         }
 
-        /// <summary>How many rows sit above the remotes: the object row when present, nothing, and Me.</summary>
-        private static int LeadingAnchorRows(List<string> entries)
-            => entries != null && entries.Count > 0 && entries[0] == AnchorTargetObjectEntry ? 3 : 2;
+        private static bool IsOpen(PanelDropdown dropdown)
+            => dropdown != null && dropdown.DropdownComponent != null && dropdown.DropdownComponent.IsExpanded;
+
+        private void SeedAnchorTargets()
+        {
+            List<string> entries = _anchorTargetDropdown?.Entries;
+            if (entries == null || entries.Count == 0 || _activeCamera == null) return;
+
+            string selected = entries[SelectedAnchorRow(entries)];
+            _anchorTargetDropdown.SetValueWithoutNotify(selected);
+            _aimAnchorTargetDropdown?.SetValueWithoutNotify(selected);
+        }
 
         /// <summary>
-        /// Rebuilds the target list against the live roster. Same rules as the follow roster: never
+        /// Rebuilds the target list against the spawned props. Same rules as the follow roster: never
         /// while the list is open, and the first build is unconditional.
         /// </summary>
         private void RefreshAnchorTargets()
         {
             if (_anchorTargetDropdown == null || _activeCamera == null) return;
 
-            if (_anchorTargetDropdown.DropdownComponent != null &&
-                _anchorTargetDropdown.DropdownComponent.IsExpanded) return;
+            if (IsOpen(_anchorTargetDropdown) || IsOpen(_aimAnchorTargetDropdown)) return;
 
-            var remotes = Basis.Scripts.Networking.BasisNetworkPlayers.RemotePlayers;
-            bool hasObject = _activeCamera.AnchorKind == CameraAnchorKind.Object;
+            bool propsChanged = _anchorPropsVersion != _propsVersion;
+            if (propsChanged)
+            {
+                _anchorPropsVersion = _propsVersion;
+                BasisCameraPropTargets.Collect(_anchorTargetProps);
+            }
 
-            if (_anchorTargetsBuilt && !AnchorRosterChanged(remotes, hasObject)) return;
+            if (_anchorTargetsBuilt && !propsChanged)
+            {
+                if (_lastAnchorProp != _activeCamera.AnchorPropId)
+                {
+                    _lastAnchorProp = _activeCamera.AnchorPropId;
+                    SeedAnchorTargets();
+                }
+                return;
+            }
             _anchorTargetsBuilt = true;
 
-            _anchorTargetIds.Clear();
             var entries = new List<string>();
             var labels = new List<string>();
 
-            if (hasObject)
-            {
-                entries.Add(AnchorTargetObjectEntry);
-                labels.Add(_activeCamera.AnchorLabel);
-            }
-
-            _lastAnchorObjectLabel = hasObject ? _activeCamera.AnchorLabel : null;
-
             entries.Add(AnchorTargetNoneKey);
             labels.Add(BasisLocalization.Get(AnchorTargetNoneKey));
-            entries.Add(AnchorTargetLocalKey);
-            labels.Add(BasisLocalization.Get(AnchorTargetLocalKey));
 
-            foreach (var pair in remotes)
+            for (int Index = 0; Index < _anchorTargetProps.Count; Index++)
             {
-                if (pair.Value == null) continue;
-                _anchorTargetIds.Add(pair.Key);
-            }
-
-            // A ConcurrentDictionary enumerates in bucket order, which reshuffles as players come
-            // and go. Net id is stable and is join order.
-            _anchorTargetIds.Sort();
-
-            for (int Index = 0; Index < _anchorTargetIds.Count; Index++)
-            {
-                ushort id = _anchorTargetIds[Index];
-                entries.Add(id.ToString());
-                labels.Add(remotes.TryGetValue(id, out var remote) && !string.IsNullOrEmpty(remote.SafeDisplayName)
-                    ? remote.SafeDisplayName
-                    : BasisLocalization.Get("camera.anchorTarget.player", id));
+                entries.Add(PropEntryPrefix + _anchorTargetProps[Index].Id);
+                labels.Add(_anchorTargetProps[Index].Label);
             }
 
             _anchorTargetDropdown.AssignEntries(entries, labels);
-            _anchorTargetDropdown.SetValueWithoutNotify(entries[SelectedAnchorRow(entries)]);
-            ForceLayoutRebuild(_anchorGroup);
+            _aimAnchorTargetDropdown?.AssignEntries(new List<string>(entries), new List<string>(labels));
+            SeedAnchorTargets();
+            ForceLayoutRebuild(_positionGroup);
+            ForceLayoutRebuild(_rotationGroup);
         }
 
         private int SelectedAnchorRow(List<string> entries)
+            => Mathf.Max(0, entries.IndexOf(PropEntryPrefix + _activeCamera.AnchorPropId));
+
+        private void RefreshAnchorRows()
         {
-            switch (_activeCamera.AnchorKind)
-            {
-                case CameraAnchorKind.Object:
-                    return 0;
+            BasisCameraModifierStack stack = Stack;
+            if (_activeCamera == null || stack == null) return;
 
-                case CameraAnchorKind.Player:
-                    if (!_activeCamera.AnchorPlayerIsRemote)
-                    {
-                        return entries.IndexOf(AnchorTargetLocalKey);
-                    }
+            RefreshAnchorTargets();
 
-                    int row = _anchorTargetIds.IndexOf(_activeCamera.AnchorPlayerId);
-                    return row >= 0 ? LeadingAnchorRows(entries) + row : entries.IndexOf(AnchorTargetNoneKey);
+            bool rides = stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor;
 
-                default:
-                    return entries.IndexOf(AnchorTargetNoneKey);
-            }
+            _anchorTargetDropdown?.gameObject.SetActive(rides);
+            _aimAnchorTargetDropdown?.gameObject.SetActive(!rides && stack.rotationModifier == BasisCameraRotationModifier.LookAtAnchor);
+
+            ForceLayoutRebuild(_positionGroup);
+            ForceLayoutRebuild(_rotationGroup);
         }
 
-        private bool AnchorRosterChanged(
-            System.Collections.Concurrent.ConcurrentDictionary<ushort, Basis.Scripts.BasisSdk.Players.BasisRemotePlayer> remotes,
-            bool hasObject)
-        {
-            List<string> entries = _anchorTargetDropdown.Entries;
-            if (entries == null) return true;
-
-            // The object row carries a name that is not a key, so it has to be rebuilt when the
-            // anchored object changes as well as when it appears or goes.
-            bool listedObject = entries.Count > 0 && entries[0] == AnchorTargetObjectEntry;
-            if (listedObject != hasObject) return true;
-            if (hasObject && _lastAnchorObjectLabel != _activeCamera.AnchorLabel) return true;
-
-            int live = 0;
-            foreach (var pair in remotes)
-            {
-                if (pair.Value == null) continue;
-                if (live >= _anchorTargetIds.Count || !remotes.ContainsKey(_anchorTargetIds[live])) return true;
-                live++;
-            }
-
-            return live != _anchorTargetIds.Count;
-        }
-
-        /// <summary>
-        /// Shows only the controls the selected anchor reads, and reports what it is riding.
-        ///
-        /// <para>Follows-body belongs to whichever anchor resolves the local player, which is the
-        /// playspace anchor and an attached one pointed at yourself — the same setting either way,
-        /// so it follows the anchor rather than being duplicated per anchor.</para>
-        /// </summary>
-        private void RefreshAnchorVisibility()
-        {
-            if (_activeCamera == null) return;
-
-            CameraPinSpace space = _activeCamera.PinSpace;
-            bool attached = space == CameraPinSpace.Attached;
-            bool ridesLocalPlayer = space == CameraPinSpace.PlaySpace ||
-                (attached && _activeCamera.AnchorKind == CameraAnchorKind.Player && !_activeCamera.AnchorPlayerIsRemote);
-
-            _anchorFollowsBodyToggle?.gameObject.SetActive(ridesLocalPlayer);
-            _anchorTargetDropdown?.gameObject.SetActive(attached);
-            _anchorStatus?.gameObject.SetActive(attached);
-
-            RefreshAnchorStatus();
-            ForceLayoutRebuild(_anchorGroup);
-        }
-
-        private void RefreshAnchorStatus()
-        {
-            if (_anchorStatus == null || _activeCamera == null) return;
-
-            string text;
-            if (_activeCamera.AnchorTargetLost)
-            {
-                text = BasisLocalization.Get("camera.anchor.status.lost");
-            }
-            else
-            {
-                switch (_activeCamera.AnchorKind)
-                {
-                    case CameraAnchorKind.Object:
-                        text = BasisLocalization.Get("camera.anchor.status.riding") + " " + _activeCamera.AnchorLabel;
-                        break;
-
-                    case CameraAnchorKind.Player:
-                        text = BasisLocalization.Get("camera.anchor.status.riding") + " " +
-                               (_activeCamera.AnchorPlayerIsRemote
-                                   ? AnchorPlayerName(_activeCamera.AnchorPlayerId)
-                                   : BasisLocalization.Get(AnchorTargetLocalKey));
-                        break;
-
-                    default:
-                        text = BasisLocalization.Get("camera.anchor.status.none");
-                        break;
-                }
-            }
-
-            if (_lastAnchorStatusText == text) return;
-            _lastAnchorStatusText = text;
-            _anchorStatus.SetDescription(text);
-        }
-
-        private static string AnchorPlayerName(ushort netId)
-            => Basis.Scripts.Networking.BasisNetworkPlayers.RemotePlayers.TryGetValue(netId, out var remote) &&
-               remote != null && !string.IsNullOrEmpty(remote.SafeDisplayName)
-                ? remote.SafeDisplayName
-                : BasisLocalization.Get("camera.anchorTarget.player", netId);
-
-        /// <summary>
-        /// Re-seeds the anchor dropdown when something else has moved it — a camera mode applied,
-        /// flight armed, or an anchored object destroyed under the panel. Gated on the value
-        /// actually moving, and refused while the list is open.
-        /// </summary>
-        private void TickAnchorSection()
+        /// <summary>Follows an anchor moved by something else: a camera mode applied, or a prop destroyed under the panel.</summary>
+        private void TickAnchorRows()
         {
             if (_activeCamera == null) return;
 
             RefreshAnchorTargets();
 
-            CameraPinSpace space = _activeCamera.PinSpace;
-            if (_lastAnchorSpace != space)
+            if (_lastAnchorSpace != _activeCamera.PinSpace)
             {
-                _lastAnchorSpace = space;
-                if (_anchorDropdown != null &&
-                    (_anchorDropdown.DropdownComponent == null || !_anchorDropdown.DropdownComponent.IsExpanded))
-                {
-                    _anchorDropdown.SetValueWithoutNotify(AnchorSpaceKeys[(int)space]);
-                }
-
-                RefreshAnchorVisibility();
+                _lastAnchorSpace = _activeCamera.PinSpace;
+                RefreshAnchorRows();
             }
-
-            SyncToggle(_anchorFollowsBodyToggle, _activeCamera.anchorFollowsBody, ref _lastAnchorFollowsBody);
-            RefreshAnchorStatus();
         }
 
-        private bool? _lastAnchorFollowsBody;
+        // ---- A camera placed by numbers ----------------------------------------------------------
+
+        [NoAutoStaticsCleanup] private static readonly string[] CustomPositionKeys =
+        {
+            "camera.customPositionX", "camera.customPositionY", "camera.customPositionZ",
+        };
+        [NoAutoStaticsCleanup] private static readonly string[] CustomRotationKeys =
+        {
+            "camera.customTilt", "camera.customPan", "camera.customRoll",
+        };
+
+        private readonly PanelTextField[] _customPositionFields = new PanelTextField[3];
+        private readonly PanelSlider[] _customRotationSliders = new PanelSlider[3];
+        private Vector3 _shownPosition;
+        private Vector3 _shownRotation;
+        private Vector3 _shownAnchorOffset;
+
+        private void BuildCustomPositionRows(RectTransform content)
+        {
+            for (int Index = 0; Index < CustomPositionKeys.Length; Index++)
+            {
+                int axis = Index;
+                PanelTextField field = PanelTextField.CreateNewEntry(content);
+                field.Descriptor.SetTitle(BasisLocalization.Get(CustomPositionKeys[axis]));
+                field.Descriptor.SetTooltip(BasisLocalization.Get("camera.customPosition.description"));
+                field.OnValueChanged = text => OnCustomPositionTyped(axis, text);
+                _customPositionFields[axis] = field;
+            }
+            _shownPosition = Unshown;
+        }
+
+        /// <summary>A number moves the camera; anything else is put back to where it stands.</summary>
+        private void OnCustomPositionTyped(int axis, string text)
+        {
+            if (Stack == null) return;
+
+            if (float.TryParse(text?.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) && float.IsFinite(value))
+            {
+                if (text != FormatPosition(Stack.placement.position[axis]))
+                {
+                    Stack.placement.position[axis] = value;
+                    _activeCamera.PlaceCamera(true, false);
+                }
+            }
+            _shownPosition = Unshown;
+        }
+
+        private void BuildCustomRotationRows(RectTransform content)
+        {
+            for (int Index = 0; Index < CustomRotationKeys.Length; Index++)
+            {
+                int axis = Index;
+                float limit = axis == 0 ? 90f : 180f;
+                PanelSlider slider = PanelSlider.CreateNew(content);
+                slider.SetSliderSettings(PanelSlider.SliderSettings.Degrees(
+                    BasisLocalization.Get(CustomRotationKeys[axis]), -limit, limit, false, 1));
+                slider.OnValueChanged = v =>
+                {
+                    if (Stack == null) return;
+                    Stack.placement.rotation[axis] = v;
+                    _activeCamera.PlaceCamera(false, true);
+                };
+                _customRotationSliders[axis] = slider;
+            }
+            _shownRotation = Unshown;
+        }
+
+        private static Vector3 Unshown => new Vector3(float.NaN, float.NaN, float.NaN);
+
+        private static string FormatPosition(float metres) => metres.ToString("0.##", CultureInfo.InvariantCulture);
+
+        private void RefreshPlacementRows()
+        {
+            BasisCameraModifierStack stack = Stack;
+            if (stack == null) return;
+
+            for (int Index = 0; Index < 3; Index++)
+            {
+                _customPositionFields[Index]?.gameObject.SetActive(stack.positionModifier == BasisCameraPositionModifier.Custom);
+                _customRotationSliders[Index]?.gameObject.SetActive(stack.rotationModifier == BasisCameraRotationModifier.Custom);
+            }
+            _shownPosition = Unshown;
+            _shownRotation = Unshown;
+            _shownAnchorOffset = Unshown;
+            TickPlacementRows();
+        }
+
+        /// <summary>Follows the camera as it is flown or carried. A field being typed in is left alone.</summary>
+        private void TickPlacementRows()
+        {
+            BasisCameraModifierStack stack = Stack;
+            if (stack == null) return;
+
+            if (stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor && _shownAnchorOffset != stack.placement.anchorOffset)
+            {
+                _shownAnchorOffset = stack.placement.anchorOffset;
+                _placeOffsetXSlider?.SetValueWithoutNotify(_shownAnchorOffset.x);
+                _placeOffsetYSlider?.SetValueWithoutNotify(_shownAnchorOffset.y);
+                _placeOffsetZSlider?.SetValueWithoutNotify(_shownAnchorOffset.z);
+            }
+
+            if (stack.positionModifier == BasisCameraPositionModifier.Custom && _shownPosition != stack.placement.position && !TypingPosition())
+            {
+                _shownPosition = stack.placement.position;
+                for (int Index = 0; Index < 3; Index++)
+                {
+                    _customPositionFields[Index]?.SetValueWithoutNotify(FormatPosition(_shownPosition[Index]));
+                }
+            }
+
+            if (stack.rotationModifier == BasisCameraRotationModifier.Custom && _shownRotation != stack.placement.rotation)
+            {
+                _shownRotation = stack.placement.rotation;
+                for (int Index = 0; Index < 3; Index++)
+                {
+                    _customRotationSliders[Index]?.SetValueWithoutNotify(_shownRotation[Index]);
+                }
+            }
+        }
+
+        private bool TypingPosition()
+        {
+            for (int Index = 0; Index < 3; Index++)
+            {
+                PanelTextField field = _customPositionFields[Index];
+                if (field != null && field._inputField != null && field._inputField.isFocused)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         private void ClearAnchorReferences()
         {
-            _anchorSection = null;
-            _anchorGroup = null;
-            _anchorDropdown = null;
+            System.Array.Clear(_customPositionFields, 0, _customPositionFields.Length);
+            System.Array.Clear(_customRotationSliders, 0, _customRotationSliders.Length);
             _anchorTargetDropdown = null;
-            _anchorFollowsBodyToggle = null;
-            _anchorStatus = null;
-            _anchorTargetIds.Clear();
+            _aimAnchorTargetDropdown = null;
+            BasisRuntimeSpawnRegistry.OnRegistryChanged -= OnSpawnRegistryChanged;
+            _anchorTargetProps.Clear();
+            _anchorPropsVersion = -1;
+            _lastAnchorProp = null;
             _anchorTargetsBuilt = false;
-            _lastAnchorStatusText = null;
-            _lastAnchorObjectLabel = null;
-            _lastAnchorFollowsBody = null;
             _lastAnchorSpace = (CameraPinSpace)(-1);
         }
-
-#if UNITY_INCLUDE_TESTS
-        public static string[] AnchorSpaceKeysForTest => AnchorSpaceKeys;
-
-#endif
     }
 }

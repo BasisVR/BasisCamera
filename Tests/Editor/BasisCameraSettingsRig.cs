@@ -237,7 +237,6 @@ namespace Basis.Tests.Camera
                 detachedMarker = (int)BasisCameraDetachedMarker.Gizmo,
                 detachedMarkerScale = 1.75f,
                 puckLookAtPreview = true,
-                anchorFollowsBody = true,
                 capture360 = true,
                 useAutoLeveling = true,
                 cameraRoll = true,
@@ -260,6 +259,7 @@ namespace Basis.Tests.Camera
                 flyTurnSpeed = 120f,
                 flyMouseSensitivity = 0.8f,
                 flyMomentum = false,
+                flyReturns = false,
                 flyMovementFollowsPitch = false,
                 showFlyOnMainMenu = true,
                 vrLeftHandFlyEnabled = true,
@@ -320,7 +320,7 @@ namespace Basis.Tests.Camera
             BasisCameraModifierStack stack = new BasisCameraModifierStack
             {
                 positionModifier = BasisCameraPositionModifier.Orbit,
-                rotationModifier = BasisCameraRotationModifier.Compose,
+                rotationModifier = BasisCameraRotationModifier.LookAtSubject,
             };
 
             stack.follow.positionOffset = new Vector3(1.25f, 0.6f, 2.4f);
@@ -328,6 +328,7 @@ namespace Basis.Tests.Camera
             stack.follow.damping = new Vector3(0.11f, 0.22f, 0.33f);
             stack.follow.lateralTracking = 0.8f;
             stack.follow.teleportDistance = 14f;
+            stack.follow.direction = 35f;
 
             stack.framing.directionOffset = new Vector3(2.1f, 0.9f, 3.7f);
             stack.framing.bindingMode = BasisCameraBindingMode.SimpleFollow;
@@ -337,6 +338,7 @@ namespace Basis.Tests.Camera
             stack.framing.maxDistance = 15f;
             stack.framing.usesZoom = true;
             stack.framing.teleportDistance = 16f;
+            stack.framing.direction = -70f;
 
             stack.dolly.position = 3.5f;
             stack.dolly.mode = BasisCameraDollyMode.Play;
@@ -356,6 +358,7 @@ namespace Basis.Tests.Camera
 
             stack.lookAt.rotationOffset = new Vector3(11f, -23f, 0f);
             stack.lookAt.damping = new Vector3(0.15f, 0.25f, 0.35f);
+            stack.lookAt.softness = 0.65f;
 
             stack.compose.rotationOffset = new Vector3(4f, -6f, 2f);
             stack.compose.composer.screenX = 0.35f;
@@ -374,6 +377,10 @@ namespace Basis.Tests.Camera
 
             stack.trackAim.rotationOffset = new Vector3(6f, -14f, 3f);
             stack.trackAim.damping = new Vector3(0.18f, 0.28f, 0.38f);
+
+            stack.placement.anchorOffset = new Vector3(0.7f, 1.3f, -2.1f);
+            stack.placement.position = new Vector3(4.5f, 2.25f, -7.5f);
+            stack.placement.rotation = new Vector3(12f, -35f, 4f);
 
             stack.lookAhead.time = 0.4f;
             stack.lookAhead.limit = 3.5f;
@@ -404,6 +411,7 @@ namespace Basis.Tests.Camera
 
             stack.subject.modifier = BasisCameraSubjectModifier.TargetGroup;
             stack.subject.aimPoint = BasisCameraAimPoint.Head;
+            stack.subject.facing = BasisCameraFacing.Head;
             stack.subject.anchorToBody = false;
             stack.subject.aimHeightOffset = -0.35f;
             stack.subject.framingRadius = 0.8f;

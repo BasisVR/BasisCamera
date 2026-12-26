@@ -49,10 +49,13 @@ public partial class BasisHandHeldCamera
         CameraMode = resolved;
         return true;
     }
+    /// <summary>What a mode saved while the camera could still ride its player holds.</summary>
+    private const CameraPinSpace PlaySpaceBeforeProps = (CameraPinSpace)1;
     internal void ApplyPlacement(CameraPinSpace pin, BasisCameraModifierStack stack)
     {
         if (stack != null) ApplyModifierStack(stack);
-        if (pin < CameraPinSpace.HandHeld || pin > CameraPinSpace.Attached) pin = CameraPinSpace.HandHeld;
+        if (pin == PlaySpaceBeforeProps) pin = CameraPinSpace.WorldSpace;
+        if (!System.Enum.IsDefined(typeof(CameraPinSpace), pin)) pin = CameraPinSpace.HandHeld;
         if (pin == CameraPinSpace.Attached && AnchorKind == CameraAnchorKind.None) pin = CameraPinSpace.WorldSpace;
         SetAnchorSpace(pin);
     }
@@ -61,6 +64,7 @@ public partial class BasisHandHeldCamera
         if (BasisCameraModePresets.TryGet(mode, out BasisCameraModePreset preset))
         {
             PinSpace = preset.Pin;
+            SettleAnchorFrame();
             ComparedMode = mode;
         }
 

@@ -78,6 +78,8 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         RenderPipelineManager.endCameraRendering += OnEndCameraRendering;
         BasisDeviceManagement.OnBootModeChanged += OnBootModeChanged;
         BasisLocalCameraDriver.RenderSettingsApplied += SyncBackgroundFromMainCamera;
+        BasisLocalCameraDriver.ClipPlanesApplied += MatchMainCameraClipPlanes;
+        MatchMainCameraClipPlanes();
 
         if (BasisLocalCameraDriver.HasInstance) BasisLocalCameraDriver.Instance.ExitThirdPerson();
 
@@ -91,6 +93,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         if (this == null || !BasisNetworkConnection.LocalPlayerIsConnected) return;
         GetNetworkedMarkerPose(out Vector3 pipPos, out Quaternion pipRot);
         BasisNetworkPIPCameraDriver.SendPIPState(true, pipPos, pipRot);
+        BasisNetworkPIPCameraDriver.SetLocalPuckShared(PuckShareLive, true);
     }
     public new void Start()
     {
@@ -103,6 +106,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         SMModuleGlobalIlluminationURP.UnregisterCamera(captureCamera);
 #endif
         BasisNetworkPlayer.OnLocalPlayerJoined -= AnnouncePipOnJoin;
+        BasisNetworkPIPCameraDriver.SetLocalPuckShared(false);
         if (BasisNetworkConnection.LocalPlayerIsConnected) BasisNetworkPIPCameraDriver.SendPIPState(false, Vector3.zero, Quaternion.identity);
 
         BasisHandHeldCameraReticle.Release();
@@ -148,6 +152,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         RenderPipelineManager.endCameraRendering -= OnEndCameraRendering;
         BasisDeviceManagement.OnBootModeChanged -= OnBootModeChanged;
         BasisLocalCameraDriver.RenderSettingsApplied -= SyncBackgroundFromMainCamera;
+        BasisLocalCameraDriver.ClipPlanesApplied -= MatchMainCameraClipPlanes;
         OnPickupUse.RemoveListener(OnPickupUseCapture);
 
         base.OnDestroy();
@@ -199,6 +204,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         TickGifRecorder();
         TickVideoRecorder();
         TickPhotogrammetry();
+        UpdateBodyInTheWay();
         UpdateOnPropUIVisibility();
         TickFocusRack();
         UpdateAutoFocus();
@@ -209,9 +215,20 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
 
         if (BasisNetworkConnection.LocalPlayerIsConnected)
         {
+            BasisNetworkPIPCameraDriver.SetLocalPuckShared(PuckShareLive);
             GetNetworkedMarkerPose(out Vector3 pos, out Quaternion rot);
             BasisNetworkPIPCameraDriver.SendPIPPosition(pos, rot);
         }
+    }
+    private void MatchMainCameraClipPlanes()
+    {
+        Camera main = BasisLocalCameraDriver.CameraInstance;
+        if (main == null)
+        {
+            return;
+        }
+        captureCamera.nearClipPlane = main.nearClipPlane;
+        captureCamera.farClipPlane = main.farClipPlane;
     }
     private new void OnBootModeChanged(string obj) => RefreshDirectToScreen();
     private static async void UnRegisterLoadedNetID(string loadedNetId)
