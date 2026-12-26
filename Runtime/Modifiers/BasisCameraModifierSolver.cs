@@ -16,6 +16,10 @@ namespace Basis.Cinematics
         /// <summary>Low-pass rate for the measured lateral speed, so a single-frame spike cannot slam the offset.</summary>
         public const float LateralTrackingSpeedSmoothing = 8f;
 
+        public const float TurnDamping = 1.2f, TurnSettledDegrees = 0.01f, DirectionDamping = 0.35f;
+
+        public const float FaceCaughtUpDegrees = 1f;
+
         public static BasisCameraPose Solve(BasisCameraModifierStack stack, BasisCameraModifierState state,
             in BasisCameraSolveContext context)
         {
@@ -60,6 +64,9 @@ namespace Basis.Cinematics
             }
 
             float fov = context.Fov;
+
+            bool operating = context.OperatorMove != Vector3.zero || context.OperatorYaw != 0f || context.OperatorPitch != 0f;
+            state.OperatorIdle = operating ? 0f : state.OperatorIdle + deltaTime;
 
             SolvePosition(stack, state, context, subject, anchor, scale, deltaTime, ref fov);
 
@@ -154,8 +161,81 @@ namespace Basis.Cinematics
         public const float OperatorLevelDamping = 0.35f;
         public const float OperatorMaxPitch = 89f;
 
+        public static bool CommitOperatorOffset(BasisCameraModifierStack stack, BasisCameraModifierState state, Vector3 cameraPosition)
+        {
+            if (stack.positionModifier != BasisCameraPositionModifier.FollowSubject || !state.HasFollowFrame || state.OperatorOffset == Vector3.zero)
+            {
+                return false;
+            }
+            Vector3 local = Quaternion.Inverse(state.FollowFrame) * (cameraPosition - state.FollowAnchor) / Mathf.Max(1e-4f, state.FollowScale);
+            local.x /= Mathf.Max(1e-3f, 1f - state.FollowCloseIn);
+            stack.follow.positionOffset = local;
+            state.OperatorOffset = Vector3.zero;
+            state.Position = cameraPosition;
+            return true;
+        }
+
         public static bool HoldsOperatorPosition(BasisCameraPositionModifier modifier)
-            => modifier == BasisCameraPositionModifier.FreeFly || modifier == BasisCameraPositionModifier.LockedOff;
+            => modifier == BasisCameraPositionModifier.FreeFly || modifier == BasisCameraPositionModifier.LockedOff ||
+               modifier == BasisCameraPositionModifier.AttachedToAnchor || modifier == BasisCameraPositionModifier.Custom;
+
+        public static bool HoldsOperatorRotation(BasisCameraRotationModifier modifier)
+            => modifier == BasisCameraRotationModifier.Hold || modifier == BasisCameraRotationModifier.Custom;
+
+        /// <summary>
+        /// Stands the camera where the fitted slots' numbers say, in the frame it sits in: the anchor's while it rides one, else the world's.
+        /// </summary>
+        public static void Place(BasisCameraModifierStack stack, BasisCameraModifierState state, Vector3 framePosition, Quaternion frameRotation, bool position, bool rotation)
+        {
+            if (position && stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor)
+            {
+                state.Position = framePosition + frameRotation * stack.placement.anchorOffset;
+                state.PreviousPosition = state.Position;
+            }
+            else if (position && stack.positionModifier == BasisCameraPositionModifier.Custom)
+            {
+                state.Position = stack.placement.position;
+                state.PreviousPosition = state.Position;
+            }
+            if (rotation && stack.rotationModifier == BasisCameraRotationModifier.Custom)
+            {
+                state.Rotation = frameRotation * Quaternion.Euler(stack.placement.rotation);
+            }
+        }
+
+        /// <summary>Reads the numbers back from where the solve left the camera, so flying or carrying it moves them too.</summary>
+        public static void ReadPlacement(BasisCameraModifierStack stack, BasisCameraModifierState state, Vector3 framePosition, Quaternion frameRotation)
+        {
+            if (stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor)
+            {
+                KeepUnlessMoved(ref stack.placement.anchorOffset, Quaternion.Inverse(frameRotation) * (state.Position - framePosition));
+            }
+            else if (stack.positionModifier == BasisCameraPositionModifier.Custom)
+            {
+                KeepUnlessMoved(ref stack.placement.position, state.Position);
+            }
+            if (stack.rotationModifier != BasisCameraRotationModifier.Custom)
+            {
+                return;
+            }
+            Quaternion local = Quaternion.Inverse(frameRotation) * state.Rotation;
+            if (Quaternion.Angle(local, Quaternion.Euler(stack.placement.rotation)) > PlacementAngleTolerance)
+            {
+                Vector3 euler = local.eulerAngles;
+                stack.placement.rotation = new Vector3(Mathf.DeltaAngle(0f, euler.x), Mathf.DeltaAngle(0f, euler.y), Mathf.DeltaAngle(0f, euler.z));
+            }
+        }
+
+        private const float PlacementTolerance = 0.001f;
+        private const float PlacementAngleTolerance = 0.1f;
+
+        private static void KeepUnlessMoved(ref Vector3 kept, Vector3 now)
+        {
+            if ((kept - now).sqrMagnitude > PlacementTolerance * PlacementTolerance)
+            {
+                kept = now;
+            }
+        }
 
         private static Vector3 ApplyOperatorPosition(BasisCameraModifierState state, in BasisCameraSolveContext context, bool holdsOperatorPosition, float deltaTime)
         {
@@ -167,7 +247,14 @@ namespace Basis.Cinematics
                 state.OperatorOffset = Vector3.zero;
                 return state.Position;
             }
-            state.OperatorOffset = move != Vector3.zero ? state.OperatorOffset + move : BasisCameraDamping.Approach(state.OperatorOffset, Vector3.zero, OperatorReleaseDamping, deltaTime);
+            if (move != Vector3.zero)
+            {
+                state.OperatorOffset += move;
+            }
+            else if (state.OperatorIdle >= context.OperatorReturnDelay)
+            {
+                state.OperatorOffset = BasisCameraDamping.Approach(state.OperatorOffset, Vector3.zero, OperatorReleaseDamping, deltaTime);
+            }
             state.Position = basePosition + state.OperatorOffset;
             return basePosition;
         }
@@ -176,7 +263,7 @@ namespace Basis.Cinematics
         {
             float yaw = context.OperatorYaw, pitch = context.OperatorPitch;
             bool steering = yaw != 0f || pitch != 0f;
-            if (stack.rotationModifier == BasisCameraRotationModifier.Hold)
+            if (HoldsOperatorRotation(stack.rotationModifier))
             {
                 state.OperatorYawOffset = 0f;
                 state.OperatorPitchOffset = 0f;
@@ -191,7 +278,7 @@ namespace Basis.Cinematics
                 state.OperatorYawOffset = BasisCameraDamping.NormalizeAngle(state.OperatorYawOffset + yaw);
                 state.OperatorPitchOffset += pitch;
             }
-            else
+            else if (state.OperatorIdle >= context.OperatorReturnDelay)
             {
                 state.OperatorYawOffset = BasisCameraDamping.Approach(state.OperatorYawOffset, 0f, OperatorReleaseDamping, deltaTime);
                 state.OperatorPitchOffset = BasisCameraDamping.Approach(state.OperatorPitchOffset, 0f, OperatorReleaseDamping, deltaTime);
@@ -410,6 +497,8 @@ namespace Basis.Cinematics
             in BasisCameraSolveContext context, in BasisCameraSubject subject, Vector3 anchor, float scale,
             float deltaTime, ref float fov)
         {
+            bool followed = state.HasFollowFrame;
+            state.HasFollowFrame = false;
             if (HoldsOperatorPosition(stack.positionModifier))
             {
                 state.ResetSubjectHistory();
@@ -428,10 +517,26 @@ namespace Basis.Cinematics
                 case BasisCameraPositionModifier.FollowSubject:
                 {
                     Vector3 offset = stack.follow.positionOffset;
-                    offset.x *= 1f - MeasureLateralCloseIn(stack, state, subject, anchor, deltaTime);
+                    float closeIn = MeasureLateralCloseIn(stack, state, subject, anchor, deltaTime);
+                    offset.x *= 1f - closeIn;
 
-                    Quaternion frame = ResolveBindingFrame(stack.follow.bindingMode, subject, state.Position, anchor, offset);
+                    Quaternion frame = stack.follow.bindingMode switch
+                    {
+                        BasisCameraBindingMode.SubjectYaw => SmoothTurn(state, subject.Yaw, TurnDamping, deltaTime),
+                        BasisCameraBindingMode.FaceSubject => FaceTurn(state, stack.follow, subject.Yaw, deltaTime),
+                        _ => ResolveBindingFrame(stack.follow.bindingMode, subject, state.Position, anchor, offset),
+                    };
+                    frame = SwingAround(state, frame, stack.follow.bindingMode, stack.follow.direction, deltaTime);
                     Vector3 target = anchor + frame * (offset * scale);
+                    if (followed)
+                    {
+                        state.OperatorOffset = frame * BasisCameraDamping.Conjugate(state.FollowFrame) * state.OperatorOffset;
+                    }
+                    state.FollowAnchor = anchor;
+                    state.FollowFrame = frame;
+                    state.FollowScale = scale;
+                    state.FollowCloseIn = closeIn;
+                    state.HasFollowFrame = true;
 
                     ApproachOrSnap(state, target, frame, stack.follow.damping, stack.follow.teleportDistance * scale, deltaTime);
                     break;
@@ -439,8 +544,11 @@ namespace Basis.Cinematics
 
                 case BasisCameraPositionModifier.FrameSubject:
                 {
-                    Quaternion frame = ResolveBindingFrame(stack.framing.bindingMode, subject, state.Position, anchor,
+                    BasisCameraSubject faced = subject;
+                    faced.Yaw = SteadyFacing(stack, state, subject, deltaTime);
+                    Quaternion frame = ResolveBindingFrame(stack.framing.bindingMode, faced, state.Position, anchor,
                         stack.framing.directionOffset);
+                    frame = SwingAround(state, frame, stack.framing.bindingMode, stack.framing.direction, deltaTime);
                     Vector3 direction = frame * (stack.framing.directionOffset * scale);
                     Vector3 target;
 
@@ -486,7 +594,7 @@ namespace Basis.Cinematics
                     orbit.heading = state.Heading;
                     orbit.verticalAxis = state.VerticalAxis;
 
-                    state.Position = BasisCameraOrbital.SolvePosition(anchor, subject.Yaw, orbit, scale);
+                    state.Position = BasisCameraOrbital.SolvePosition(anchor, SteadyFacing(stack, state, subject, deltaTime), orbit, scale);
                     state.ResetSubjectHistory();
                     break;
                 }
@@ -587,6 +695,88 @@ namespace Basis.Cinematics
             state.LastAnchor = anchor;
             state.HasLastAnchor = true;
             return closeIn;
+        }
+
+        public static float YawDegrees(Quaternion yaw) => BasisCameraDamping.NormalizeAngle(2f * Mathf.Atan2(yaw.y, yaw.w) * Mathf.Rad2Deg);
+
+        /// <summary>
+        /// Swings a binding frame round to the picked angle. The angle itself is eased, so a big change of it carries the camera
+        /// around the subject rather than straight through them.
+        /// </summary>
+        private static Quaternion SwingAround(BasisCameraModifierState state, Quaternion frame, BasisCameraBindingMode mode, float direction, float deltaTime)
+        {
+            if (!state.HasDirection)
+            {
+                state.Direction = direction;
+                state.HasDirection = true;
+            }
+            state.Direction = BasisCameraOrbital.DampHeading(state.Direction, direction, DirectionDamping, deltaTime);
+            return mode == BasisCameraBindingMode.SimpleFollow || state.Direction == 0f ? frame : frame * BasisCameraDamping.Yaw(state.Direction);
+        }
+
+        /// <summary>The subject's forward for the modifiers that take it as it comes. A head glances about where a body does not, so its heading is eased first.</summary>
+        private static Quaternion SteadyFacing(BasisCameraModifierStack stack, BasisCameraModifierState state, in BasisCameraSubject subject, float deltaTime)
+        {
+            if (stack.subject.facing != BasisCameraFacing.Head)
+            {
+                state.HasHeadYaw = false;
+                return subject.Yaw;
+            }
+            float target = YawDegrees(subject.Yaw);
+            state.HeadYaw = state.HasHeadYaw ? BasisCameraOrbital.DampHeading(state.HeadYaw, target, TurnDamping, deltaTime) : target;
+            state.HasHeadYaw = true;
+            return BasisCameraDamping.Yaw(state.HeadYaw);
+        }
+
+        private static Quaternion SmoothTurn(BasisCameraModifierState state, Quaternion subjectYaw, float dampTime, float deltaTime)
+        {
+            float target = YawDegrees(subjectYaw);
+            if (!state.HasTurnYaw)
+            {
+                state.TurnYaw = target;
+                state.HasTurnYaw = true;
+            }
+            float residual = BasisCameraDamping.NormalizeAngle(target - state.TurnYaw);
+            state.TurnYaw = Mathf.Abs(residual) <= TurnSettledDegrees ? target : BasisCameraDamping.NormalizeAngle(state.TurnYaw + BasisCameraDamping.Damp(residual, dampTime, deltaTime));
+            return BasisCameraDamping.Yaw(state.TurnYaw);
+        }
+
+        private static Quaternion FaceTurn(BasisCameraModifierState state, in BasisCameraFollowSettings follow, Quaternion subjectYaw, float deltaTime)
+        {
+            float subject = YawDegrees(subjectYaw);
+            if (!state.HasFaceYaw)
+            {
+                state.FaceYaw = subject;
+                state.FaceTarget = subject;
+                state.FaceOutside = 0f;
+                state.FaceFollowing = false;
+                state.HasFaceYaw = true;
+            }
+            if (state.FaceFollowing)
+            {
+                state.FaceTarget = subject;
+                if (Mathf.Abs(BasisCameraDamping.NormalizeAngle(subject - state.FaceYaw)) <= FaceCaughtUpDegrees)
+                {
+                    state.FaceFollowing = false;
+                    state.FaceOutside = 0f;
+                }
+            }
+            else if (Mathf.Abs(BasisCameraDamping.NormalizeAngle(subject - state.FaceTarget)) > follow.faceDeadZone)
+            {
+                state.FaceOutside += deltaTime;
+                if (state.FaceOutside >= follow.faceDelay)
+                {
+                    state.FaceFollowing = true;
+                    state.FaceTarget = subject;
+                }
+            }
+            else
+            {
+                state.FaceOutside = 0f;
+            }
+            float residual = BasisCameraDamping.NormalizeAngle(state.FaceTarget - state.FaceYaw);
+            state.FaceYaw = Mathf.Abs(residual) <= TurnSettledDegrees ? state.FaceTarget : BasisCameraDamping.NormalizeAngle(state.FaceYaw + BasisCameraDamping.Damp(residual, follow.faceSmoothing, deltaTime));
+            return BasisCameraDamping.Yaw(state.FaceYaw);
         }
 
         private static void ApproachOrSnap(BasisCameraModifierState state, Vector3 target, Quaternion frame,
@@ -691,10 +881,21 @@ namespace Basis.Cinematics
             return lookPoint + offset / desiredDistance * state.OcclusionDistance;
         }
 
+        private static void SolveLookAt(BasisCameraModifierStack stack, BasisCameraModifierState state, Vector3 point, float deltaTime)
+        {
+            Vector3 toTarget = point - state.Position;
+            if (toTarget.sqrMagnitude < 1e-8f)
+            {
+                return;
+            }
+            Quaternion target = OffsetAim(Quaternion.LookRotation(toTarget.normalized, Vector3.up), stack.lookAt.rotationOffset);
+            state.Rotation = ApproachAim(state.Rotation, target, stack.lookAt.damping, deltaTime);
+        }
+
         private static void SolveRotation(BasisCameraModifierStack stack, BasisCameraModifierState state,
             in BasisCameraSolveContext context, in BasisCameraSubject subject, Vector3 lookPoint, float fov, float deltaTime)
         {
-            if (stack.rotationModifier == BasisCameraRotationModifier.Hold)
+            if (HoldsOperatorRotation(stack.rotationModifier))
             {
                 return;
             }
@@ -708,6 +909,15 @@ namespace Basis.Cinematics
                 return;
             }
 
+            if (stack.rotationModifier == BasisCameraRotationModifier.LookAtAnchor)
+            {
+                if (context.HasAnchorPoint)
+                {
+                    SolveLookAt(stack, state, context.AnchorPoint, deltaTime);
+                }
+                return;
+            }
+
             if (!subject.Valid)
             {
                 return;
@@ -718,34 +928,32 @@ namespace Basis.Cinematics
                 case BasisCameraRotationModifier.MatchSubject:
                 {
                     Quaternion target = subject.Yaw * EulerOrIdentity(stack.matchSubject.rotationOffset);
-                    state.Rotation = BasisCameraDamping.ApproachRotation(state.Rotation, target, stack.matchSubject.damping, deltaTime);
+                    state.Rotation = ApproachAim(state.Rotation, target, stack.matchSubject.damping, deltaTime);
                     return;
                 }
 
                 case BasisCameraRotationModifier.LookAtSubject:
-                {
-                    Vector3 toTarget = lookPoint - state.Position;
-                    if (toTarget.sqrMagnitude < 1e-8f)
-                    {
-                        return;
-                    }
-                    Quaternion target = Quaternion.LookRotation(toTarget.normalized, Vector3.up) *
-                        EulerOrIdentity(stack.lookAt.rotationOffset);
-                    state.Rotation = BasisCameraDamping.ApproachRotation(state.Rotation, target, stack.lookAt.damping, deltaTime);
-                    return;
-                }
-
-                case BasisCameraRotationModifier.Compose:
                 default:
                 {
-                    bool hasOffset = stack.compose.rotationOffset != Vector3.zero;
-                    Quaternion extra = hasOffset ? Quaternion.Euler(stack.compose.rotationOffset) : Quaternion.identity;
+                    if (!stack.AimsSoftly)
+                    {
+                        SolveLookAt(stack, state, lookPoint, deltaTime);
+                        return;
+                    }
 
-                    Quaternion current = hasOffset ? state.Rotation * BasisCameraDamping.Conjugate(extra) : state.Rotation;
+                    Vector3 offset = stack.lookAt.rotationOffset;
+                    bool hasOffset = offset != Vector3.zero;
+                    // The pan turns about the world's up, so a tilted shot keeps its horizon.
+                    Quaternion pan = BasisCameraDamping.Yaw(offset.y);
+                    Quaternion extra = Quaternion.Euler(offset.x, 0f, offset.z);
+
+                    Quaternion current = hasOffset
+                        ? BasisCameraDamping.Conjugate(pan) * state.Rotation * BasisCameraDamping.Conjugate(extra)
+                        : state.Rotation;
                     Quaternion composed = BasisCameraComposer.Solve(state.Position, current, lookPoint,
-                        fov, context.Aspect, stack.compose.composer, Vector3.up, deltaTime);
+                        fov, context.Aspect, stack.SoftenedComposer(), Vector3.up, deltaTime);
 
-                    state.Rotation = hasOffset ? composed * extra : composed;
+                    state.Rotation = hasOffset ? pan * composed * extra : composed;
                     return;
                 }
             }
@@ -782,12 +990,55 @@ namespace Basis.Cinematics
             // line, which it answers by cutting to identity. Deriving the reference from the axis
             // the camera is already banked on instead carries it through vertical the way a tilt
             // does, rather than snapping the shot round at the steepest part of the move.
-            Vector3 up = Mathf.Abs(tangent.y) > 0.999f
-                ? Vector3.Cross(tangent, state.Rotation * Vector3.right)
-                : Vector3.up;
+            if (Mathf.Abs(tangent.y) > 0.999f)
+            {
+                Vector3 up = Vector3.Cross(tangent, state.Rotation * Vector3.right);
+                Quaternion climb = Quaternion.LookRotation(tangent, up) * EulerOrIdentity(stack.trackAim.rotationOffset);
+                state.Rotation = BasisCameraDamping.ApproachRotation(state.Rotation, climb, stack.trackAim.damping, deltaTime);
+                return;
+            }
 
-            Quaternion target = Quaternion.LookRotation(tangent, up) * EulerOrIdentity(stack.trackAim.rotationOffset);
-            state.Rotation = BasisCameraDamping.ApproachRotation(state.Rotation, target, stack.trackAim.damping, deltaTime);
+            Quaternion target = OffsetAim(Quaternion.LookRotation(tangent, Vector3.up), stack.trackAim.rotationOffset);
+            state.Rotation = ApproachAim(state.Rotation, target, stack.trackAim.damping, deltaTime);
+        }
+
+        /// <summary>
+        /// A level aim turned by its offset: the shot points where the offset puts it and only the
+        /// offset's own roll banks it. A pan about the tilted camera's up tips the horizon by itself.
+        /// </summary>
+        private static Quaternion OffsetAim(Quaternion aim, Vector3 offset)
+        {
+            if (offset == Vector3.zero)
+            {
+                return aim;
+            }
+            return BasisHandHeldCameraInteractable.LevelHorizon(aim * Quaternion.Euler(offset.x, offset.y, 0f)) *
+                BasisCameraDamping.Roll(offset.z);
+        }
+
+        /// <summary>
+        /// The per-axis damp with the bank on the roll time alone: turned in the camera's frame, a
+        /// pitched camera's pan and tilt bank it on their way. Straight up or down there is no
+        /// horizon to keep, and the damp stands as it is.
+        /// </summary>
+        private static Quaternion ApproachAim(Quaternion current, Quaternion target, Vector3 dampTime, float deltaTime)
+        {
+            Quaternion next = BasisCameraDamping.ApproachRotation(current, target, dampTime, deltaTime);
+            if (AimsVertically(current) || AimsVertically(target) || AimsVertically(next))
+            {
+                return next;
+            }
+            float bank = BankOf(current);
+            bank += BasisCameraDamping.Damp(BasisCameraDamping.NormalizeAngle(BankOf(target) - bank), dampTime.z, deltaTime);
+            return BasisHandHeldCameraInteractable.LevelHorizon(next) * BasisCameraDamping.Roll(bank);
+        }
+
+        private static bool AimsVertically(Quaternion rotation) => Mathf.Abs((rotation * Vector3.forward).y) > 0.999f;
+
+        private static float BankOf(Quaternion rotation)
+        {
+            Quaternion bank = BasisCameraDamping.Conjugate(BasisHandHeldCameraInteractable.LevelHorizon(rotation)) * rotation;
+            return BasisCameraDamping.NormalizeAngle(2f * Mathf.Atan2(bank.z, bank.w) * Mathf.Rad2Deg);
         }
 
         private static Quaternion EulerOrIdentity(Vector3 euler)

@@ -131,7 +131,7 @@ namespace Basis.Tests.Camera
 
             zeroed.Sanitize();
 
-            Assert.That(zeroed.follow.positionOffset, Is.EqualTo(new Vector3(0.5f, 0f, 1.4f)));
+            Assert.That(zeroed.follow.positionOffset, Is.EqualTo(new Vector3(0f, 0f, 1.4f)));
             Assert.That(zeroed.follow.teleportDistance, Is.EqualTo(10f).Within(1e-4f));
             Assert.That(zeroed.DrivesAnything, Is.False);
         }
@@ -159,20 +159,23 @@ namespace Basis.Tests.Camera
             Action<BasisCameraModifierStack>[] perturbations =
             {
                 s => s.subject.modifier = BasisCameraSubjectModifier.FixedPoint,
-                s => s.subject.aimPoint = BasisCameraAimPoint.FullBody,
+                s => s.subject.aimPoint = BasisCameraAimPoint.LeftHand,
+                s => s.subject.facing = BasisCameraFacing.Body,
                 s => s.subject.anchorToBody = !s.subject.anchorToBody,
                 s => s.subject.groupIncludesLocal = !s.subject.groupIncludesLocal,
                 s => s.subject.aimHeightOffset += 1f,
                 s => s.subject.framingRadius += 0.5f,
                 s => s.subject.fixedPoint += Vector3.one,
                 s => s.positionModifier = BasisCameraPositionModifier.LockedOff,
-                s => s.rotationModifier = BasisCameraRotationModifier.LookAtSubject,
+                s => s.rotationModifier = BasisCameraRotationModifier.MatchSubject,
                 s => s.AddEffect(BasisCameraEffectModifier.AvoidOcclusion),
                 s => s.follow.positionOffset += Vector3.one,
                 s => s.follow.bindingMode = BasisCameraBindingMode.SubjectYaw,
                 s => s.follow.damping += Vector3.one,
                 s => s.follow.lateralTracking = 0.1f,
                 s => s.follow.teleportDistance += 5f,
+                s => s.follow.direction += 10f,
+                s => s.framing.direction += 10f,
                 s => s.framing.directionOffset += Vector3.one,
                 s => s.framing.screenFraction = 0.9f,
                 s => s.framing.usesZoom = !s.framing.usesZoom,
@@ -195,7 +198,7 @@ namespace Basis.Tests.Camera
                 s => s.orbit.bottom = new BasisCameraOrbitRig(9f, 9f),
                 s => s.lookAt.rotationOffset += Vector3.one,
                 s => s.lookAt.damping += Vector3.one,
-                s => s.compose.rotationOffset += Vector3.one,
+                s => s.lookAt.softness = 0.2f,
                 s => s.compose.composer.screenX = 0.9f,
                 s => s.compose.composer.screenY = 0.9f,
                 s => s.compose.composer.deadZoneWidth = 0.9f,
@@ -377,27 +380,45 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void NobodyToFilmUnfitsEverythingThatNeedsSomebody()
+        public void ASavedCameraThatFilmedNobodyFilmsYou()
         {
-            BasisCameraModifierStack stack = new BasisCameraModifierStack
-            {
-                positionModifier = BasisCameraPositionModifier.FollowSubject,
-                rotationModifier = BasisCameraRotationModifier.LookAtSubject,
-            };
-            stack.dolly.mode = BasisCameraDollyMode.FollowSubject;
-            stack.AddEffect(BasisCameraEffectModifier.LookAhead);
-            stack.AddEffect(BasisCameraEffectModifier.Shake);
-            stack.subject.modifier = BasisCameraSubjectModifier.None;
+            // Files written while the subject list still offered Nobody hold a 3 here.
+            BasisCameraModifierStack stack = new BasisCameraModifierStack { positionModifier = BasisCameraPositionModifier.DollyTrack };
+            stack.subject.modifier = (BasisCameraSubjectModifier)3;
 
             stack.Sanitize();
 
-            Assert.That(stack.positionModifier, Is.EqualTo(BasisCameraPositionModifier.FreeFly));
-            Assert.That(stack.rotationModifier, Is.EqualTo(BasisCameraRotationModifier.Hold));
-            Assert.That(stack.dolly.mode, Is.EqualTo(BasisCameraDollyMode.Manual));
-            Assert.That(stack.HasEffect(BasisCameraEffectModifier.LookAhead), Is.False,
-                "A stack cannot say it films somebody and then film nobody.");
-            Assert.That(stack.HasEffect(BasisCameraEffectModifier.Shake), Is.True,
-                "Only what needs a subject goes; the rest of the stack is left alone.");
+            Assert.That(stack.subject.modifier, Is.EqualTo(BasisCameraSubjectModifier.FollowPlayer));
+            Assert.That(stack.positionModifier, Is.EqualTo(BasisCameraPositionModifier.DollyTrack));
+        }
+
+        [Test]
+        public void ASavedSoftLookAtBecomesALookAtAtFullSoftness()
+        {
+            BasisCameraModifierStack stack = new BasisCameraModifierStack { rotationModifier = (BasisCameraRotationModifier)2 };
+            stack.compose.rotationOffset = new Vector3(4f, -6f, 2f);
+
+            stack.Sanitize();
+
+            Assert.That(stack.rotationModifier, Is.EqualTo(BasisCameraRotationModifier.LookAtSubject));
+            Assert.That(stack.lookAt.softness, Is.EqualTo(1f));
+            Assert.That(stack.lookAt.rotationOffset, Is.EqualTo(new Vector3(4f, -6f, 2f)));
+            Assert.That(stack.SoftenedComposer(), Is.EqualTo(stack.compose.composer), "Full softness is the regions exactly as set.");
+        }
+
+        [Test]
+        public void SoftnessClosesTheRegionsOnTheMiddleOfTheFrame()
+        {
+            BasisCameraModifierStack stack = new BasisCameraModifierStack { rotationModifier = BasisCameraRotationModifier.LookAtSubject };
+            Assert.That(stack.AimsSoftly, Is.False);
+            stack.lookAt.softness = 0.001f;
+
+            Basis.Cinematics.BasisComposerSettings nearly = stack.SoftenedComposer();
+
+            Assert.That(stack.AimsSoftly, Is.True);
+            Assert.That(nearly.screenY, Is.EqualTo(0.5f).Within(1e-3f));
+            Assert.That(nearly.deadZoneWidth, Is.LessThan(1e-3f));
+            Assert.That(nearly.horizontalDamping, Is.EqualTo(stack.lookAt.damping.y).Within(1e-3f));
         }
 
         [Test]
@@ -415,24 +436,6 @@ namespace Basis.Tests.Camera
             Assert.That(stack.rotationModifier, Is.EqualTo(BasisCameraRotationModifier.Hold));
             Assert.That(stack.positionModifier, Is.EqualTo(BasisCameraPositionModifier.Orbit),
                 "A place can still be orbited; it just cannot be faced.");
-        }
-
-        [Test]
-        public void AimingDownTheTrackSurvivesAnEmptySubjectSlot()
-        {
-            // The pair a travelling shot is built from: a track to ride and the track's own heading
-            // to aim by. Neither films anybody, so emptying the subject slot must leave both fitted.
-            BasisCameraModifierStack stack = new BasisCameraModifierStack
-            {
-                positionModifier = BasisCameraPositionModifier.DollyTrack,
-                rotationModifier = BasisCameraRotationModifier.AimAlongTrack,
-            };
-            stack.subject.modifier = BasisCameraSubjectModifier.None;
-
-            stack.Sanitize();
-
-            Assert.That(stack.positionModifier, Is.EqualTo(BasisCameraPositionModifier.DollyTrack));
-            Assert.That(stack.rotationModifier, Is.EqualTo(BasisCameraRotationModifier.AimAlongTrack));
         }
     }
 }

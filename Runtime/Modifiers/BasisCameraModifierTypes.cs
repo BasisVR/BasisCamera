@@ -21,6 +21,10 @@ namespace Basis.Cinematics
         FrameSubject = 4,
         /// <summary>Stay where it was put — a locked-off tripod.</summary>
         LockedOff = 5,
+        /// <summary>Hold its place on the anchor and go wherever that goes.</summary>
+        AttachedToAnchor = 6,
+        /// <summary>Stand at the world position typed into the panel.</summary>
+        Custom = 7,
     }
 
     /// <summary>
@@ -35,15 +39,17 @@ namespace Basis.Cinematics
         TargetGroup = 1,
         /// <summary>A fixed point in the world, for filming a place rather than a person.</summary>
         FixedPoint = 2,
-        /// <summary>Nobody. Modifiers that need a subject hold wherever they were.</summary>
-        None = 3,
     }
 
     public enum BasisCameraAimPoint
     {
         Normal = 0,
         Head = 1,
-        FullBody = 2,
+        Hips = 2,
+        LeftHand = 3,
+        RightHand = 4,
+        LeftFoot = 5,
+        RightFoot = 6,
     }
 
     /// <summary>How the dolly modifier decides where along its track the camera sits.</summary>
@@ -64,12 +70,15 @@ namespace Basis.Cinematics
         Hold = 0,
         /// <summary>Subject dead centre, every frame.</summary>
         LookAtSubject = 1,
-        /// <summary>Screen composition with a dead zone and a soft zone.</summary>
-        Compose = 2,
+        // 2 was the soft look at, now the softness of Look At Subject.
         /// <summary>Copy the subject's own facing, for over-the-shoulder shots.</summary>
         MatchSubject = 3,
         /// <summary>Point down the dolly track, so the shot looks the way the move is travelling.</summary>
         AimAlongTrack = 4,
+        /// <summary>Anchor dead centre, whether or not the camera is riding it.</summary>
+        LookAtAnchor = 5,
+        /// <summary>Keep the rotation set in the panel.</summary>
+        Custom = 6,
     }
 
     /// <summary>
@@ -156,14 +165,17 @@ namespace Basis.Cinematics
             BasisCameraSubjectModifier.FollowPlayer,
             BasisCameraSubjectModifier.TargetGroup,
             BasisCameraSubjectModifier.FixedPoint,
-            BasisCameraSubjectModifier.None,
         };
 
         public static readonly BasisCameraAimPoint[] AimPoints =
         {
             BasisCameraAimPoint.Normal,
             BasisCameraAimPoint.Head,
-            BasisCameraAimPoint.FullBody,
+            BasisCameraAimPoint.LeftHand,
+            BasisCameraAimPoint.RightHand,
+            BasisCameraAimPoint.Hips,
+            BasisCameraAimPoint.LeftFoot,
+            BasisCameraAimPoint.RightFoot,
         };
 
         public static readonly BasisCameraPositionModifier[] PositionModifiers =
@@ -174,15 +186,18 @@ namespace Basis.Cinematics
             BasisCameraPositionModifier.DollyTrack,
             BasisCameraPositionModifier.FrameSubject,
             BasisCameraPositionModifier.LockedOff,
+            BasisCameraPositionModifier.AttachedToAnchor,
+            BasisCameraPositionModifier.Custom,
         };
 
         public static readonly BasisCameraRotationModifier[] RotationModifiers =
         {
             BasisCameraRotationModifier.Hold,
             BasisCameraRotationModifier.LookAtSubject,
-            BasisCameraRotationModifier.Compose,
             BasisCameraRotationModifier.MatchSubject,
             BasisCameraRotationModifier.AimAlongTrack,
+            BasisCameraRotationModifier.LookAtAnchor,
+            BasisCameraRotationModifier.Custom,
         };
 
         public static readonly BasisCameraEffectDescriptor[] Effects =
@@ -229,7 +244,6 @@ namespace Basis.Cinematics
             {
                 case BasisCameraSubjectModifier.TargetGroup: return "camera.modifier.targetGroup";
                 case BasisCameraSubjectModifier.FixedPoint: return "camera.modifier.fixedPoint";
-                case BasisCameraSubjectModifier.None: return "camera.modifier.noSubject";
                 default: return "camera.modifier.followPlayer";
             }
         }
@@ -239,10 +253,16 @@ namespace Basis.Cinematics
             switch (aim)
             {
                 case BasisCameraAimPoint.Head: return "camera.aimPoint.head";
-                case BasisCameraAimPoint.FullBody: return "camera.aimPoint.fullBody";
+                case BasisCameraAimPoint.LeftHand: return "camera.aimPoint.leftHand";
+                case BasisCameraAimPoint.RightHand: return "camera.aimPoint.rightHand";
+                case BasisCameraAimPoint.Hips: return "camera.aimPoint.hips";
+                case BasisCameraAimPoint.LeftFoot: return "camera.aimPoint.leftFoot";
+                case BasisCameraAimPoint.RightFoot: return "camera.aimPoint.rightFoot";
                 default: return "camera.aimPoint.normal";
             }
         }
+
+        public static string NameKey(BasisCameraFacing facing) => facing == BasisCameraFacing.Head ? "camera.subjectFacing.head" : "camera.subjectFacing.body";
 
         public static string NameKey(BasisCameraPositionModifier modifier)
         {
@@ -253,6 +273,8 @@ namespace Basis.Cinematics
                 case BasisCameraPositionModifier.DollyTrack: return "camera.modifier.dollyTrack";
                 case BasisCameraPositionModifier.FrameSubject: return "camera.modifier.frameSubject";
                 case BasisCameraPositionModifier.LockedOff: return "camera.modifier.lockedOff";
+                case BasisCameraPositionModifier.AttachedToAnchor: return "camera.modifier.attachedToAnchor";
+                case BasisCameraPositionModifier.Custom: return "camera.modifier.customPosition";
                 default: return "camera.modifier.freeFly";
             }
         }
@@ -262,9 +284,10 @@ namespace Basis.Cinematics
             switch (modifier)
             {
                 case BasisCameraRotationModifier.LookAtSubject: return "camera.modifier.lookAtSubject";
-                case BasisCameraRotationModifier.Compose: return "camera.modifier.compose";
                 case BasisCameraRotationModifier.MatchSubject: return "camera.modifier.matchSubject";
                 case BasisCameraRotationModifier.AimAlongTrack: return "camera.modifier.aimAlongTrack";
+                case BasisCameraRotationModifier.LookAtAnchor: return "camera.modifier.lookAtAnchor";
+                case BasisCameraRotationModifier.Custom: return "camera.modifier.customRotation";
                 default: return "camera.modifier.hold";
             }
         }
@@ -312,10 +335,6 @@ namespace Basis.Cinematics
         public static bool DrivesRotation(BasisCameraRotationModifier modifier)
             => modifier != BasisCameraRotationModifier.Hold;
 
-        /// <summary>Whether the fitted subject slot resolves to anybody at all.</summary>
-        public static bool ResolvesSubject(BasisCameraSubjectModifier modifier)
-            => modifier != BasisCameraSubjectModifier.None;
-
         /// <summary>Whether the fitted slot needs somebody to film.</summary>
         public static bool NeedsSubject(BasisCameraPositionModifier modifier)
         {
@@ -335,7 +354,6 @@ namespace Basis.Cinematics
             switch (modifier)
             {
                 case BasisCameraRotationModifier.LookAtSubject:
-                case BasisCameraRotationModifier.Compose:
                 case BasisCameraRotationModifier.MatchSubject:
                     return true;
                 default:

@@ -13,14 +13,24 @@ public partial class BasisHandHeldCamera
     private BoxCollider followPipGrabBox;
     private Vector3 followPipPrefabScale = Vector3.one, followPipMeasuredSize;
     private float detachedMarkerScale = 1f, appliedFollowPuckScale = -1f;
-    private bool followPipLoading, followPipGrabbed, gizmoGripGrabbed, gizmoGripLayered;
+    private Renderer[] followPipRenderers;
+    private bool markerInTheWay;
+    private bool followPipLoading, followPipGrabbed, followPipRemoteHeld, gizmoGripGrabbed, gizmoGripLayered;
+    /// <summary>Puck sharing: when set, other players can grab this camera's puck and fly it.</summary>
+    public bool puckShared;
+    /// <summary>True while the puck exists and is shared, which is what is announced to other players.</summary>
+    public bool PuckShareLive => puckShared && detachedMarker == BasisCameraDetachedMarker.Puck && IsDetachedFromHand && followPipInstance != null;
+    /// <summary>True while another player is holding this camera's puck.</summary>
+    public bool IsPuckHeldRemotely => followPipRemoteHeld;
+    /// <summary>True while the detached marker is hidden from this player because it is right up against their view.</summary>
+    public bool IsMarkerInTheWay => markerInTheWay;
     public float DetachedMarkerScale => detachedMarkerScale;
     public float BaseDetachedMarkerScale => BasisHeightDriver.AvatarToDefaultRatioScaledWithAvatarScale;
     private Transform FollowGripTransform
     {
         get
         {
-            if (followPipGrabbed && followPipInstance != null) return followPipInstance.transform;
+            if ((followPipGrabbed || followPipRemoteHeld) && followPipInstance != null) return followPipInstance.transform;
             if (gizmoGripGrabbed && gizmoGripInstance != null) return gizmoGripInstance.transform;
             return null;
         }
@@ -34,6 +44,19 @@ public partial class BasisHandHeldCamera
 
         detachedMarkerScale = scale;
         ApplyFollowPuckScale();
+    }
+    public void SetPuckShared(bool shared)
+    {
+        if (puckShared == shared)
+        {
+            return;
+        }
+        puckShared = shared;
+        if (!shared)
+        {
+            followPipRemoteHeld = false;
+            BasisNetworkPIPCameraDriver.ClearRemotePuckGrab();
+        }
     }
     public bool TryGetFollowPipPose(out Vector3 pos, out Quaternion rot)
     {
@@ -68,7 +91,7 @@ public partial class BasisHandHeldCamera
         if (followPipInstance != null)
         {
             followPipInstance.transform.GetPositionAndRotation(out position, out rotation);
-            if (followPipGrabbed) rotation = ApplyGripRoll(rotation, cameraRollEnabled);
+            if (followPipGrabbed || followPipRemoteHeld) rotation = ApplyGripRoll(rotation, cameraRollEnabled);
             return;
         }
 
@@ -108,11 +131,60 @@ public partial class BasisHandHeldCamera
         }
 
         ApplyFollowPuckScale();
+        PlaceFollowPuck();
 
-        if (followPipGrabbed) return;
+        bool inTheWay = IsInTheWay(BasisCameraDetachedMarkers.DistanceToRenderers(BasisLocalCameraDriver.Position, followPipRenderers), markerInTheWay)
+            || (!followPipGrabbed && BasisCameraDetachedMarkers.TryGetReach(followPipRenderers, out Vector3 middle, out float reach) && IsOnTopOfBody(middle, reach));
+        if (inTheWay != markerInTheWay)
+        {
+            markerInTheWay = inTheWay;
+            BasisCameraDetachedMarkers.SetRenderersEnabled(followPipRenderers, !inTheWay);
+        }
+        if (followPipGrabBox != null)
+        {
+            followPipGrabBox.enabled = followPipGrabbed || (!markerInTheWay && (followPipRemoteHeld || !OverOnPropPanel(followPipGrabBox)));
+        }
+    }
+    private bool IsInTheWay(float distance, bool hidden) => BasisLocalCameraDriver.HasInstance && BasisCameraDetachedMarkers.InTheWay(distance, hidden, BaseDetachedMarkerScale);
+    private bool IsOnTopOfBody(Vector3 marker, float radius)
+    {
+        if (!BasisLocalCameraDriver.HasInstance || cameraHidden || bodyInTheWay || cameraBodyRenderers == null) return false;
+        Vector3 view = BasisLocalCameraDriver.Position;
+        for (int Index = 0; Index < cameraBodyRenderers.Length; Index++)
+        {
+            Renderer body = cameraBodyRenderers[Index];
+            if (body == null || !body.gameObject.activeInHierarchy) continue;
+            if (BasisCameraDetachedMarkers.OnTopOf(view, marker, radius, body.localToWorldMatrix, body.localBounds, markerInTheWay, BaseDetachedMarkerScale)) return true;
+        }
+        return false;
+    }
+    private void PlaceFollowPuck()
+    {
+        if (followPipGrabbed)
+        {
+            followPipRemoteHeld = false;
+            BasisNetworkPIPCameraDriver.ClearRemotePuckGrab();
+            return;
+        }
+
+        followPipRemoteHeld = BasisNetworkPIPCameraDriver.TryGetRemotePuckGrab(out Vector3 heldPos, out Quaternion heldRot, out _) && puckShared;
+        if (followPipRemoteHeld)
+        {
+            followPipInstance.transform.SetPositionAndRotation(heldPos, heldRot);
+            return;
+        }
 
         captureCamera.transform.GetPositionAndRotation(out Vector3 pos, out Quaternion rot);
         followPipInstance.transform.SetPositionAndRotation(pos + FollowPuckOffset(rot), rot);
+    }
+    /// <summary>
+    /// The puck sits on the lens, so right after the camera leaves the hand its grab box can be over the prop's panel: it stays out of the
+    /// pointer's way until it has moved clear, and a press meant for a panel button reaches the button.
+    /// </summary>
+    private bool OverOnPropPanel(BoxCollider grab)
+    {
+        return grab != null && onPropUICollider != null && onPropUICollider.enabled
+            && BasisCameraDetachedMarkers.WorldBounds(grab).Intersects(onPropUICollider.bounds);
     }
     private void SpawnFollowPip()
     {
@@ -142,6 +214,8 @@ public partial class BasisHandHeldCamera
             followPipInstance.name = "FollowCameraPip";
             followPipPrefabScale = followPipInstance.transform.localScale;
             appliedFollowPuckScale = -1f;
+            followPipRenderers = followPipInstance.GetComponentsInChildren<Renderer>(false);
+            markerInTheWay = false;
             RegisterSpawnedObject(followPipInstance);
 
             int overlayUi = BasisCameraCaptureLayers.Marker;
@@ -196,8 +270,11 @@ public partial class BasisHandHeldCamera
     private void DespawnFollowPip()
     {
         followPipGrabbed = false;
+        followPipRemoteHeld = false;
         followPipPickup = null;
         followPipGrabBox = null;
+        followPipRenderers = null;
+        markerInTheWay = false;
         followPipMeasuredSize = Vector3.zero;
         followPipPrefabScale = Vector3.one;
         appliedFollowPuckScale = -1f;
@@ -221,7 +298,14 @@ public partial class BasisHandHeldCamera
         float scale = BaseDetachedMarkerScale * detachedMarkerScale, knobSize = BasisCameraWireframeMarker.KnobSize * scale;
         Vector3 knob = apex + FollowPuckOffset(rot);
 
+        markerInTheWay = IsInTheWay(BasisCameraDetachedMarkers.DistanceToBox(BasisLocalCameraDriver.Position, Matrix4x4.TRS(apex, rot, Vector3.one * scale), BasisCameraWireframeMarker.LocalBounds), markerInTheWay)
+            || (!gizmoGripGrabbed && IsOnTopOfBody(knob, knobSize * 0.5f));
         UpdateGizmoGrip(knob, rot, knobSize);
+        if (markerInTheWay)
+        {
+            wireframeMarker.Hide();
+            return;
+        }
         wireframeMarker.Draw(apex, rot, scale, knob, knobSize);
     }
     private void UpdateGizmoGrip(Vector3 position, Quaternion rotation, float knobSize)
@@ -238,6 +322,10 @@ public partial class BasisHandHeldCamera
         }
 
         if (!gizmoGripGrabbed) gizmoGripInstance.transform.SetPositionAndRotation(position, rotation);
+        if (gizmoGripInstance.TryGetComponent(out BoxCollider knobBox))
+        {
+            knobBox.enabled = gizmoGripGrabbed || (!markerInTheWay && !OverOnPropPanel(knobBox));
+        }
     }
     private void SpawnGizmoGrip(Vector3 position, Quaternion rotation)
     {

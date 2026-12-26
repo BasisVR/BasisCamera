@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 /// <summary>
 /// Desktop-side Depth of Field interactor. Listens for mouse clicks,
@@ -33,6 +34,8 @@ public class BasisDepthOfFieldInteractorDesktop : MonoBehaviour
     /// </summary>
     private InputAction clickAction;
 
+    private Canvas controlsCanvas;
+
     /// <summary>
     /// Subscribes input and enables click listening.
     /// </summary>
@@ -57,6 +60,7 @@ public class BasisDepthOfFieldInteractorDesktop : MonoBehaviour
     /// </summary>
     private void Start()
     {
+        controlsCanvas = GetComponentInChildren<Canvas>(true);
         if (worldSpaceUICamera == null)
         {
             worldSpaceUICamera = Camera.main;
@@ -72,7 +76,35 @@ public class BasisDepthOfFieldInteractorDesktop : MonoBehaviour
     private void OnClick(InputAction.CallbackContext context)
     {
         Vector2 screenPos = Mouse.current.position.ReadValue();
+        if (worldSpaceUICamera == null || IsOverControl(worldSpaceUICamera.ScreenPointToRay(screenPos)))
+        {
+            return;
+        }
         TryProcessInteraction(screenPos);
+    }
+
+    /// <summary>Whether a pointer is on one of the camera's own buttons, toggles or sliders: that press is the control's, not a focus pull.</summary>
+    public bool IsOverControl(Ray pointer)
+    {
+        if (controlsCanvas == null || !controlsCanvas.isActiveAndEnabled)
+        {
+            return false;
+        }
+
+        var graphics = GraphicRegistry.GetRaycastableGraphicsForCanvas(controlsCanvas);
+        for (int i = 0; i < graphics.Count; i++)
+        {
+            RectTransform rect = graphics[i].rectTransform;
+            if (!new Plane(rect.forward, rect.position).Raycast(pointer, out float enter))
+            {
+                continue;
+            }
+            if (rect.rect.Contains((Vector2)rect.InverseTransformPoint(pointer.GetPoint(enter))) && graphics[i].GetComponentInParent<Selectable>() != null)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

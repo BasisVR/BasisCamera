@@ -30,7 +30,7 @@ public partial class BasisHandHeldCamera
     {
         if (captureCamera == null) return;
 
-        if (!rendererVisible && !cameraHidden && !HasOffPropFeedConsumer)
+        if (WaitingForCaptureLight || (!rendererVisible && !cameraHidden && !HasOffPropFeedConsumer))
         {
             captureCamera.enabled = false;
             return;

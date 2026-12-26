@@ -49,12 +49,17 @@ namespace Basis.Cinematics
         public IReadOnlyList<Vector3> DollyPoints;
         public bool DollyLooped;
 
+        /// <summary>What the camera's anchor is looked at by, while there is one to read.</summary>
+        public Vector3 AnchorPoint;
+        public bool HasAnchorPoint;
+
         /// <summary>The pose the solve seeds from when it has no memory of its own yet.</summary>
         public Vector3 OperatorPosition;
         public Quaternion OperatorRotation;
 
         public Vector3 OperatorMove;
         public float OperatorYaw, OperatorPitch;
+        public float OperatorReturnDelay;
 
         public BasisCameraOcclusionProbe OcclusionProbe;
         public BasisCameraSweepProbe SweepProbe;

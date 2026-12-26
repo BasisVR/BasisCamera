@@ -83,20 +83,6 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void DisableAutoFollow_DoesNotClobberAnUnrelatedPinSpace()
-        {
-            // Follow only owns WorldSpace. If the camera has since been pinned to the playspace,
-            // switching follow off must leave that alone rather than yanking it back to the hand.
-            _camera.SetPositionModifier(BasisCameraPositionModifier.FollowSubject);
-            _camera.PinSpace = CameraPinSpace.PlaySpace;
-
-            _camera.SetPositionModifier(BasisCameraPositionModifier.FreeFly);
-
-            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.PlaySpace));
-            Assert.That(_camera.Modifiers.DrivesPosition, Is.False);
-        }
-
-        [Test]
         public void EnableAutoFollow_IsIdempotent()
         {
             _camera.SetPositionModifier(BasisCameraPositionModifier.FollowSubject);
@@ -111,11 +97,11 @@ namespace Basis.Tests.Camera
         [Test]
         public void DisableAutoFollow_WhenAlreadyOff_LeavesPinSpaceUntouched()
         {
-            _camera.PinSpace = CameraPinSpace.PlaySpace;
+            _camera.PinSpace = CameraPinSpace.Attached;
 
             _camera.SetPositionModifier(BasisCameraPositionModifier.FreeFly);
 
-            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.PlaySpace),
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.Attached),
                 "A no-op disable must not run the WorldSpace hand-back path.");
         }
 
@@ -254,11 +240,11 @@ namespace Basis.Tests.Camera
         [Test]
         public void DisableFly_WhenAlreadyOff_LeavesPinSpaceUntouched()
         {
-            _camera.PinSpace = CameraPinSpace.PlaySpace;
+            _camera.PinSpace = CameraPinSpace.Attached;
 
             _camera.SetFlyModeEnabled(false);
 
-            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.PlaySpace),
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.Attached),
                 "A no-op disable must not run the hand-back path.");
         }
 
@@ -306,7 +292,7 @@ namespace Basis.Tests.Camera
         private static readonly string[] PersistedFlySettings =
         {
             "flySpeed", "flyClimbSpeed", "flyFastMultiplier", "flyTurnSpeed", "flyMouseSensitivity",
-            "flyMomentum", "flyMovementFollowsPitch", "showFlyOnMainMenu",
+            "flyMomentum", "flyReturns", "flyReturnDelay", "flyMovementFollowsPitch", "showFlyOnMainMenu",
             "vrLeftHandFlyEnabled", "vrRightHandFlyRotateEnabled",
             "vrHandFlyMoveDeadzone", "vrHandFlyMoveReach", "vrHandFlyMoveSensitivity",
             "vrHandFlyTurnDeadzone", "vrHandFlyTurnReach", "vrHandFlyTurnSensitivity",

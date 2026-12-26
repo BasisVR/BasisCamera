@@ -12,6 +12,14 @@ namespace Basis.Cinematics
         WorldSpace = 1,
         /// <summary>Hold the distance but keep the current heading, so the camera never swings around behind.</summary>
         SimpleFollow = 2,
+        FaceSubject = 3,
+    }
+
+    /// <summary>Which way counts as the subject's forward for everything that turns with them.</summary>
+    public enum BasisCameraFacing
+    {
+        Body = 0,
+        Head = 1,
     }
 
     [Serializable]
@@ -31,13 +39,28 @@ namespace Basis.Cinematics
         [Tooltip("Snap instead of easing when the target is further away than this, in metres at default avatar scale.")]
         public float teleportDistance;
 
+        [Tooltip("Face Subject: seconds to swing round to face the subject once it follows a turn.")]
+        public float faceSmoothing;
+
+        [Tooltip("Face Subject: degrees the subject can turn or sway before the camera moves to face them again.")]
+        public float faceDeadZone;
+
+        [Tooltip("Face Subject: seconds the subject must stay turned past the dead zone before the camera follows.")]
+        public float faceDelay;
+
+        [Tooltip("Degrees the camera is swung around the subject from where the offset puts it.")]
+        public float direction;
+
         public static BasisCameraFollowSettings Default => new BasisCameraFollowSettings
         {
-            positionOffset = new Vector3(0.5f, 0f, 1.4f),
+            positionOffset = new Vector3(0f, 0f, 1.4f),
             bindingMode = BasisCameraBindingMode.SubjectYaw,
             damping = new Vector3(0.35f, 0.5f, 0.5f),
             lateralTracking = 0.5f,
             teleportDistance = 10f,
+            faceSmoothing = 1.5f,
+            faceDeadZone = 15f,
+            faceDelay = 0.4f,
         };
     }
 
@@ -54,8 +77,11 @@ namespace Basis.Cinematics
         [Tooltip("Anchor to the subject's centre of mass so room-scale movement keeps them in frame. Off anchors to the playspace origin, which is steadier but ignores physical walking.")]
         public bool anchorToBody;
 
-        [Tooltip("Where on the subject the camera aims and focuses. Full Body also sizes the framing to their full height in place of the framing radius.")]
+        [Tooltip("Where on the subject the camera aims and focuses.")]
         public BasisCameraAimPoint aimPoint;
+
+        [Tooltip("Whether the subject's forward is where their body points or where their head looks.")]
+        public BasisCameraFacing facing;
 
         [Tooltip("Shifts the aim point up or down from where Aim At puts it, in metres at default avatar scale. Negative aims lower down the body.")]
         public float aimHeightOffset;
@@ -87,6 +113,9 @@ namespace Basis.Cinematics
         [Tooltip("Direction the camera sits in from the subject. Its length is only a starting distance — the framing solve sets the real one.")]
         public Vector3 directionOffset;
 
+        [Tooltip("Degrees the camera is swung around the subject from where the offset puts it.")]
+        public float direction;
+
         public BasisCameraBindingMode bindingMode;
 
         [Tooltip("Seconds to catch up per axis of the binding frame: X sideways, Y vertical, Z on approach.")]
@@ -106,7 +135,7 @@ namespace Basis.Cinematics
 
         public static BasisCameraFramingSettings Default => new BasisCameraFramingSettings
         {
-            directionOffset = new Vector3(1.2f, 0.4f, 3f),
+            directionOffset = new Vector3(0f, 0.4f, 3f),
             bindingMode = BasisCameraBindingMode.SubjectYaw,
             damping = new Vector3(0.35f, 0.5f, 0.5f),
             screenFraction = 0.28f,
@@ -188,10 +217,14 @@ namespace Basis.Cinematics
         [Tooltip("Seconds to catch up per rotation axis: X pitch, Y yaw, Z roll.")]
         public Vector3 damping;
 
+        [Tooltip("Look At Subject: 0 keeps them dead centre, 1 holds them by the framing regions alone.")]
+        [Range(0f, 1f)] public float softness;
+
         public static BasisCameraLookAtSettings Default => new BasisCameraLookAtSettings
         {
             rotationOffset = Vector3.zero,
             damping = new Vector3(0.4f, 0.35f, 0.8f),
+            softness = 0f,
         };
     }
 
@@ -200,7 +233,7 @@ namespace Basis.Cinematics
     {
         public BasisComposerSettings composer;
 
-        [Tooltip("Extra rotation applied after aiming, in degrees.")]
+        [Tooltip("Read from files saved while the soft aim was a modifier of its own; carried onto the look at offset.")]
         public Vector3 rotationOffset;
 
         public static BasisCameraComposeSettings Default => new BasisCameraComposeSettings
@@ -245,6 +278,23 @@ namespace Basis.Cinematics
             rotationOffset = Vector3.zero,
             damping = new Vector3(0.4f, 0.35f, 0.8f),
         };
+    }
+
+    /// <summary>
+    /// Where a camera placed by numbers stands. The fitted slots read it when it is set and write it back as the camera is
+    /// flown or carried, so the panel always shows where the camera is.
+    /// </summary>
+    [Serializable]
+    public struct BasisCameraPlacementSettings
+    {
+        [Tooltip("Attached To Anchor: metres from the anchor, in its frame: X right, Y up, Z forward.")]
+        public Vector3 anchorOffset;
+
+        [Tooltip("Custom position, in world metres.")]
+        public Vector3 position;
+
+        [Tooltip("Custom rotation in degrees: X tilt, Y pan, Z roll. In the anchor's frame while the camera rides one, else the world's.")]
+        public Vector3 rotation;
     }
 
     [Serializable]

@@ -81,7 +81,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _giLayersDropdown.Descriptor.SetTooltip(BasisLocalization.Get("settings.graphics.gi.layers.tooltip"));
             _giLayersDropdown.AssignLocalizedEntries(
                 new List<string>(SMModuleGlobalIlluminationURP.LayersOptions),
-                new List<string> { "settings.graphics.gi.layers.avatars", "settings.graphics.gi.layers.world", "settings.graphics.gi.layers.worldAndAvatars" });
+                new List<string>(SMModuleGlobalIlluminationURP.LayersLocalizationKeys));
             _giLayersDropdown.OnValueChanged = _ =>
             {
                 if (_activeCamera == null || _giLayersDropdown == null) return;

@@ -1,5 +1,6 @@
 using Unity.Scripting.LifecycleManagement;
 using System.Collections.Generic;
+using Basis;
 using Basis.Cinematics;
 using Basis.Scripts.BasisSdk.Players;
 using Basis.Scripts.Drivers;
@@ -138,6 +139,7 @@ public abstract partial class BasisHandHeldCameraInteractable
             return;
         }
         modifiers.positionModifier = modifier;
+        placePosition = false;
         OnModifiersChanged();
     }
 
@@ -149,6 +151,7 @@ public abstract partial class BasisHandHeldCameraInteractable
             return;
         }
         modifiers.rotationModifier = modifier;
+        placeRotation = false;
         OnModifiersChanged();
     }
 
@@ -223,11 +226,57 @@ public abstract partial class BasisHandHeldCameraInteractable
     }
 
     /// <summary>Fits a whole stack at once, for a preset or a saved mode.</summary>
-    public void ApplyModifierStack(BasisCameraModifierStack stack, bool seedFromCamera = true)
+    public void ApplyModifierStack(BasisCameraModifierStack stack, bool seedFromCamera = true, bool takenOut = false)
     {
         InitializeModifiers();
         modifiers.CopyFrom(stack);
+        // A camera just taken out stands in front of you: the world position it last had may be in another world.
+        placePosition = !takenOut || stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor;
+        placeRotation = true;
         OnModifiersChanged(seedFromCamera);
+    }
+
+    private bool placePosition;
+    private bool placeRotation;
+
+    /// <summary>Moves the camera to the numbers just written to the stack's placement on the next solve.</summary>
+    public void PlaceCamera(bool position, bool rotation)
+    {
+        placePosition |= position;
+        placeRotation |= rotation;
+    }
+
+    /// <summary>The frame the placement numbers are read in. False while the camera rides something it cannot find.</summary>
+    private bool TryGetPlacementFrame(out Vector3 position, out Quaternion rotation)
+    {
+        if (RidesAnchor)
+        {
+            return TryResolveAnchorPose(out position, out rotation);
+        }
+        position = Vector3.zero;
+        rotation = Quaternion.identity;
+        return modifiers.positionModifier != BasisCameraPositionModifier.AttachedToAnchor;
+    }
+
+    /// <summary>Whether the fitted position slot rides an anchor there is something to ride on.</summary>
+    private bool RidesAnchor => modifiers != null && modifiers.positionModifier == BasisCameraPositionModifier.AttachedToAnchor &&
+        AnchorKind != CameraAnchorKind.None;
+
+    /// <summary>
+    /// Puts the camera's frame where the position slot says it is: on the anchor while that slot rides it, on the world
+    /// otherwise. Picking a target only to look at it leaves the camera standing where it was.
+    /// </summary>
+    public void SettleAnchorFrame()
+    {
+        InitializeModifiers();
+        if (RidesAnchor)
+        {
+            SetAnchorSpace(CameraPinSpace.Attached);
+        }
+        else if (PinSpace == CameraPinSpace.Attached)
+        {
+            SetAnchorSpace(CameraPinSpace.WorldSpace);
+        }
     }
 
     /// <summary>
@@ -250,6 +299,7 @@ public abstract partial class BasisHandHeldCameraInteractable
             modifierState.Seed(smoothedPosition, smoothedRotation, GetCaptureFov());
         }
 
+        SettleAnchorFrame();
         if (modifiers.DrivesAnything)
         {
             DetachFromHand();
@@ -289,11 +339,12 @@ public abstract partial class BasisHandHeldCameraInteractable
         bool bound = TryGetFollowTargetPlayer(out ushort boundId);
         bool group = subjectSettings.modifier != BasisCameraSubjectModifier.FollowPlayer;
         if (bound != lastFollowAnchorWasRemote || boundId != lastFollowAnchorSubject ||
-            group != lastFollowAnchorWasGroup)
+            group != lastFollowAnchorWasGroup || FollowTargetPropId != lastFollowAnchorProp)
         {
             lastFollowAnchorWasRemote = bound;
             lastFollowAnchorSubject = boundId;
             lastFollowAnchorWasGroup = group;
+            lastFollowAnchorProp = FollowTargetPropId;
             modifierState.ResetSubjectHistory();
             modifierState.ResetSubjectSmoothing();
             smoothedSubjectVelocity = Vector3.zero;
@@ -334,16 +385,36 @@ public abstract partial class BasisHandHeldCameraInteractable
             Time = Time.time,
             DollyPoints = DollyTrack?.Points,
             DollyLooped = DollyTrack != null && DollyTrack.Looped,
+            HasAnchorPoint = TryResolveAnchorPoint(out Vector3 anchorPoint),
+            AnchorPoint = anchorPoint,
             OperatorPosition = smoothedPosition,
             OperatorRotation = smoothedRotation,
             OperatorMove = operatorMove,
             OperatorYaw = operatorYaw,
             OperatorPitch = operatorPitch,
+            OperatorReturnDelay = flyReturns ? flyReturnDelay : float.PositiveInfinity,
             OcclusionProbe = occlusionProbe,
             SweepProbe = sweepProbe,
         };
 
+        bool placed = TryGetPlacementFrame(out Vector3 framePosition, out Quaternion frameRotation);
+        if (placed && (placePosition || placeRotation))
+        {
+            if (!modifierState.Initialized)
+            {
+                modifierState.Seed(smoothedPosition, smoothedRotation, context.Fov);
+            }
+            BasisCameraModifierSolver.Place(modifiers, modifierState, framePosition, frameRotation, placePosition, placeRotation);
+            placePosition = false;
+            placeRotation = false;
+        }
+
         BasisCameraPose pose = BasisCameraModifierSolver.Solve(modifiers, modifierState, context);
+
+        if (placed)
+        {
+            BasisCameraModifierSolver.ReadPlacement(modifiers, modifierState, framePosition, frameRotation);
+        }
 
         // The solve only ever writes its own state, so it reports the end of the move rather than
         // reaching into the stack to stop it. Clearing the transport here is what makes the panel's
@@ -402,10 +473,6 @@ public abstract partial class BasisHandHeldCameraInteractable
 
         switch (subjectSettings.modifier)
         {
-            case BasisCameraSubjectModifier.None:
-                smoothedSubjectVelocity = Vector3.zero;
-                return default;
-
             case BasisCameraSubjectModifier.FixedPoint:
                 subject = FixedPointSubject();
                 break;
@@ -512,7 +579,7 @@ public abstract partial class BasisHandHeldCameraInteractable
     /// subject slot with it — a point nothing reads is not a subject. The rotation slot is only
     /// taken when what is fitted does not aim at a subject at all: Hold and Aim Along Track both
     /// ignore one, and a dolly laid out with Aim Along Track is exactly the shot somebody is
-    /// standing in when they point at something. Compose, Match Subject and Look At Subject are
+    /// standing in when they point at something. Match Subject and Look At Subject are
     /// already aimed, and how they aim is a decision that was made on purpose.</para>
     /// </summary>
     public void SetFixedPointTo(Vector3 point)
@@ -560,7 +627,7 @@ public abstract partial class BasisHandHeldCameraInteractable
             GroundPos = source.GroundPos,
             Yaw = source.Yaw,
             Scale = source.Scale > 1e-4f ? source.Scale : 1f,
-            Radius = BasisCameraSubjectAim.FramingRadius(subjectSettings.aimPoint, subjectSettings.framingRadius, source.Height, source.Scale),
+            Radius = BasisCameraSubjectAim.FramingRadius(subjectSettings.framingRadius),
         };
 
     /// <summary>
@@ -586,12 +653,37 @@ public abstract partial class BasisHandHeldCameraInteractable
         }
 
         float radius = Mathf.Max(0.01f, Modifiers.occlusion.probeRadius);
+        if (followPropBody != null)
+        {
+            return ProbeOcclusionPastProp(target, delta / distance, distance, radius, out freeDistanceFromTarget);
+        }
         if (Physics.SphereCast(target, radius, delta / distance, out RaycastHit hit, distance, occlusionMask, QueryTriggerInteraction.Ignore))
         {
             freeDistanceFromTarget = hit.distance;
             return true;
         }
         return false;
+    }
+
+    private readonly RaycastHit[] propOcclusionHits = new RaycastHit[16];
+
+    /// <summary>The same cast from inside a followed prop, whose own colliders are not in the way of filming it.</summary>
+    private bool ProbeOcclusionPastProp(Vector3 target, Vector3 direction, float distance, float radius, out float freeDistance)
+    {
+        freeDistance = distance;
+        bool blocked = false;
+        int count = Physics.SphereCastNonAlloc(target, radius, direction, propOcclusionHits, distance, occlusionMask, QueryTriggerInteraction.Ignore);
+        for (int index = 0; index < count; index++)
+        {
+            RaycastHit hit = propOcclusionHits[index];
+            if (hit.distance <= 0f || hit.distance >= freeDistance || hit.collider.transform.IsChildOf(followPropBody))
+            {
+                continue;
+            }
+            freeDistance = hit.distance;
+            blocked = true;
+        }
+        return blocked;
     }
 
     /// <summary>

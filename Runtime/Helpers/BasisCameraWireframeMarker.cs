@@ -3,6 +3,8 @@ public sealed class BasisCameraWireframeMarker
 {
     public const float KnobSize = 0.06f;
     private const float Depth = 0.18f, HalfSize = 0.10f;
+    /// <summary>The drawn frustum at natural size, about the lens.</summary>
+    public static Bounds LocalBounds => new Bounds(new Vector3(0f, 0f, -Depth * 0.5f), new Vector3(HalfSize * 2f, HalfSize * 2f, Depth));
     private const string GizmoName = "CameraDetachedGizmo";
     private static readonly Color Colour = new Color(0.2f, 0.9f, 1f, 1f);
     private readonly Vector3[] quad = new Vector3[4];
