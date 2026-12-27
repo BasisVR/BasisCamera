@@ -5,6 +5,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Basis;
 using Basis.BasisUI;
+using Basis.HandheldCameraSystem;
 using Basis.Scripts.Rendering;
 using TMPro;
 using Basis.Cinematics;
@@ -46,6 +47,7 @@ public partial class BasisHandHeldCameraUI
     public Toggle Resolution;
     public GameObject[] ResolutionSprites; // 4 resolution sprites
     private int currentResolutionIndex = 0;
+    public int ResolutionIndex => currentResolutionIndex;
 
     public bool useEXR => FormatIndex == FORMAT_EXR;
 
@@ -86,8 +88,8 @@ public partial class BasisHandHeldCameraUI
     public int ExposureIndex { get; private set; } = 6;
 
     /// <summary>
-    /// Whether the exposure slider is shown on the camera's own interface. Off by default —
-    /// exposure is always reachable from the camera panel, this only adds it to the prop.
+    /// Whether the exposure slider is shown on the camera's own interface. On by default, and
+    /// always reachable from the camera panel either way.
     /// </summary>
     public bool ShowExposureOnCamera { get; private set; }
 
@@ -97,7 +99,7 @@ public partial class BasisHandHeldCameraUI
         ShowExposureOnCamera = visible;
         // The slider's own GameObject is the whole exposure block on the prop
         // (bar, fill and handle are its children).
-        if (ExposureSlider != null) ExposureSlider.gameObject.SetActive(visible);
+        if (ExposureSlider != null) SliderField.RootOf(ExposureSlider).SetActive(visible);
     }
 
     [Space(10)]
@@ -394,6 +396,12 @@ public partial class BasisHandHeldCameraUI
 
     public void SetUIOrientation(BasisCameraOrientation orientation)
     {
+        if (HHC != null && HHC.OnCameraScreen != null)
+        {
+            HHC.OnCameraScreen.SetOrientation(orientation);
+            return;
+        }
+
         if (uiOrientationElement == null)
         {
             BasisDebug.LogError("[Camera UI] uiOrientationElement is NULL! Did you forget to assign it in the Inspector?");
@@ -507,6 +515,10 @@ public partial class BasisHandHeldCameraUI
             scale.x = selfieBool ? -Mathf.Abs(scale.x) : Mathf.Abs(scale.x);
             imagePreviewFlip.localScale = scale;
         }
+        else if (HHC != null)
+        {
+            HHC.ApplyViewfinderCrop();
+        }
     }
     
     public void SetCapture360State(bool enabled)
@@ -534,10 +546,10 @@ public partial class BasisHandHeldCameraUI
         focusCursor?.SetActive(dofIsActive);
 
         if (DepthApertureSlider != null)
-            DepthApertureSlider.gameObject.SetActive(dofIsActive && DoFMode == 2);
+            SliderField.RootOf(DepthApertureSlider).SetActive(dofIsActive && DoFMode == 2);
 
         if (DepthFocusDistanceSlider != null)
-            DepthFocusDistanceSlider.gameObject.SetActive(dofIsActive && !AutoFocusIsDriving);
+            SliderField.RootOf(DepthFocusDistanceSlider).SetActive(dofIsActive && !AutoFocusIsDriving);
 
         if (DoFAutoSprite != null) DoFAutoSprite.SetActive(dofIsActive && useAuto);
         if (DoFManualSprite != null) DoFManualSprite.SetActive(dofIsActive && !useAuto);
@@ -573,9 +585,16 @@ public partial class BasisHandHeldCameraUI
         HHC.MetaData.colorAdjustments.postExposure.value = compensation + HHC.AutoBrightnessOffset;
     }
 
+    /// <summary>Steps to the next capture resolution, wrapping round after the largest.</summary>
+    public void CycleResolution()
+    {
+        if (HHC == null) return;
+        SetResolutionIndex((currentResolutionIndex + 1) % HHC.MetaData.resolutions.Length);
+    }
+
     private void CycleResolutionPreset()
     {
-        SetResolutionIndex((currentResolutionIndex + 1) % 4);
+        CycleResolution();
 
         // Make the Toggle behave like a momentary "cycle" control (prevents it staying checked)
         if (Resolution != null)
@@ -999,6 +1018,7 @@ public partial class BasisHandHeldCameraUI
         }
 #endif
 
+        settings.extensions = HHC != null ? HHC.SaveExtensionSettings() : baseline.extensions;
         return settings;
     }
 
@@ -1169,6 +1189,18 @@ public partial class BasisHandHeldCameraUI
             settings.directToScreenAlignY = BasisCameraDirectToScreen.DefaultAlignment.y;
         }
 
+        if (settings.settingsVersion < 14)
+        {
+            // Every older file holds the old default, off, whether or not anyone chose it.
+            settings.showFlyOnMainMenu = true;
+        }
+
+        if (settings.settingsVersion < 15)
+        {
+            // Likewise: off was the default, so it says nothing about what anyone wanted.
+            settings.showExposureOnCamera = true;
+        }
+
         settings.modifiers ??= new BasisCameraModifierStack();
         settings.modifiers.Sanitize();
         settings.settingsVersion = CameraSettings.CurrentVersion;
@@ -1313,6 +1345,8 @@ public partial class BasisHandHeldCameraUI
             // once all of it has landed. Restoring earlier would have the re-derive compare the
             // saved mode against values the apply had not reached yet and call it Custom.
             HHC.RestoreCameraMode((BasisCameraMode)settings.cameraMode);
+
+            HHC.LoadExtensionSettings(settings.extensions);
 
             // Update readouts
             RefreshAllReadouts();

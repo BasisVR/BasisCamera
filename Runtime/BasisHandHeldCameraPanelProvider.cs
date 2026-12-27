@@ -5,6 +5,7 @@ using Basis.BasisUI.Styling;
 using Basis.Scripts.Device_Management;
 using Basis.Scripts.Drivers;
 using Basis.Cinematics;
+using Basis.HandheldCameraSystem;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -129,6 +130,10 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelElementDescriptor _layersGroup;
         private PanelSectionToggle _layersSection;
         private readonly Dictionary<int, PanelToggle> _layerToggles = new Dictionary<int, PanelToggle>();
+        private int _lastLayers;
+        private bool? _lastAutoBrightness;
+        private float _lastAutoBrightnessTarget = float.NaN;
+        private int _lastAutoBrightnessMetering = -1;
         private PanelElementDescriptor _gizmoGroup;
         private PanelSectionToggle _gizmoSection;
         private PanelElementDescriptor _photoMetadataGroup;
@@ -329,6 +334,12 @@ namespace Basis.BasisUI.HandHeldCamera
         private bool? _lastAudioListener;
         private float _lastFov = float.NaN;
         private float _lastExposure = float.NaN;
+        private float _lastContrast = float.NaN;
+        private float _lastSaturation = float.NaN;
+        private float _lastWhiteBalanceTemp = float.NaN;
+        private float _lastBloomIntensity = float.NaN;
+        private float _lastVignette = float.NaN;
+        private float _lastFilmGrain = float.NaN;
         private float _lastAperture = float.NaN;
         private float _lastFocus = float.NaN;
         private bool? _lastDofEnabled;
@@ -560,6 +571,7 @@ namespace Basis.BasisUI.HandHeldCamera
             // each and the effects are a list that grows, so together on one tab the thing you are
             // adding to sits several screens below the thing you are adding.
             AddTab("camera.tab.effects", BuildEffectSections);
+            BuildAddedTabs();
 
             MakeSlidersLive((RectTransform)_tabGroup.transform);
             AssignSliderResetDefaults();
@@ -644,7 +656,7 @@ namespace Basis.BasisUI.HandHeldCamera
             PanelTabPage page = PanelTabPage.CreateVertical(_tabGroup.Descriptor.ContentParent);
             PanelElementDescriptor descriptor = page.Descriptor;
             descriptor.SetIcon(AddressableAssets.Sprites.CameraSettings);
-            descriptor.SetTitle(BasisLocalization.Get(tabKey));
+            descriptor.SetTitle(CameraText.Of(tabKey));
 
             RectTransform content = descriptor.ContentParent;
             ClampScrollViewport(content);
@@ -654,6 +666,7 @@ namespace Basis.BasisUI.HandHeldCamera
             try
             {
                 build(content);
+                BuildAddedSections(tabKey, content);
             }
             finally
             {
@@ -669,7 +682,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _searchTabKeys.Add(tabKey);
 
             PanelScrollMemory.Attach(content, scope);
-            _tabGroup.AddTab(BasisLocalization.Get(tabKey), () => OnTabShown(index), page);
+            _tabGroup.AddTab(CameraText.Of(tabKey), () => OnTabShown(index), page);
         }
 
         /// <summary>
@@ -717,7 +730,7 @@ namespace Basis.BasisUI.HandHeldCamera
                 search.CollectHits(query, _searchHits);
 
                 int tabIndex = Index;
-                string tabName = BasisLocalization.Get(_searchTabKeys[Index]);
+                string tabName = CameraText.Of(_searchTabKeys[Index]);
                 for (int Hit = 0; Hit < _searchHits.Count; Hit++)
                 {
                     BasisPanelSearchHit hit = _searchHits[Hit];
@@ -958,6 +971,7 @@ namespace Basis.BasisUI.HandHeldCamera
             ClearPhotogrammetryReferences();
             ClearPhotogrammetryPathReferences();
             ClearRenderPassReferences();
+            ClearAddedSections();
             _panel = null;
             _tabGroup = null;
             _navColumn = null;
@@ -1226,6 +1240,12 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastResize = null;
             _lastFov = float.NaN;
             _lastExposure = float.NaN;
+            _lastContrast = float.NaN;
+            _lastSaturation = float.NaN;
+            _lastWhiteBalanceTemp = float.NaN;
+            _lastBloomIntensity = float.NaN;
+            _lastVignette = float.NaN;
+            _lastFilmGrain = float.NaN;
             _lastAperture = float.NaN;
             _lastFocus = float.NaN;
             _lastDofEnabled = null;
@@ -1268,6 +1288,9 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastCameraHidden = null;
             _lastAudioListener = null;
             _lastSelfie = null;
+            _lastAutoBrightness = null;
+            _lastAutoBrightnessTarget = float.NaN;
+            _lastAutoBrightnessMetering = -1;
             _lastCloseHides = null;
             _lastExposureOnCamera = null;
             _lastFocusFollows = null;
@@ -3020,6 +3043,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private void RefreshLayerToggles()
         {
             if (_activeCamera == null) return;
+            _lastLayers = _activeCamera.WorldCullingMask;
             foreach (KeyValuePair<int, PanelToggle> entry in _layerToggles)
             {
                 entry.Value?.SetValueWithoutNotify(_activeCamera.IsCaptureLayerEnabled(entry.Key));
@@ -3272,6 +3296,7 @@ namespace Basis.BasisUI.HandHeldCamera
 
             // Cameras hold their modes independently, so switching between two of them has to
             // repaint rather than trust the cache from the one that was showing.
+            _presetsSeen = _activeCamera.PresetsApplied;
             _activeCamera.RefreshCameraMode();
             RefreshModeVisuals(force: true);
 
@@ -3281,6 +3306,7 @@ namespace Basis.BasisUI.HandHeldCamera
             SeedPhotogrammetryControls();
             SeedPhotogrammetryPathControls();
             SeedRenderPassControls();
+            RefreshAddedSections();
 
             // The bound camera changed, so the cached labels describe someone else's last shot.
             _lastPhotoStatusText = null;
@@ -3883,6 +3909,7 @@ namespace Basis.BasisUI.HandHeldCamera
             TickPhotogrammetrySection();
             TickPhotogrammetryPathSection();
             TickRenderPassSection();
+            TickAddedSections();
             TickRenderRateLock();
             TickPhotoStatus();
             TickBodySection();
@@ -3903,6 +3930,12 @@ namespace Basis.BasisUI.HandHeldCamera
                 SyncSlider(_fovSlider, _activeCamera.captureCamera.fieldOfView, ref _lastFov);
 
             SyncSlider(_exposureSlider, _activeCamera.HandHeld.ExposureIndex, ref _lastExposure);
+            SyncLook(_activeCamera.MetaData);
+            SyncAutoBrightness();
+            if (_lastLayers != _activeCamera.WorldCullingMask)
+            {
+                RefreshLayerToggles();
+            }
 
             if (_activeCamera.MetaData.depthOfField != null)
             {
@@ -4308,6 +4341,44 @@ namespace Basis.BasisUI.HandHeldCamera
         // only sets its final colour when it FINISHES — so re-seeding a slider every frame keeps
         // resetting the tween before it lands, leaving the fill stuck at its initial white. Only
         // write on an actual change (NaN cache guarantees the first write lands).
+        private void SyncLook(BasisHandHeldCameraMetaData metaData)
+        {
+            if (metaData.colorAdjustments != null)
+            {
+                SyncSlider(_contrastSlider, metaData.colorAdjustments.contrast.value, ref _lastContrast);
+                SyncSlider(_saturationSlider, metaData.colorAdjustments.saturation.value, ref _lastSaturation);
+            }
+            if (metaData.whiteBalance != null)
+            {
+                SyncSlider(_whiteBalanceTempSlider, metaData.whiteBalance.temperature.value, ref _lastWhiteBalanceTemp);
+            }
+            if (metaData.bloom != null)
+            {
+                SyncSlider(_bloomIntensitySlider, metaData.bloom.intensity.value, ref _lastBloomIntensity);
+            }
+            if (metaData.vignette != null)
+            {
+                SyncSlider(_vignetteSlider, metaData.vignette.intensity.value * 100f, ref _lastVignette);
+            }
+            if (metaData.filmGrain != null)
+            {
+                SyncSlider(_filmGrainSlider, metaData.filmGrain.intensity.value * 100f, ref _lastFilmGrain);
+            }
+        }
+        private void SyncAutoBrightness()
+        {
+            if (_lastAutoBrightness != _activeCamera.autoBrightnessEnabled)
+            {
+                SyncToggle(_autoBrightnessToggle, _activeCamera.autoBrightnessEnabled, ref _lastAutoBrightness);
+                RefreshAutoBrightnessVisibility();
+            }
+            SyncSlider(_autoBrightnessTargetSlider, _activeCamera.autoBrightnessTarget * 100f, ref _lastAutoBrightnessTarget);
+            if (_autoBrightnessMeteringDropdown != null && _lastAutoBrightnessMetering != _activeCamera.autoBrightnessMetering)
+            {
+                _lastAutoBrightnessMetering = _activeCamera.autoBrightnessMetering;
+                _autoBrightnessMeteringDropdown.SetValueWithoutNotify(MeteringKeys[Mathf.Clamp(_lastAutoBrightnessMetering, 0, MeteringKeys.Length - 1)]);
+            }
+        }
         private static void SyncSlider(PanelSlider slider, float value, ref float cached)
         {
             if (slider == null || cached == value) return;

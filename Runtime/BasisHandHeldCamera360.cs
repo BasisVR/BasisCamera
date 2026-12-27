@@ -110,7 +110,7 @@ public partial class BasisHandHeldCamera
     {
         byte[] imageData;
         BasisCameraPrintResize.PrintCopy printCopy = default;
-        bool printable = printPhotoEnabled && !exr;
+        bool printable = !exr;
 
         if (exr)
         {
@@ -144,6 +144,6 @@ public partial class BasisHandHeldCamera
         }
 
         RecordPhotoSaved(path);
-        PrintPhotoIfEnabled(path, printCopy);
+        FinishLastShot(LastShotKind.Photo, path, printCopy);
     }
 }

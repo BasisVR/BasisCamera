@@ -3,6 +3,7 @@ using Basis.Scripts.Networking;
 using NUnit.Framework;
 using Basis.Cinematics;
 using UnityEngine;
+using System.Reflection;
 using CameraPinSpace = BasisHandHeldCameraInteractable.CameraPinSpace;
 
 namespace Basis.Tests.Camera
@@ -174,6 +175,26 @@ namespace Basis.Tests.Camera
         // ---- Fly mode ---------------------------------------------------------------------
         // Edit mode reports no boot mode, so IsUserInDesktop() is false and these run the VR path
         // — the one that has to keep working after the prop has been let go.
+
+        [TestCase(false, 1f)]
+        [TestCase(true, -1f)]
+        public void FlyMode_SteersSidewaysTheWayThePictureShows(bool selfie, float expected)
+        {
+            const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+            System.Type type = typeof(BasisHandHeldCameraInteractable);
+            BasisFlyCamera controls = new BasisFlyCamera { horizontalMoveInput = new Vector2(1f, 0f), mouseInput = new Vector2(10f, 0f) };
+            type.GetField("flyCamera", Private).SetValue(_camera, controls);
+            _camera.SetSelfieRotationEnabled(selfie);
+
+            object[] movement = { null, null };
+            Assert.That(type.GetMethod("HandleMovementInput", Private).Invoke(_camera, movement), Is.True);
+            Assert.That(((Vector3)movement[0]).x, Is.EqualTo(expected));
+
+            controls.horizontalMoveInput = Vector2.zero;
+            object[] step = { 0.01f, null, null, null };
+            type.GetMethod("ReadOperatorInput", Private).Invoke(_camera, step);
+            Assert.That(Mathf.Sign((float)step[2]), Is.EqualTo(expected), "turning");
+        }
 
         [Test]
         public void FlyMode_DefaultsOff()

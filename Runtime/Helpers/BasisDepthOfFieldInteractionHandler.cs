@@ -87,8 +87,6 @@ public class BasisDepthOfFieldInteractionHandler : MonoBehaviour
         {
             if (cameraController.HandHeld.DepthFocusDistanceSlider == null)
                 BasisDebug.LogError("BasisDepthOfFieldInteractionHandler: cameraController.HandHeld.DepthFocusDistanceSlider must be assigned!");
-            if (cameraController.HandHeld.DOFFocusOutput == null)
-                BasisDebug.LogError("BasisDepthOfFieldInteractionHandler: cameraController.HandHeld.DOFFocusOutput must be assigned!");
         }
 
         if (depthOfFieldToggle != null)

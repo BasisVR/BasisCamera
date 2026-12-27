@@ -14,14 +14,18 @@ public partial class BasisHandHeldCameraUI
         /// v2 added the auto-follow config, capture toggles and MSAA. v9 replaced the auto-follow
         /// block and the shot list with the modifier stack. v10 added the camera body. v11 added
         /// the film grading — grain shape, halation tint, vignette colour, split toning and lift.
-        /// v12 added the Aim Along Track block.
+        /// v12 added the Aim Along Track block. v14 puts the fly switch on the main menu.
         /// </summary>
-        public const int CurrentVersion = 13;
+        public const int CurrentVersion = 15;
         public int settingsVersion = CurrentVersion;
+
+        /// <summary>What other packages keep with the camera. Entries for a package that is not installed are left alone.</summary>
+        public System.Collections.Generic.List<Basis.HandheldCameraSystem.CameraExtensionSettings> extensions = new System.Collections.Generic.List<Basis.HandheldCameraSystem.CameraExtensionSettings>();
 
         public CameraSettings()
         {
             settingsVersion = CurrentVersion;
+            showFlyOnMainMenu = true;
 
             cameraMode = (int)BasisCameraMode.Photo;
 
@@ -89,7 +93,7 @@ public partial class BasisHandHeldCameraUI
             depthFocusDistance = 10f;
             depthIsActive = false;
             useManualFocus = true;
-            showExposureOnCamera = false;
+            showExposureOnCamera = true;
 
             // Off, but with a usable sensitivity already set, so the file a camera loads on the day
             // the feature arrives is not one that switches it on at the least sensitive end.
@@ -264,8 +268,8 @@ public partial class BasisHandHeldCameraUI
 
         public int exposureIndex = 6;
 
-        /// <summary>Whether the exposure slider is shown on the camera's own interface. Off unless turned on from the camera panel.</summary>
-        public bool showExposureOnCamera = false;
+        /// <summary>Whether the exposure slider is shown on the camera's own interface. On unless turned off from the camera panel.</summary>
+        public bool showExposureOnCamera = true;
 
 
         public float fov;
@@ -501,7 +505,7 @@ public partial class BasisHandHeldCameraUI
 
         /// <summary>
         /// On, the main menu's hotbar carries a fly switch, so flight can be armed and landed
-        /// without opening this panel. Off is the zero fill, so an older file loads without it.
+        /// without opening this panel. On by default; a file from before v14 has it turned on once.
         /// </summary>
         public bool showFlyOnMainMenu;
 

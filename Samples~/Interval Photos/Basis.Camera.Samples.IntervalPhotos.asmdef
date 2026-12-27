@@ -1,0 +1,9 @@
+{
+    "name": "Basis.Camera.Samples.IntervalPhotos",
+    "references": [
+        "BasisCamera",
+        "Basis Framework",
+        "BasisSDK"
+    ],
+    "autoReferenced": false
+}

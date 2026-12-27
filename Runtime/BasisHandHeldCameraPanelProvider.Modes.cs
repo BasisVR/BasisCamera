@@ -30,7 +30,7 @@ namespace Basis.BasisUI.HandHeldCamera
         /// <summary>What the page is currently showing, so an unchanged tick repaints nothing.</summary>
         private string _lastShownKey;
 
-        private int _modeCheckCountdown;
+        private int _modeCheckCountdown, _presetsSeen;
 
         // The settings readout.
         private PanelSectionToggle _readoutSection;
@@ -263,6 +263,12 @@ namespace Basis.BasisUI.HandHeldCamera
         private void TickModeState()
         {
             if (_activeCamera == null) return;
+
+            // Picked on the camera itself, so every control here is out of date.
+            if (_presetsSeen != _activeCamera.PresetsApplied)
+            {
+                ApplyActiveCameraToControls();
+            }
 
             bool changed = _activeCamera.RefreshCameraMode();
 

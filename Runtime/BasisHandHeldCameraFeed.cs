@@ -7,6 +7,8 @@ public partial class BasisHandHeldCamera
     private RenderTexture renderTexture, lastAssignedRenderTexture;
     private bool captureInFlight;
     public RenderTexture PreviewTexture => OutputTexture;
+    /// <summary>What the on-camera screen shows, crop and mirroring included.</summary>
+    internal Material ViewfinderMaterial => actualMaterial;
     public void SetMsaaSamples(int samples)
     {
         msaaSamples = BasisCameraRenderTargets.SanitizeMsaa(samples);
@@ -44,7 +46,7 @@ public partial class BasisHandHeldCamera
         if (!force && actualMaterial == lastAssignedMaterial && feed == lastAssignedRenderTexture) return;
 
         BasisCameraRenderTargets.Bind(actualMaterial, feed);
-        if (Renderer != null) Renderer.sharedMaterial = actualMaterial;
+        if (Renderer != null) AssignViewfinderMaterial();
         lastAssignedMaterial = actualMaterial;
         lastAssignedRenderTexture = feed;
         ApplyViewfinderCrop();
@@ -56,12 +58,19 @@ public partial class BasisHandHeldCamera
         GetPreviewFeedSize(out int width, out int height);
         SetResolution(width, height, AntialiasingQuality.Low, PreviewRenderTextureFormat);
     }
-    private void ApplyViewfinderCrop()
+    internal void ApplyViewfinderCrop()
     {
         if (actualMaterial == null) return;
 
         Vector2 scale = Vector2.one, offset = Vector2.zero;
         if (renderTexture != null && renderTexture.height > 0 && captureWidth > 0 && captureHeight > 0) BasisCameraRenderTargets.CenterCrop((float)renderTexture.width / renderTexture.height, (float)captureWidth / captureHeight, out scale, out offset);
+
+        // The screen is part of the body mesh, so there is no preview object to flip for selfie.
+        if (HandHeld != null && HandHeld.IsSelfieMode && HandHeld.imagePreviewFlip == null)
+        {
+            offset.x += scale.x;
+            scale.x = -scale.x;
+        }
 
         BasisCameraRenderTargets.ApplyCrop(actualMaterial, scale, offset);
     }

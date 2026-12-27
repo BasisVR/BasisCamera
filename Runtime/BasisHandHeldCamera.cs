@@ -110,10 +110,12 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
 
         UnRegisterLoadedNetID(gameObject.name);
 
+        ShutdownExtensions();
         StopWebStream();
         StopVideoOutput();
         ShutdownGifRecorder();
         ShutdownVideoRecorder();
+        ShutdownVideoCard();
         ShutdownPhotogrammetry();
         BasisHandHeldCameraAudioListener.Set(this, false);
         DespawnFollowPip();
@@ -156,7 +158,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
     }
     public void OnPickupUseCapture(BasisPickUpUseMode mode)
     {
-        if (mode == BasisPickUpUseMode.OnPickUpUseDown) CapturePhoto();
+        if (mode == BasisPickUpUseMode.OnPickUpUseDown) PrimaryAction();
     }
     private void OnEnable()
     {
@@ -184,6 +186,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         await HandHeld.Initialize(this);
         interactable.SetCameraUI(HandHeld);
         CacheOnPropUI();
+        if (OnCameraScreen != null) OnCameraScreen.Bind(this);
     }
     private void SimulateLate()
     {
@@ -198,6 +201,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         TickPassOutputs();
         TickGifRecorder();
         TickVideoRecorder();
+        TickVideoCard();
         TickPhotogrammetry();
         UpdateOnPropUIVisibility();
         TickFocusRack();
@@ -205,6 +209,8 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         UpdateFollowPip();
         UpdatePuckPreview();
         TickLookAtPointer();
+        TickExtensions(Time.unscaledDeltaTime);
+        TickOnCameraScreen();
         DebugGizmos.Tick(this);
 
         if (BasisNetworkConnection.LocalPlayerIsConnected)

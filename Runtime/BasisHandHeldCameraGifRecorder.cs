@@ -1,5 +1,4 @@
 using Basis;
-using Basis.ImagePickup;
 using System;
 using UnityEngine;
 public partial class BasisHandHeldCamera
@@ -29,7 +28,7 @@ public partial class BasisHandHeldCamera
         BasisGifRecorderSession session = new BasisGifRecorderSession(width, height, GifLoop, GifDither, gifFrameRate, BasisCameraPhotoFolder.PathFor($"Gif_{timestamp}_{width}x{height}.gif"));
         if (!session.Start()) return false;
 
-        gifRecorder.Saved = SpawnGifInWorldIfEnabled;
+        gifRecorder.Saved = path => FinishLastClip(LastShotKind.Gif, path);
         gifRecorder.Start(session, width, height, gifFrameRate, Mathf.Clamp(gifDurationSeconds, BasisCameraRecordingLimits.MinGifDurationSeconds, BasisCameraRecordingLimits.MaxGifDurationSeconds), flip: true);
         UpdateRenderGate();
         BasisCameraShutter.Announce(captureCamera);
@@ -55,10 +54,6 @@ public partial class BasisHandHeldCamera
 
         timestamp = BasisCameraPhotoFolder.Timestamp();
         return true;
-    }
-    private void SpawnGifInWorldIfEnabled(string path)
-    {
-        if (printPhotoEnabled) BasisImagePickupManager.SpawnFromFile(path);
     }
     private void TickGifRecorder() => gifRecorder.Tick(OutputTexture, BasisNetworkModeration.CameraCaptureBlockedLocally);
     private void ShutdownGifRecorder() => gifRecorder.Shutdown();

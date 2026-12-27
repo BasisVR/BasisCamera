@@ -53,6 +53,17 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void OverridesDestroyedWithTheLastPlaySessionAreDropped()
+        {
+            Object.DestroyImmediate(_profile.Add<Vignette>());
+            Assert.That(_profile.Has<Vignette>(), Is.True, "the profile still lists it");
+
+            _camera.InitializePostProcessingVolume();
+
+            Assert.That(_profile.Has<Vignette>(), Is.False);
+        }
+
+        [Test]
         public void TheCaptureCameraSeesTheLayerItsOwnVolumeIsOn()
         {
             _camera.InitializePostProcessingVolume();
