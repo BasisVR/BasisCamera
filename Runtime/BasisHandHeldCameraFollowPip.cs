@@ -15,11 +15,13 @@ public partial class BasisHandHeldCamera
     private float detachedMarkerScale = 1f, appliedFollowPuckScale = -1f;
     private Renderer[] followPipRenderers;
     private bool markerInTheWay;
-    private bool followPipLoading, followPipGrabbed, followPipRemoteHeld, gizmoGripGrabbed, gizmoGripLayered;
-    /// <summary>Puck sharing: when set, other players can grab this camera's puck and fly it.</summary>
+    private bool followPipLoading, followPipGrabbed, followPipRemoteHeld, gizmoGripGrabbed, gizmoGripLayered, remoteTookFromHand;
+    private Vector3 remoteHeldPosition;
+    private Quaternion remoteHeldRotation = Quaternion.identity;
+    /// <summary>Puck sharing: when set, other players can grab this camera and fly it, also while it is in the hand or has no puck out.</summary>
     public bool puckShared;
-    /// <summary>True while the puck exists and is shared, which is what is announced to other players.</summary>
-    public bool PuckShareLive => puckShared && detachedMarker == BasisCameraDetachedMarker.Puck && IsDetachedFromHand && followPipInstance != null;
+    /// <summary>What is announced to other players: a shared camera can always be grabbed.</summary>
+    public bool PuckShareLive => puckShared;
     /// <summary>True while another player is holding this camera's puck.</summary>
     public bool IsPuckHeldRemotely => followPipRemoteHeld;
     /// <summary>True while the detached marker is hidden from this player because it is right up against their view.</summary>
@@ -30,7 +32,7 @@ public partial class BasisHandHeldCamera
     {
         get
         {
-            if ((followPipGrabbed || followPipRemoteHeld) && followPipInstance != null) return followPipInstance.transform;
+            if (followPipGrabbed && followPipInstance != null) return followPipInstance.transform;
             if (gizmoGripGrabbed && gizmoGripInstance != null) return gizmoGripInstance.transform;
             return null;
         }
@@ -67,6 +69,12 @@ public partial class BasisHandHeldCamera
             pos -= FollowPuckOffset(rot);
             return true;
         }
+        if (followPipRemoteHeld)
+        {
+            rot = remoteHeldRotation;
+            pos = remoteHeldPosition - FollowPuckOffset(rot);
+            return true;
+        }
         pos = default;
         rot = Quaternion.identity;
         return false;
@@ -86,12 +94,20 @@ public partial class BasisHandHeldCamera
 
         captureCamera.transform.GetPositionAndRotation(out position, out rotation);
 
-        if (detachedMarker != BasisCameraDetachedMarker.Puck || !IsDetachedFromHand) return;
+        if (followPipRemoteHeld)
+        {
+            position = remoteHeldPosition;
+            rotation = ApplyGripRoll(remoteHeldRotation, cameraRollEnabled);
+            return;
+        }
 
-        if (followPipInstance != null)
+        bool puckOut = detachedMarker == BasisCameraDetachedMarker.Puck && IsDetachedFromHand;
+        if (!puckOut && !puckShared) return;
+
+        if (puckOut && followPipInstance != null)
         {
             followPipInstance.transform.GetPositionAndRotation(out position, out rotation);
-            if (followPipGrabbed || followPipRemoteHeld) rotation = ApplyGripRoll(rotation, cameraRollEnabled);
+            if (followPipGrabbed) rotation = ApplyGripRoll(rotation, cameraRollEnabled);
             return;
         }
 
@@ -103,8 +119,32 @@ public partial class BasisHandHeldCamera
         if (gizmoGripPickup != null) gizmoGripPickup.enableScaleWithGesture = enabled;
     }
     private Vector3 FollowPuckOffset(Quaternion rotation) => rotation * new Vector3(0f, 0f, BasisCameraDetachedMarkers.ParkDistance(detachedMarkerScale) * BaseDetachedMarkerScale);
+    /// <summary>Another player's hold: it takes the camera out of the hand until it is let go; the owner's own grip wins.</summary>
+    private void UpdateRemotePuckHold()
+    {
+        if (followPipGrabbed || gizmoGripGrabbed)
+        {
+            followPipRemoteHeld = false;
+            BasisNetworkPIPCameraDriver.ClearRemotePuckGrab();
+            return;
+        }
+
+        followPipRemoteHeld = puckShared && BasisNetworkPIPCameraDriver.TryGetRemotePuckGrab(out remoteHeldPosition, out remoteHeldRotation, out _);
+        if (followPipRemoteHeld)
+        {
+            remoteTookFromHand |= !IsDetachedFromHand;
+            DetachFromHand();
+        }
+        else if (remoteTookFromHand)
+        {
+            remoteTookFromHand = false;
+            ReturnToHand();
+        }
+    }
+    internal void ReturnToHandAfterRemoteHold() => remoteTookFromHand = true;
     private void UpdateFollowPip()
     {
+        UpdateRemotePuckHold();
         bool detached = IsDetachedFromHand;
 
         if (!detached || detachedMarker != BasisCameraDetachedMarker.Puck) DespawnFollowPip();
@@ -162,15 +202,12 @@ public partial class BasisHandHeldCamera
     {
         if (followPipGrabbed)
         {
-            followPipRemoteHeld = false;
-            BasisNetworkPIPCameraDriver.ClearRemotePuckGrab();
             return;
         }
 
-        followPipRemoteHeld = BasisNetworkPIPCameraDriver.TryGetRemotePuckGrab(out Vector3 heldPos, out Quaternion heldRot, out _) && puckShared;
         if (followPipRemoteHeld)
         {
-            followPipInstance.transform.SetPositionAndRotation(heldPos, heldRot);
+            followPipInstance.transform.SetPositionAndRotation(remoteHeldPosition, remoteHeldRotation);
             return;
         }
 
@@ -270,7 +307,6 @@ public partial class BasisHandHeldCamera
     private void DespawnFollowPip()
     {
         followPipGrabbed = false;
-        followPipRemoteHeld = false;
         followPipPickup = null;
         followPipGrabBox = null;
         followPipRenderers = null;

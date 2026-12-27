@@ -2281,24 +2281,6 @@ namespace Basis.BasisUI.HandHeldCamera
                 RefreshDetachedMarkerVisibility();
             };
 
-            _puckSharingDropdown = PanelDropdown.CreateNewEntry(content);
-            _puckSharingDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.puckSharing"));
-            _puckSharingDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.puckSharing.description"));
-            _puckSharingDropdown.AssignLocalizedEntries(
-                new List<string>(PuckSharingKeys), new List<string>(PuckSharingKeys));
-            _puckSharingDropdown.OnValueChanged = _ =>
-            {
-                if (_activeCamera == null || _puckSharingDropdown == null)
-                {
-                    return;
-                }
-                int index = _puckSharingDropdown.Index;
-                if (index >= 0)
-                {
-                    _activeCamera.SetPuckShared(index == 1);
-                }
-            };
-
             _markerScaleSlider = PanelSlider.CreateNew(content);
             _markerScaleSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.detachedMarker.size"),
@@ -2438,6 +2420,24 @@ namespace Basis.BasisUI.HandHeldCamera
             _handlingGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _handlingSection, parent, BasisLocalization.Get("camera.tab.handling"), false);
             RectTransform content = _handlingGroup.ContentParent;
+
+            _puckSharingDropdown = PanelDropdown.CreateNewEntry(content);
+            _puckSharingDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.puckSharing"));
+            _puckSharingDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.puckSharing.description"));
+            _puckSharingDropdown.AssignLocalizedEntries(
+                new List<string>(PuckSharingKeys), new List<string>(PuckSharingKeys));
+            _puckSharingDropdown.OnValueChanged = _ =>
+            {
+                if (_activeCamera == null || _puckSharingDropdown == null)
+                {
+                    return;
+                }
+                int index = _puckSharingDropdown.Index;
+                if (index >= 0)
+                {
+                    _activeCamera.SetPuckShared(index == 1);
+                }
+            };
 
             // Sits with Auto Level and VR Stabilization because those two only do anything while
             // the camera is flying, and this is the switch that puts it there. Until now flight
@@ -2828,7 +2828,6 @@ namespace Basis.BasisUI.HandHeldCamera
             bool marked = _activeCamera != null && _activeCamera.detachedMarker != BasisCameraDetachedMarker.Off;
 
             _markerScaleSlider?.gameObject.SetActive(marked);
-            _puckSharingDropdown?.gameObject.SetActive(_activeCamera != null && _activeCamera.detachedMarker == BasisCameraDetachedMarker.Puck);
             // No marker is no grab handle, and a desktop grab is made by a head that cannot roll —
             // so the switch is shown where there is actually a wrist to turn the grip with.
             _rollToggle?.gameObject.SetActive(marked && !BasisDeviceManagement.IsUserInDesktop());
