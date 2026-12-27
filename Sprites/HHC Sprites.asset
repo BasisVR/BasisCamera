@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2963efe2c8831474f8d592438603bc59, type: 3}
+  m_Name: HHC Sprites
+  m_EditorClassIdentifier: Assembly-CSharp::SpriteGroup
+  _sprites:
+  - key: Mode/Photo
+    value: {fileID: 21300000, guid: 4ac48dad0d5ef904fb2686d90913dcea, type: 3}
+  - key: Mode/Video
+    value: {fileID: 21300000, guid: b2ca6e19df25ddc4292a901d1046c87c, type: 3}
+  - key: Feature/Resolution
+    value: {fileID: 21300000, guid: 4572b440807c3e347bbc6b6548711016, type: 3}
+  - key: Feature/Selfie
+    value: {fileID: 21300000, guid: 14cc40b27892c9a4ca4f98ca8f785f12, type: 3}
+  - key: Feature/Flight
+    value: {fileID: 21300000, guid: 48095442d540e534487766b7cf3d9523, type: 3}
+  - key: Setting/Zoom
+    value: {fileID: 21300000, guid: d181ea011f23d5b4e9808d56d5648cd8, type: 3}
+  - key: Setting/Focus
+    value: {fileID: 21300000, guid: 027a60c6b2eca6f4991f926e9afd4f09, type: 3}
+  - key: Setting/Exposure
+    value: {fileID: 21300000, guid: b13992e6b204ca94b984aab8438763db, type: 3}
+  - key: Feature/Grid
+    value: {fileID: 21300000, guid: 1df3c8d0142347c7933906a02e2a4815, type: 3}
+  - key: Feature/Timer
+    value: {fileID: 21300000, guid: be9acfdae047483cbcec73e607672c54, type: 3}
+  - key: Action/Settings
+    value: {fileID: 21300000, guid: b6b1e29876ffb3a47a4ad5782c848574, type: 3}
+  - key: Action/Close
+    value: {fileID: 21300000, guid: 752c4eb7733c4a2ab41185bf8b82503e, type: 3}
+  - key: Action/More
+    value: {fileID: 21300000, guid: 2422c16febe54e0c996872e6eec933d2, type: 3}
+  - key: Action/Less
+    value: {fileID: 21300000, guid: b84d5aa96ca34f2ca039b18be3583dde, type: 3}
+  - key: Setting/Colour
+    value: {fileID: 21300000, guid: aead9fe4a3c6494e9e88295c73c4fd47, type: 3}
+  - key: Setting/Effects
+    value: {fileID: 21300000, guid: 2954dc1ce9404b2d99322a57c84ad5b5, type: 3}
+  - key: Action/Reset
+    value: {fileID: 21300000, guid: 4682f1bfba65412f80e7816c6b2e933a, type: 3}
+  - key: Setting/Presets
+    value: {fileID: 21300000, guid: b2d6dcbde0c34c7f9ce88bb1c3203315, type: 3}
+  - key: Setting/Layers
+    value: {fileID: 21300000, guid: 47036d7f39114a7e8e7c05ab71a9084a, type: 3}

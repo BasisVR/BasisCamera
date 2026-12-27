@@ -47,6 +47,7 @@ public partial class BasisHandHeldCamera
         }
 
         float duration = VideoRecordingTimeLimit ? Mathf.Clamp(videoDurationSeconds, BasisCameraRecordingLimits.MinVideoDurationSeconds, BasisCameraRecordingLimits.MaxVideoDurationSeconds) : float.PositiveInfinity;
+        videoRecorder.Saved = path => FinishLastClip(LastShotKind.Video, path);
         videoRecorder.Start(session, width, height, videoFrameRate, duration, flip: false, continuous ? BeginVideoSegment : (Func<IBasisFrameRecorderSession>)null);
         SyncRenderRatePin(true);
         UpdateRenderGate();

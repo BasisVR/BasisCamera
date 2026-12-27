@@ -8,7 +8,7 @@ namespace Basis.Tests.Camera
     /// distance from the eye, so whether it fits the window is pure frustum maths — and getting it
     /// wrong is invisible in code review but fills the player's screen with camera.
     ///
-    /// Reference geometry: the Player Held Camera root rect is 3500 x 2500 local units.
+    /// Reference geometry: a 3500 x 2500 rect. The maths only sees a size, so any one will do.
     /// </summary>
     public class BasisHandHeldCameraFitTests
     {

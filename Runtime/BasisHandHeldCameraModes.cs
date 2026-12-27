@@ -9,6 +9,8 @@ public partial class BasisHandHeldCamera
     public BasisCameraMode ComparedMode { get; private set; } = BasisCameraMode.Photo;
     public bool MatchesCameraMode(BasisCameraMode mode) => CompareToMode(mode).Matches;
     public BasisCameraPresetDiff CompareToMode(BasisCameraMode mode) => BasisCameraModePresets.Diff(this, mode);
+    /// <summary>Goes up each time a preset is applied, so that a panel showing this camera knows to read everything again.</summary>
+    internal int PresetsApplied { get; private set; }
     public void ApplyCameraMode(BasisCameraMode mode)
     {
         if (!BasisCameraModePresets.TryGet(mode, out BasisCameraModePreset preset))
@@ -38,6 +40,7 @@ public partial class BasisHandHeldCamera
 
         CameraMode = mode;
         ComparedMode = mode;
+        PresetsApplied++;
     }
     public bool RefreshCameraMode()
     {

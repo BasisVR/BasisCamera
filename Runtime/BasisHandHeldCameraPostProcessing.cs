@@ -32,6 +32,13 @@ public partial class BasisHandHeldCamera
         if (MetaData.Profile == null) MetaData.Profile = volume.sharedProfile;
         else if (volume.sharedProfile != MetaData.Profile) volume.sharedProfile = MetaData.Profile;
 
+        // Leaving play mode destroys the overrides the camera added, but without a domain reload the
+        // profile stays loaded with them still listed, and would hand them back as if they were usable.
+        if (MetaData.Profile != null)
+        {
+            MetaData.Profile.components.RemoveAll(component => component == null);
+        }
+
         CameraData.volumeLayerMask = 1 << volume.gameObject.layer;
         CameraData.volumeTrigger = volume.transform;
     }

@@ -40,8 +40,8 @@ public partial class BasisHandHeldCamera
 
         if (BasisCameraShutter.CaptureBlocked("Timer")) return;
 
-        if (BasisNetworkConnection.LocalPlayerIsConnected) BasisNetworkPIPCameraDriver.SendCountdown(5);
-        countdownRoutine = StartCoroutine(DelayedAction(5));
+        if (BasisNetworkConnection.LocalPlayerIsConnected) BasisNetworkPIPCameraDriver.SendCountdown(TimerSeconds);
+        countdownRoutine = StartCoroutine(DelayedAction(TimerSeconds));
     }
     public void CancelTimer()
     {
@@ -164,7 +164,7 @@ public partial class BasisHandHeldCamera
         {
             int width = screenshot.width, height = screenshot.height;
             var pixelFormat = screenshot.graphicsFormat;
-            bool exr = BasisCameraCaptureFormats.IsExr(captureFormat), printable = printPhotoEnabled && !exr && screenshot.format == TextureFormat.RGBA32;
+            bool exr = BasisCameraCaptureFormats.IsExr(captureFormat), printable = (printPhotoEnabled || !IsPhotogrammetryActive) && !exr && screenshot.format == TextureFormat.RGBA32;
             string format = captureFormat;
             Unity.Collections.NativeArray<byte> raw = screenshot.GetRawTextureData<byte>();
             byte[] pixels = new byte[raw.Length];
@@ -187,7 +187,7 @@ public partial class BasisHandHeldCamera
         }
 
         RecordPhotoSaved(path);
-        PrintPhotoIfEnabled(path, printCopy);
+        FinishLastShot(LastShotKind.Photo, path, printCopy);
     }
     public void ChangeResolution(int index)
     {
@@ -226,10 +226,12 @@ public partial class BasisHandHeldCamera
 
         BasisCameraShutter.PlayShutter(captureCamera);
         StartCapture();
-        countdownText.text = ((int)delaySeconds).ToString();
+        if (!frameCountShowing) countdownText.text = string.Empty;
     }
     private void StartCapture()
     {
+        ShotsTaken++;
+        BeginLastShot();
         if (capture360Enabled)
         {
             StartCoroutine(TakeScreenshot360(BasisCameraCaptureFormats.IsExr(captureFormat)));
@@ -238,10 +240,6 @@ public partial class BasisHandHeldCamera
 
         BasisCameraCaptureFormats.Get(captureFormat, out TextureFormat textureFormat, out RenderTextureFormat renderFormat);
         StartCoroutine(TakeScreenshot(textureFormat, renderFormat));
-    }
-    private void PrintPhotoIfEnabled(string path, BasisCameraPrintResize.PrintCopy printCopy)
-    {
-        if (printPhotoEnabled) BasisCameraPrintPhoto.Spawn(path, printCopy, ref lastResizeNoticeFor);
     }
     private void RecordPhotoSaved(string path)
     {

@@ -397,7 +397,10 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     [SerializeReference] private BasisParentConstraint cameraPinConstraint;
     [SerializeReference] private BasisFlyCamera flyCamera;
 
-    private const float cameraDefaultScale = 0.00015f;
+    private const float cameraDefaultScale = 1f;
+
+    [Tooltip("Width and height in metres, at normal size, that has to fit in the desktop view. Larger than the body, so the world stays visible around it.")]
+    public Vector2 desktopFitSize = new Vector2(0.56f, 0.315f);
 
     [Tooltip("Fraction of the desktop view the camera is allowed to cover before it is scaled down.")]
     [Range(0.1f, 1f)] public float desktopScreenFitFraction = 0.85f;
@@ -1162,21 +1165,10 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             return float.PositiveInfinity;
         }
 
-        if (transform is not RectTransform rootRect)
-        {
-            return float.PositiveInfinity;
-        }
-
-        Vector2 size = rootRect.rect.size;
-        if (size.x <= 0f || size.y <= 0f)
-        {
-            return float.PositiveInfinity;
-        }
-
         playerCamera.transform.GetPositionAndRotation(out Vector3 eyePos, out Quaternion eyeRot);
         float distance = Vector3.Dot(transform.position - eyePos, eyeRot * Vector3.forward);
 
-        return ComputeDesktopFitScale(size, distance, playerCamera.fieldOfView, playerCamera.aspect, desktopScreenFitFraction);
+        return ComputeDesktopFitScale(desktopFitSize, distance, playerCamera.fieldOfView, playerCamera.aspect, desktopScreenFitFraction);
     }
 
     /// <summary>
@@ -1586,9 +1578,23 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     }
     public void SetSelfieRotationEnabled(bool enabled)
     {
+        bool turned = selfieRotationEnabled != enabled;
         selfieRotationEnabled = enabled;
         handheldSmoothingInitialized = false;
+
+        // In the hand the turn is applied to the hold every frame. Out of it the camera keeps a pose of its own, so that has to turn instead.
+        if (turned && PinSpace != CameraPinSpace.HandHeld)
+        {
+            SeedPose(smoothedPosition, smoothedRotation * Quaternion.Euler(0f, 180f, 0f));
+            // Whatever speed it had was towards the old view, and would now carry it backwards.
+            ResetMomentum();
+        }
     }
+    /// <summary>
+    /// Selfie mode mirrors the viewfinder, so left and right swap in the picture the operator is steering
+    /// by. Swapping them in the controls as well keeps the picture going the way it was pushed.
+    /// </summary>
+    private float SidewaysSign => selfieRotationEnabled ? -1f : 1f;
     /// <summary>Detects landscape vs portrait by camera roll and triggers UI orientation updates.</summary>
     private void CheckCameraOrientation()
     {
@@ -1990,7 +1996,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
 
         if (HandleRotationInput(deltaTime, out Vector2 rotationDelta))
         {
-            pendingYaw += rotationDelta.x;
+            pendingYaw += rotationDelta.x * SidewaysSign;
             pendingPitch -= rotationDelta.y;
         }
         float fraction = Mathf.Clamp01(rotationSmoothing * deltaTime);
@@ -2029,7 +2035,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             bool hasMove = TryGetFlyMoveInput(out BasisInputState moveState);
             Vector2 stick = hasMove ? moveState.Primary2DAxisDeadZoned : Vector2.zero;
 
-            Vector3 planar = new Vector3(stick.x, 0f, stick.y);
+            Vector3 planar = new Vector3(stick.x * SidewaysSign, 0f, stick.y);
             if (planar.magnitude > 1f)
                 planar.Normalize();
 
@@ -2052,7 +2058,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             var verticalInput = flyCamera.verticalMoveInput;
             var isFastMovement = flyCamera.isFastMovement;
 
-            movement = new Vector3(horizontalInput.x, verticalInput, horizontalInput.y);
+            movement = new Vector3(horizontalInput.x * SidewaysSign, verticalInput, horizontalInput.y);
 
             if (movement.magnitude < 0.01f)
                 return false;

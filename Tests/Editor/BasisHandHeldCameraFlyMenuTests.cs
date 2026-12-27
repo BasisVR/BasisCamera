@@ -61,6 +61,20 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void TheSwitch_IsOnByDefaultAndStaysOffOnceTurnedOff()
+        {
+            Assert.That(new BasisHandHeldCameraUI.CameraSettings().showFlyOnMainMenu, Is.True);
+
+            BasisHandHeldCameraUI.CameraSettings older = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>("{\"settingsVersion\":13,\"showFlyOnMainMenu\":false}");
+            BasisHandHeldCameraUI.MigrateSettingsForTest(older);
+            Assert.That(older.showFlyOnMainMenu, Is.True);
+
+            older.showFlyOnMainMenu = false;
+            BasisHandHeldCameraUI.MigrateSettingsForTest(older);
+            Assert.That(older.showFlyOnMainMenu, Is.False);
+        }
+
+        [Test]
         public void TheSwitch_LeavesTheHotbarWithTheLastCamera()
         {
             BasisHandHeldCameraFlyProvider provider = new BasisHandHeldCameraFlyProvider();

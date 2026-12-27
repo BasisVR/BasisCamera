@@ -236,6 +236,10 @@ namespace Basis.Cinematics
             }
 
             follow.damping = ClampDamping(follow.damping);
+            if (!Enum.IsDefined(typeof(BasisCameraBindingMode), follow.bindingMode))
+            {
+                follow.bindingMode = BasisCameraBindingMode.SubjectYaw;
+            }
             follow.direction = ClampDirection(follow.direction);
             framing.direction = ClampDirection(framing.direction);
             follow.lateralTracking = Mathf.Clamp01(follow.lateralTracking);
@@ -245,6 +249,10 @@ namespace Basis.Cinematics
             follow.faceDelay = Mathf.Clamp(follow.faceDelay, MinFaceDelay, MaxFaceDelay);
 
             framing.damping = ClampDamping(framing.damping);
+            if (!Enum.IsDefined(typeof(BasisCameraBindingMode), framing.bindingMode))
+            {
+                framing.bindingMode = BasisCameraBindingMode.SubjectYaw;
+            }
             framing.screenFraction = Mathf.Clamp(framing.screenFraction, 0.05f, 1f);
             framing.minDistance = Mathf.Max(0.05f, framing.minDistance);
             framing.maxDistance = Mathf.Max(framing.minDistance, framing.maxDistance);
@@ -270,6 +278,10 @@ namespace Basis.Cinematics
             dolly.easeInPortion = Mathf.Clamp(dolly.easeInPortion, 0f, BasisCameraDollySpeed.MaximumEasePortion);
             dolly.easeOutPortion = Mathf.Clamp(dolly.easeOutPortion, 0f, BasisCameraDollySpeed.MaximumEasePortion);
 
+            if (!Enum.IsDefined(typeof(BasisCameraNoiseProfile), shake.profile))
+            {
+                shake.profile = BasisCameraNoiseProfile.Handheld;
+            }
             lookAt.damping = ClampDamping(lookAt.damping);
             lookAt.softness = Mathf.Clamp01(lookAt.softness);
             matchSubject.damping = ClampDamping(matchSubject.damping);

@@ -68,6 +68,22 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void SanitizeDropsChoicesThePanelHasNoNameFor()
+        {
+            BasisCameraModifierStack stack = new BasisCameraModifierStack();
+            stack.ResetToDefaults();
+            stack.follow.bindingMode = (BasisCameraBindingMode)99;
+            stack.framing.bindingMode = (BasisCameraBindingMode)(-1);
+            stack.shake.profile = (BasisCameraNoiseProfile)99;
+
+            stack.Sanitize();
+
+            Assert.That(stack.follow.bindingMode, Is.EqualTo(BasisCameraBindingMode.SubjectYaw));
+            Assert.That(stack.framing.bindingMode, Is.EqualTo(BasisCameraBindingMode.SubjectYaw));
+            Assert.That(stack.shake.profile, Is.EqualTo(BasisCameraNoiseProfile.Handheld));
+        }
+
+        [Test]
         public void SanitizeDropsAnUnknownAimPoint()
         {
             BasisCameraModifierStack stack = new BasisCameraModifierStack();

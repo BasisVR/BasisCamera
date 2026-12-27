@@ -655,6 +655,9 @@ namespace Basis.Tests.Camera
                 case Basis.Cinematics.BasisCameraModifierStack stack:
                     return Basis.Cinematics.BasisCameraModifierStack.Matches(
                         stack, b as Basis.Cinematics.BasisCameraModifierStack);
+                case List<Basis.HandheldCameraSystem.CameraExtensionSettings> kept:
+                    return b is List<Basis.HandheldCameraSystem.CameraExtensionSettings> back && kept.Count == back.Count &&
+                           kept.TrueForAll(k => back.Exists(o => o.id == k.id && o.saved == k.saved));
                 default: return a.Equals(b);
             }
         }

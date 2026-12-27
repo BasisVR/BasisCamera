@@ -137,6 +137,10 @@ public class BasisDepthOfFieldInteractorDesktop : MonoBehaviour
         if (!RectTransformUtility.RectangleContainsScreenPoint(previewRect, screenPos, worldSpaceUICamera))
             return;
 
+        // The controls are drawn over the picture, so a press on one of them is not a press on the picture.
+        if (cameraController.OnCameraScreen != null && cameraController.OnCameraScreen.IsOverControl(screenPos, worldSpaceUICamera))
+            return;
+
         // Check if DoF is enabled via the handler's toggle (if present)
         bool depthOfFieldEnabled =
             cameraController.BasisDOFInteractionHandler?.depthOfFieldToggle != null &&
