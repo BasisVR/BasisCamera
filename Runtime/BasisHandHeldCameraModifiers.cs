@@ -305,7 +305,21 @@ public abstract partial class BasisHandHeldCameraInteractable
             DetachFromHand();
             hasLastSolveAnchor = false;
         }
-        else if (PinSpace == CameraPinSpace.WorldSpace && !IsFlying)
+        else
+        {
+            ReturnToHand();
+        }
+    }
+
+    /// <summary>Back into the hand, unless the stack, flight or an anchor carries the camera.</summary>
+    protected void ReturnToHand()
+    {
+        if (HHC != null && HHC.IsPuckHeldRemotely)
+        {
+            HHC.ReturnToHandAfterRemoteHold();
+            return;
+        }
+        if (PinSpace == CameraPinSpace.WorldSpace && !IsFlying && !modifiers.DrivesAnything)
         {
             PinSpace = CameraPinSpace.HandHeld;
         }

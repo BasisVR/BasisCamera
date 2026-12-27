@@ -620,7 +620,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// <para>A camera already on one keeps it: arming flight is not a reason to drop the vehicle
     /// somebody bolted the camera to.</para>
     /// </summary>
-    private void DetachFromHand()
+    protected void DetachFromHand()
     {
         if (PinSpace == CameraPinSpace.HandHeld)
         {
