@@ -14,6 +14,9 @@ public partial class BasisHandHeldCamera
     private RenderTexture srgbResolveTexture;
     private Coroutine countdownRoutine;
     private Vector2Int lastResizeNoticeFor;
+    private const float CaptureLightSeconds = 2f, CaptureHoldDistance = 0.5f;
+    private float captureLightUntil;
+    private bool WaitingForCaptureLight => Time.unscaledTime < captureLightUntil;
     public int CountdownRemaining { get; private set; }
     public bool IsCountingDown => CountdownRemaining > 0;
     public string LastPhotoPath { get; private set; }
@@ -22,7 +25,7 @@ public partial class BasisHandHeldCamera
     public bool RevealLastPhoto() => BasisCameraPhotoFolder.Reveal(LastPhotoPath);
     public void CapturePhoto()
     {
-        if (BasisCameraShutter.CaptureBlocked("CapturePhoto") || !TryTakeFrame()) return;
+        if (WaitingForCaptureLight || BasisCameraShutter.CaptureBlocked("CapturePhoto") || !TryTakeFrame()) return;
 
         BasisCameraShutter.Announce(captureCamera);
         StartCapture();
@@ -57,31 +60,12 @@ public partial class BasisHandHeldCamera
         SetResolution(captureWidth, captureHeight, AntialiasingQuality.High, renderFormat);
         yield return new WaitForEndOfFrame();
 
-        bool headWasNormal = BasisLocalAvatarDriver.IsNormalHead;
-        BasisLocalAvatarDriver.ScaleHeadToNormal();
+        captureCamera.transform.GetPositionAndRotation(out Vector3 heldPosition, out Quaternion heldRotation);
+#if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
+        if (SMModuleGlobalIlluminationURP.CaptureIsPathTraced(captureCamera, CaptureGlobalIllumination)) yield return WaitForCaptureLight(heldPosition, heldRotation);
+#endif
         ToggleToneMapping(CaptureTonemapping);
-#if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
-        SMModuleGlobalIlluminationURP.BeginCapture(captureCamera, OverrideGlobalIllumination ? GlobalIlluminationOverride : (BasisGlobalIlluminationCaptureOverride?)null);
-#endif
-#if BASIS_HAS_RTAO && !UNITY_ANDROID && !UNITY_WEBGL
-        BasisRTAOIntegration.BeginCapture(captureCamera, OverrideRTAO ? RTAOOverride : (BasisRTAOCaptureOverride?)null);
-#endif
-        BeginPassCapture();
-        try
-        {
-            captureCamera.Render();
-        }
-        finally
-        {
-            EndPassCapture();
-#if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
-            SMModuleGlobalIlluminationURP.EndCapture();
-#endif
-#if BASIS_HAS_RTAO && !UNITY_ANDROID && !UNITY_WEBGL
-            BasisRTAOIntegration.EndCapture();
-#endif
-            if (!headWasNormal) BasisLocalAvatarDriver.ScaleHeadToZero();
-        }
+        RenderCapture(heldPosition, heldRotation, true);
 
         BasisHandHeldCameraPhotoMetadata.PhotoMetadata photoMetadata = BasisHandHeldCameraPhotoMetadata.CollectMetadata(captureCamera, transform);
         string stamp = BasisCameraPhotoFolder.Timestamp();
@@ -118,6 +102,58 @@ public partial class BasisHandHeldCamera
             SaveScreenshotAsync(finished, photoMetadata, stamp);
         });
     }
+    private void RenderCapture(Vector3 heldPosition, Quaternion heldRotation, bool picture)
+    {
+        Transform lens = captureCamera.transform;
+        lens.GetPositionAndRotation(out Vector3 position, out Quaternion rotation);
+        bool hold = (position != heldPosition || rotation != heldRotation) && (position - heldPosition).sqrMagnitude < CaptureHoldDistance * CaptureHoldDistance;
+        if (hold) lens.SetPositionAndRotation(heldPosition, heldRotation);
+
+        bool headWasNormal = BasisLocalAvatarDriver.IsNormalHead;
+        BasisLocalAvatarDriver.ScaleHeadToNormal();
+#if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
+        SMModuleGlobalIlluminationURP.BeginCapture(captureCamera, CaptureGlobalIllumination);
+#endif
+#if BASIS_HAS_RTAO && !UNITY_ANDROID && !UNITY_WEBGL
+        BasisRTAOIntegration.BeginCapture(captureCamera, OverrideRTAO ? RTAOOverride : (BasisRTAOCaptureOverride?)null);
+#endif
+        if (picture) BeginPassCapture();
+        try
+        {
+            captureCamera.Render();
+        }
+        finally
+        {
+            if (picture) EndPassCapture();
+#if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
+            SMModuleGlobalIlluminationURP.EndCapture();
+#endif
+#if BASIS_HAS_RTAO && !UNITY_ANDROID && !UNITY_WEBGL
+            BasisRTAOIntegration.EndCapture();
+#endif
+            if (!headWasNormal) BasisLocalAvatarDriver.ScaleHeadToZero();
+            if (hold) lens.SetPositionAndRotation(position, rotation);
+        }
+    }
+#if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
+    private BasisGlobalIlluminationCaptureOverride? CaptureGlobalIllumination => OverrideGlobalIllumination ? GlobalIlluminationOverride : (BasisGlobalIlluminationCaptureOverride?)null;
+    private IEnumerator WaitForCaptureLight(Vector3 heldPosition, Quaternion heldRotation)
+    {
+        // The live view stands still meanwhile: rendered at its own trace size it would take the photo's targets away again.
+        captureLightUntil = Time.unscaledTime + CaptureLightSeconds;
+        captureCamera.enabled = false;
+        RenderCapture(heldPosition, heldRotation, false);
+        bool pending = SMModuleGlobalIlluminationURP.CaptureLightPending(captureCamera, out bool _);
+        while (pending && WaitingForCaptureLight)
+        {
+            yield return new WaitForEndOfFrame();
+            pending = SMModuleGlobalIlluminationURP.CaptureLightPending(captureCamera, out bool render);
+            if (render) RenderCapture(heldPosition, heldRotation, false);
+        }
+        if (pending) BasisDebug.LogWarning("The photo's traced light was not ready in time.", BasisDebug.LogTag.Camera);
+        captureLightUntil = 0f;
+    }
+#endif
     public async void SaveScreenshotAsync(Texture2D screenshot, BasisHandHeldCameraPhotoMetadata.PhotoMetadata photoMetadata, string stamp = null)
     {
         int savedWidth = screenshot != null ? screenshot.width : captureWidth, savedHeight = screenshot != null ? screenshot.height : captureHeight;
@@ -182,7 +218,7 @@ public partial class BasisHandHeldCamera
 
         countdownRoutine = null;
 
-        if (BasisCameraShutter.CaptureBlocked("Timer capture") || !TryTakeFrame())
+        if (WaitingForCaptureLight || BasisCameraShutter.CaptureBlocked("Timer capture") || !TryTakeFrame())
         {
             countdownText.text = string.Empty;
             yield break;

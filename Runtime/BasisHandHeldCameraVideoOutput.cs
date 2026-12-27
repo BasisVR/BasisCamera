@@ -247,7 +247,7 @@ public partial class BasisHandHeldCamera
             return;
         }
         Texture source = OutputTexture;
-        if (source == null || !videoPacing.AllowThisFrame(Time.unscaledDeltaTime, VideoOutputSettings.FrameRate, true)) return;
+        if (source == null || WaitingForCaptureLight || !videoPacing.AllowThisFrame(Time.unscaledDeltaTime, VideoOutputSettings.FrameRate, true)) return;
 
         BasisCameraRenderTargets.GetBlitCrop(source, videoStreamTexture, out Vector2 scale, out Vector2 offset);
         if (BasisCameraVideoPlatform.FlipsRows)

@@ -25,7 +25,7 @@ namespace Basis.Cinematics
 
         public BasisCameraLegacyFollow()
         {
-            autoFollowPositionOffset = new Vector3(0.5f, 0f, 1.4f);
+            autoFollowPositionOffset = new Vector3(0f, 0f, 1.4f);
             autoFollowRotationOffset = Vector3.zero;
             autoFollowPlayspace = true;
             autoFollowLookAtHeightOffset = 0f;
@@ -48,7 +48,6 @@ namespace Basis.Cinematics
             stack.follow.positionOffset = autoFollowPositionOffset;
             stack.follow.lateralTracking = Mathf.Clamp01(autoFollowLateralTracking);
             stack.lookAt.rotationOffset = autoFollowRotationOffset;
-            stack.compose.rotationOffset = autoFollowRotationOffset;
 
             stack.subject.anchorToBody = autoFollowPlayspace;
             stack.subject.aimHeightOffset = autoFollowLookAtHeightOffset;
@@ -132,7 +131,8 @@ namespace Basis.Cinematics
             if (mode.cinematic)
             {
                 stack.positionModifier = BasisCameraPositionModifier.FollowSubject;
-                stack.rotationModifier = BasisCameraRotationModifier.Compose;
+                stack.rotationModifier = BasisCameraRotationModifier.LookAtSubject;
+                stack.lookAt.softness = 1f;
             }
             else if (mode.autoFollow)
             {

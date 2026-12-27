@@ -28,6 +28,7 @@ namespace Basis.BasisUI.HandHeldCamera
             new CameraFavourite("camera.flyMode", c => c.IsFlyModeEnabled, (c, v) => c.SetFlyModeEnabled(v)),
             new CameraFavourite("camera.flyOnMenu", c => c.showFlyOnMainMenu, (c, v) => c.SetShowFlyOnMainMenu(v)),
             new CameraFavourite("camera.flyMomentum", c => c.useMomentum, (c, v) => c.useMomentum = v),
+            new CameraFavourite("camera.flyReturn", c => c.flyReturns, (c, v) => c.flyReturns = v),
             new CameraFavourite("camera.flyMovementFollowsPitch", c => c.vrFlyMovementFollowsPitch, (c, v) => c.SetVRFlyMovementFollowsPitch(v)),
             new CameraFavourite("camera.leftHandFly", c => c.vrLeftHandFlyEnabled, (c, v) => c.SetVRLeftHandFlyEnabled(v)),
             new CameraFavourite("camera.rightHandFlyRotate", c => c.vrRightHandFlyRotateEnabled, (c, v) => c.SetVRRightHandFlyRotateEnabled(v)),
@@ -42,7 +43,6 @@ namespace Basis.BasisUI.HandHeldCamera
             new CameraFavourite("camera.video.timeLimit", c => c.VideoRecordingTimeLimit, (c, v) => c.VideoRecordingTimeLimit = v),
             new CameraFavourite("camera.video.autoNewClip", c => c.VideoContinuousClips, (c, v) => c.VideoContinuousClips = v),
             new CameraFavourite("camera.passes.separate", c => c.SeparatePasses, (c, v) => c.SetSeparatePasses(v)),
-            new CameraFavourite("camera.anchorFollowsBody", c => c.anchorFollowsBody, (c, v) => c.anchorFollowsBody = v),
             new CameraFavourite("camera.body.flash", c => c.FlashEnabled, (c, v) => c.SetFlashEnabled(v)),
         };
 

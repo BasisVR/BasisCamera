@@ -256,7 +256,7 @@ namespace Basis.Tests.Camera
         public void Exposure_IsShownForFilesSavedWhenItWasOffByDefault()
         {
             Assert.That(new BasisHandHeldCameraUI.CameraSettings().showExposureOnCamera, Is.True);
-            BasisHandHeldCameraUI.CameraSettings older = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>("{\"settingsVersion\":14,\"showExposureOnCamera\":false}");
+            BasisHandHeldCameraUI.CameraSettings older = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>("{\"settingsVersion\":15,\"showExposureOnCamera\":false}");
             BasisHandHeldCameraUI.MigrateSettingsForTest(older);
             Assert.That(older.showExposureOnCamera, Is.True);
         }

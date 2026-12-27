@@ -162,21 +162,41 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void AnEnlargedMarkerIsParkedFurtherOut_AndAShrunkOneKeepsItsDistance()
+        public void TheMarkerSitsOnTheLens_AtEverySize()
         {
-            // The puck is parked out along the lens axis to keep it off the prop's own panel, where
-            // its grab box would take the pointer the buttons under it wanted.
-            float natural = BasisCameraDetachedMarkers.ParkDistance(1f);
+            // The puck marks where the camera is. Parked out along the lens axis it showed the camera
+            // behind its own puck, for the owner and for every remote copy.
+            Assert.That(BasisCameraDetachedMarkers.ParkDistance(1f), Is.EqualTo(0f).Within(1e-6f));
+            Assert.That(BasisCameraDetachedMarkers.ParkDistance(BasisCameraDetachedMarkers.MaxScale), Is.EqualTo(0f).Within(1e-6f),
+                "An enlarged marker is still centred on the lens.");
+            Assert.That(BasisCameraDetachedMarkers.ParkDistance(BasisCameraDetachedMarkers.MinScale), Is.EqualTo(0f).Within(1e-6f));
+            Assert.That(BasisCameraPuckPreview.ParkDistance(1f, 0.17f), Is.EqualTo(0.17f).Within(1e-5f),
+                "The facing preview keeps its own clearance ahead of the lens.");
+        }
 
-            Assert.That(BasisCameraDetachedMarkers.ParkDistance(BasisCameraDetachedMarkers.MaxScale),
-                Is.EqualTo(natural * BasisCameraDetachedMarkers.MaxScale).Within(1e-4f),
-                "A marker four times the size reaches four times as far back toward the operator, so " +
-                "the parking distance has to grow with it or it lands back on the panel.");
-
-            Assert.That(BasisCameraDetachedMarkers.ParkDistance(BasisCameraDetachedMarkers.MinScale),
-                Is.EqualTo(natural).Within(1e-4f),
-                "Shrinking the marker must not pull it back onto the panel: what it is parked clear " +
-                "of is the panel and its buttons, and those are the same size whatever the marker does.");
+        [Test]
+        public void AGrabBoxKeepsItsWorldBounds_WhileSwitchedOff()
+        {
+            // The puck's grab box is switched off while it sits over the prop's panel, and switched back on from these
+            // bounds, so they have to stay right while it is off (Collider.bounds is empty then).
+            GameObject probe = new GameObject("GrabBoxProbe");
+            try
+            {
+                probe.transform.SetPositionAndRotation(new Vector3(1f, 2f, 3f), Quaternion.Euler(0f, 90f, 0f));
+                BoxCollider box = probe.AddComponent<BoxCollider>();
+                box.center = new Vector3(0f, 0f, 0.5f);
+                box.size = new Vector3(0.2f, 0.4f, 1f);
+                box.enabled = false;
+                Bounds bounds = BasisCameraDetachedMarkers.WorldBounds(box);
+                Assert.That(Vector3.Distance(bounds.center, new Vector3(1.5f, 2f, 3f)), Is.LessThan(1e-4f),
+                    "The centre follows the collider's own centre through its transform.");
+                Assert.That(Vector3.Distance(bounds.size, new Vector3(1f, 0.4f, 0.2f)), Is.LessThan(1e-4f),
+                    "A quarter turn swaps the box's depth and width in world space.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(probe);
+            }
         }
 
         [Test]
@@ -245,14 +265,16 @@ namespace Basis.Tests.Camera
         [Test]
         public void PointingAtAPlace_LeavesAnAimThatAlreadyReadsTheSubject()
         {
-            // Compose is a decision about how the subject is held in frame, not a missing aim.
-            // Overwriting it would silently undo the composition every time somebody re-pointed.
-            _rig.Camera.SetRotationModifier(BasisCameraRotationModifier.Compose);
+            // A soft aim is a decision about how the subject is held in frame, not a missing aim.
+            // Overwriting it would silently undo the shot every time somebody re-pointed.
+            _rig.Camera.SetRotationModifier(BasisCameraRotationModifier.LookAtSubject);
+            _rig.Camera.Modifiers.lookAt.softness = 0.6f;
 
             _rig.Camera.SetFixedPointTo(new Vector3(-2f, 0.5f, 3f));
 
             Assert.That(_rig.Camera.Modifiers.rotationModifier,
-                Is.EqualTo(BasisCameraRotationModifier.Compose));
+                Is.EqualTo(BasisCameraRotationModifier.LookAtSubject));
+            Assert.That(_rig.Camera.Modifiers.lookAt.softness, Is.EqualTo(0.6f));
             Assert.That(_rig.Camera.Modifiers.subject.modifier,
                 Is.EqualTo(BasisCameraSubjectModifier.FixedPoint));
         }
@@ -450,7 +472,7 @@ namespace Basis.Tests.Camera
         public void CinematicRigAndAutoFollow_BothClaimWorldSpaceWithoutFightingOverIt()
         {
             _rig.Camera.SetPositionModifier(BasisCameraPositionModifier.FollowSubject);
-            _rig.Camera.SetRotationModifier(BasisCameraRotationModifier.Compose);
+            _rig.Camera.SetRotationModifier(BasisCameraRotationModifier.LookAtSubject);
 
             Assert.That(_rig.Camera.PinSpace, Is.EqualTo(BasisHandHeldCameraInteractable.CameraPinSpace.WorldSpace));
 

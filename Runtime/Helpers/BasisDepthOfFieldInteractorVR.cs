@@ -105,6 +105,10 @@ public class BasisDepthOfFieldInteractorVR : MonoBehaviour
 
             // Cast the controller's pointer ray against the preview rect's plane.
             Ray pointer = new Ray(input.RaycastCoord.position, input.RaycastCoord.rotation * Vector3.forward);
+            if (BasisDOFInteractorDesktop.IsOverControl(pointer))
+            {
+                continue;
+            }
             Plane previewPlane = new Plane(previewRect.forward, previewRect.position);
 
             if (!previewPlane.Raycast(pointer, out float enter))

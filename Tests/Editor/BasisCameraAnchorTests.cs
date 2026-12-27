@@ -348,40 +348,6 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void NetIdZeroIsARealPlayerToAnchorTo()
-        {
-            // Peer ids start at zero, so the binding cannot be carried by a reserved id value.
-            _camera.SetAnchorToPlayer(0, true);
-
-            Assert.That(_camera.AnchorKind, Is.EqualTo(CameraAnchorKind.Player));
-            Assert.That(_camera.AnchorPlayerId, Is.EqualTo(0));
-            Assert.That(_camera.AnchorPlayerIsRemote, Is.True);
-        }
-
-        [Test]
-        public void SwitchingAnchorKindDropsTheOtherKindsBinding()
-        {
-            GameObject boat = new GameObject("Boat");
-            try
-            {
-                _camera.SetAnchorToObject(boat.transform, "Boat");
-                _camera.SetAnchorToPlayer(4, true);
-
-                Assert.That(_camera.AnchorKind, Is.EqualTo(CameraAnchorKind.Player));
-                Assert.That(_camera.AnchorLabel, Is.Empty);
-
-                _camera.SetAnchorToObject(boat.transform, "Boat");
-
-                Assert.That(_camera.AnchorKind, Is.EqualTo(CameraAnchorKind.Object));
-                Assert.That(_camera.AnchorPlayerIsRemote, Is.False);
-            }
-            finally
-            {
-                Object.DestroyImmediate(boat);
-            }
-        }
-
-        [Test]
         public void AnchoringToANullTransformClearsRatherThanAttachingToNothing()
         {
             _camera.SetAnchorToObject(null, "Gone");
@@ -400,14 +366,11 @@ namespace Basis.Tests.Camera
             Assert.That(_camera.IsAnchorMoving, Is.False,
                 "The world does not move, which is what makes a world anchor a tripod.");
 
-            _camera.SetAnchorSpace(CameraPinSpace.PlaySpace);
-            Assert.That(_camera.IsAnchorMoving, Is.True);
-
             _camera.SetAnchorSpace(CameraPinSpace.Attached);
             Assert.That(_camera.IsAnchorMoving, Is.False,
                 "Attached with nothing picked holds still, so it has nothing to be carried by.");
 
-            _camera.SetAnchorToPlayer(0, false);
+            _camera.SetAnchorToObject(_go.transform, "Prop");
             Assert.That(_camera.IsAnchorMoving, Is.True);
         }
 
@@ -418,15 +381,6 @@ namespace Basis.Tests.Camera
             _camera.SetAnchorSpace(CameraPinSpace.WorldSpace);
 
             Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
-        }
-
-        [Test]
-        public void APickWithNoCaptureCameraFailsRatherThanThrowing()
-        {
-            // The panel's buttons are reachable before the prop has finished building itself.
-            Assert.That(_camera.TryAnchorToSurfaceBelow(), Is.False);
-            Assert.That(_camera.TryAnchorToViewTarget(), Is.False);
-            Assert.That(_camera.AnchorKind, Is.EqualTo(CameraAnchorKind.None));
         }
 
         // ---- Where the anchor sits in the rest of the camera --------------------------------------
@@ -514,6 +468,14 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void AModeSavedRidingYouComesBackInTheWorld()
+        {
+            _camera.ApplyPlacementForTest(1);
+
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
+        }
+
+        [Test]
         public void AnAnchorThisBuildDoesNotHaveFallsBackToTheHand()
         {
             // A settings file written by a newer build names an anchor by number, and the cast that
@@ -523,14 +485,104 @@ namespace Basis.Tests.Camera
             Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.HandHeld));
         }
 
+        // ---- The two slots that read it ----------------------------------------------------------
+
         [Test]
-        public void EveryAnchorHasARowInTheDropdown()
+        public void FittingTheAnchorSlotWithNothingPickedHoldsInTheWorld()
         {
-            Assert.That(
-                Basis.BasisUI.HandHeldCamera.BasisHandHeldCameraPanelProvider.AnchorSpaceKeysForTest.Length,
-                Is.EqualTo(System.Enum.GetValues(typeof(CameraPinSpace)).Length),
-                "The dropdown resolves its selection as an index into that table, so a missing row " +
-                "silently selects the wrong anchor.");
+            _camera.SetPositionModifier(BasisCameraPositionModifier.AttachedToAnchor);
+
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
+            Assert.That(_camera.AnchorKind, Is.EqualTo(CameraAnchorKind.None));
+        }
+
+        [Test]
+        public void LookingAtAnAnchorDoesNotRideIt()
+        {
+            GameObject boat = new GameObject("Boat");
+            try
+            {
+                boat.transform.position = new Vector3(5f, 0f, 7f);
+                _camera.SetRotationModifier(BasisCameraRotationModifier.LookAtAnchor);
+                _camera.SetAnchorToObject(boat.transform, "Boat");
+                _camera.SettleAnchorFrame();
+
+                Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
+                Assert.That(_camera.TryResolveAnchorPoint(out Vector3 point), Is.True);
+                Assert.That(Vector3.Distance(point, boat.transform.position), Is.LessThan(Tolerance));
+            }
+            finally
+            {
+                Object.DestroyImmediate(boat);
+            }
+        }
+
+        [Test]
+        public void TakingTheAnchorSlotOffStopsTheRide()
+        {
+            _camera.SetPositionModifier(BasisCameraPositionModifier.AttachedToAnchor);
+            _camera.SetPositionModifier(BasisCameraPositionModifier.LockedOff);
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
+
+            _camera.SetPositionModifier(BasisCameraPositionModifier.AttachedToAnchor);
+            _camera.SetPositionModifier(BasisCameraPositionModifier.FreeFly);
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.HandHeld));
+        }
+
+        [Test]
+        public void TheAnchorAimPointsAtTheAnchorWithNobodyToFilm()
+        {
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.AttachedToAnchor);
+            stack.rotationModifier = BasisCameraRotationModifier.LookAtAnchor;
+            stack.lookAt.damping = Vector3.zero;
+            BasisCameraModifierState state = new BasisCameraModifierState();
+            BasisCameraSolveContext context = StackFixture.Context(default, 1f / 60f);
+            context.AnchorPoint = new Vector3(5f, 0f, 0f);
+            context.HasAnchorPoint = true;
+
+            BasisCameraPose pose = BasisCameraModifierSolver.Solve(stack, state, context);
+            Vector3 toAnchor = context.AnchorPoint - pose.Position;
+            Assert.That(Vector3.Angle(pose.Rotation * Vector3.forward, toAnchor), Is.LessThan(0.1f));
+
+            context.HasAnchorPoint = false;
+            Assert.That(Quaternion.Angle(BasisCameraModifierSolver.Solve(stack, state, context).Rotation, pose.Rotation), Is.LessThan(0.1f));
+        }
+
+        // ---- Placed by numbers -------------------------------------------------------------------
+
+        [Test]
+        public void AnOffsetIsMeasuredInTheAnchorsFrame()
+        {
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.AttachedToAnchor);
+            stack.placement.anchorOffset = new Vector3(0f, 1f, 2f);
+            BasisCameraModifierState state = new BasisCameraModifierState();
+            state.Seed(Vector3.zero, Quaternion.identity, 40f);
+            Vector3 anchor = new Vector3(10f, 0f, 0f);
+            Quaternion facing = Quaternion.Euler(0f, 90f, 0f);
+
+            BasisCameraModifierSolver.Place(stack, state, anchor, facing, true, true);
+            Assert.That(Vector3.Distance(state.Position, new Vector3(12f, 1f, 0f)), Is.LessThan(Tolerance));
+
+            state.Position += new Vector3(1f, 0f, 0f);
+            BasisCameraModifierSolver.ReadPlacement(stack, state, anchor, facing);
+            Assert.That(Vector3.Distance(stack.placement.anchorOffset, new Vector3(0f, 1f, 3f)), Is.LessThan(Tolerance));
+        }
+
+        [Test]
+        public void ACustomCameraStandsWhereTheNumbersSay()
+        {
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.Custom);
+            stack.rotationModifier = BasisCameraRotationModifier.Custom;
+            stack.placement.position = new Vector3(3f, 2f, 1f);
+            stack.placement.rotation = new Vector3(10f, -40f, 5f);
+            BasisCameraModifierState state = new BasisCameraModifierState();
+            state.Seed(Vector3.zero, Quaternion.identity, 40f);
+
+            BasisCameraModifierSolver.Place(stack, state, Vector3.zero, Quaternion.identity, true, true);
+            BasisCameraPose pose = BasisCameraModifierSolver.Solve(stack, state, StackFixture.Context(default, 1f / 60f));
+
+            Assert.That(Vector3.Distance(pose.Position, stack.placement.position), Is.LessThan(Tolerance));
+            Assert.That(Quaternion.Angle(pose.Rotation, Quaternion.Euler(10f, -40f, 5f)), Is.LessThan(0.01f));
         }
     }
 }

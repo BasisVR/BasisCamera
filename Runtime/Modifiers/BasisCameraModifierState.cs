@@ -31,6 +31,19 @@ namespace Basis.Cinematics
         public Vector3 LastAnchor;
         public bool HasLastAnchor;
         public float SmoothedLateralSpeed;
+        public float TurnYaw;
+        public bool HasTurnYaw;
+        public float FaceYaw;
+        public float FaceTarget;
+        public float FaceOutside;
+        public bool HasFaceYaw;
+        public bool FaceFollowing;
+
+        /// <summary>The angle around the subject the camera has swung to so far.</summary>
+        public float Direction;
+        public bool HasDirection;
+        public float HeadYaw;
+        public bool HasHeadYaw;
 
         /// <summary>The settled subject position, which the raw one is corrected toward.</summary>
         public Vector3 SteadyAnchor;
@@ -58,6 +71,12 @@ namespace Basis.Cinematics
 
         public Vector3 OperatorOffset;
         public float OperatorYawOffset, OperatorPitchOffset;
+        public float OperatorIdle;
+
+        public Vector3 FollowAnchor;
+        public Quaternion FollowFrame = Quaternion.identity;
+        public float FollowScale = 1f, FollowCloseIn;
+        public bool HasFollowFrame;
 
         /// <summary>
         /// Continue from an explicit pose — the stack being fitted, or the camera being taken back
@@ -88,6 +107,7 @@ namespace Basis.Cinematics
             OperatorOffset = Vector3.zero;
             OperatorYawOffset = 0f;
             OperatorPitchOffset = 0f;
+            OperatorIdle = 0f;
         }
 
         /// <summary>
@@ -135,6 +155,8 @@ namespace Basis.Cinematics
             HasPreviousPosition = false;
             HasDollyZoomReference = false;
             HasRigWeight = false;
+            HasDirection = false;
+            HasHeadYaw = false;
             ClearOperatorOffsets();
             ResetSubjectHistory();
             ResetSubjectSmoothing();
@@ -149,6 +171,8 @@ namespace Basis.Cinematics
         {
             HasLastAnchor = false;
             SmoothedLateralSpeed = 0f;
+            HasTurnYaw = false;
+            HasFaceYaw = false;
         }
 
         /// <summary>

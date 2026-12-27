@@ -1,4 +1,5 @@
 using Basis.BasisUI;
+using Basis.Cinematics;
 using Basis.Scripts.Device_Management;
 using Basis.Scripts.Drivers;
 using UnityEngine;
@@ -10,8 +11,10 @@ public partial class BasisHandHeldCamera
     private GraphicRaycaster onPropUIRaycaster;
     private Collider onPropUICollider;
     private Renderer[] cameraBodyRenderers;
-    private bool onPropUIHidden, cameraHidden, dismissed;
+    private bool onPropUIHidden, cameraHidden, dismissed, bodyInTheWay;
     public bool IsCameraHidden => cameraHidden;
+    /// <summary>True while the camera's body is hidden from this player because it is right up against their view.</summary>
+    public bool IsBodyInTheWay => bodyInTheWay;
     public bool IsClosedHidden => dismissed && cameraHidden;
     public void CloseToHidden()
     {
@@ -25,17 +28,20 @@ public partial class BasisHandHeldCamera
 
         if (!hidden) dismissed = false;
 
-        if (cameraBodyRenderers != null)
-        {
-            for (int Index = 0; Index < cameraBodyRenderers.Length; Index++)
-            {
-                if (cameraBodyRenderers[Index] != null) cameraBodyRenderers[Index].enabled = !hidden;
-            }
-        }
+        ApplyBodyVisibility();
 
         UpdateRenderGate();
         UpdateOnPropUIVisibility();
         UpdateHiddenInputLocks();
+    }
+    private void ApplyBodyVisibility() => BasisCameraDetachedMarkers.SetRenderersEnabled(cameraBodyRenderers, !cameraHidden && !bodyInTheWay);
+    /// <summary>On desktop the body is held in front of the eye as the controls, so only a headset can have it in the way.</summary>
+    private void UpdateBodyInTheWay()
+    {
+        bool inTheWay = !BasisDeviceManagement.IsUserInDesktop() && IsInTheWay(BasisCameraDetachedMarkers.DistanceToRenderers(BasisLocalCameraDriver.Position, cameraBodyRenderers), bodyInTheWay);
+        if (inTheWay == bodyInTheWay) return;
+        bodyInTheWay = inTheWay;
+        ApplyBodyVisibility();
     }
     public void RevealAsFreshSpawn()
     {
@@ -53,6 +59,7 @@ public partial class BasisHandHeldCamera
         Vector3 headPos = BasisLocalCameraDriver.HeadPosition, forward = BasisLocalCameraDriver.HeadForward();
         forward = forward.sqrMagnitude > 1e-6f ? forward.normalized : Vector3.forward;
 
+        Modifiers.follow.positionOffset = BasisCameraFollowSettings.Default.positionOffset;
         PlaceWorldPinned(headPos + forward * SpawnForwardOffset, Quaternion.LookRotation(forward, Vector3.up));
     }
     public void SetOnPropUIHidden(bool hidden)
@@ -85,5 +92,5 @@ public partial class BasisHandHeldCamera
 
         AcquireCursorLock();
     }
-    private void UpdateOnPropUIVisibility() => SetOnPropUIHidden(cameraHidden || (BasisDeviceManagement.IsUserInDesktop() && BasisMainMenu.Instance != null));
+    private void UpdateOnPropUIVisibility() => SetOnPropUIHidden(cameraHidden || bodyInTheWay || (BasisDeviceManagement.IsUserInDesktop() && BasisMainMenu.Instance != null));
 }

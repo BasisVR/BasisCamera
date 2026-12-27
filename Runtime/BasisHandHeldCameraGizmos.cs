@@ -60,7 +60,6 @@ public sealed class BasisHandHeldCameraGizmos
     private static readonly Color GhostColor = new Color(1f, 1f, 1f, 0.25f);
 
     private static readonly Color HandHeldColor = new Color(0.6f, 0.9f, 0.6f, 1f);
-    private static readonly Color PlaySpaceColor = new Color(1f, 0.85f, 0.4f, 1f);
 
     /// <summary>An anchored camera, on a hue none of the other three uses.</summary>
     private static readonly Color AttachedColor = new Color(0.45f, 1f, 0.72f, 1f);
@@ -488,7 +487,7 @@ public sealed class BasisHandHeldCameraGizmos
     {
         _builder.Clear();
         _builder.Append(sample.Live ? "Follow" : "Follow (preview)");
-        _builder.Append(camera.IsFollowingRemotePlayer ? "  remote #" : "  local");
+        _builder.Append(camera.IsFollowingRemotePlayer ? "  remote #" : camera.IsFollowingProp ? "  prop" : "  local");
         if (camera.IsFollowingRemotePlayer)
         {
             _builder.Append(camera.followTargetPlayerId);
@@ -633,7 +632,6 @@ public sealed class BasisHandHeldCameraGizmos
     {
         switch (space)
         {
-            case BasisHandHeldCameraInteractable.CameraPinSpace.PlaySpace: return PlaySpaceColor;
             case BasisHandHeldCameraInteractable.CameraPinSpace.WorldSpace: return WorldSpaceColor;
             case BasisHandHeldCameraInteractable.CameraPinSpace.Attached: return AttachedColor;
             default: return HandHeldColor;

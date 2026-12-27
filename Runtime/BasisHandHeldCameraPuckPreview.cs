@@ -43,6 +43,7 @@ public partial class BasisHandHeldCamera
         puckPreviewInstance = BasisCameraPuckPreview.CreateQuad(Material, out puckPreviewMaterial);
         if (puckPreviewInstance == null) return;
 
+        KeepAcrossWorldSwap(puckPreviewInstance);
         PositionPuckPreview();
         UpdateRenderGate();
     }

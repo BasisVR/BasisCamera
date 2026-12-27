@@ -79,7 +79,6 @@ public static partial class BasisCameraSettingsReadout
 
         Section("camera.placement");
         Row("camera.anchor", PinSpaceLabel(pinSpace));
-        Row("camera.anchorFollowsBody", OnOff(settings.anchorFollowsBody));
 
         Section("camera.lens");
         Row("camera.fieldOfView", Number(settings.fov), BasisCameraPresetField.FieldOfView);
@@ -206,6 +205,8 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.flyTurnSpeed", Number(settings.flyTurnSpeed) + " °/s");
         Row("camera.flyMouseSensitivity", Number(settings.flyMouseSensitivity));
         Row("camera.flyMomentum", OnOff(settings.flyMomentum));
+        Row("camera.flyReturn", OnOff(settings.flyReturns));
+        Row("camera.flyReturnDelay", Number(settings.flyReturnDelay) + " s");
         Row("camera.flyOnMenu", OnOff(settings.showFlyOnMainMenu));
         Row("camera.autoLevel", OnOff(settings.useAutoLeveling), BasisCameraPresetField.AutoLevel);
         Row("camera.vrStabilization", OnOff(settings.useVRHandheldSmoothing), BasisCameraPresetField.VrStabilisation);
@@ -281,11 +282,17 @@ public static partial class BasisCameraSettingsReadout
             BasisCameraPresetField.RotationModifier);
         Row("camera.modifier.effects", EffectList(stack), BasisCameraPresetField.Effects);
         Row("camera.followOffset", Vector(stack.follow.positionOffset), BasisCameraPresetField.FollowOffset);
+        Row("camera.orbitHeading", Number(stack.Direction) + " °");
+        Row("camera.subjectFacing", BasisLocalization.Get(Basis.Cinematics.BasisCameraModifiers.NameKey(stack.subject.facing)));
         Row("camera.lateralTrackingX", Number(stack.follow.lateralTracking));
+        Row("camera.faceSmoothing", Number(stack.follow.faceSmoothing) + " s");
+        Row("camera.faceDeadZone", Number(stack.follow.faceDeadZone) + " °");
+        Row("camera.faceDelay", Number(stack.follow.faceDelay) + " s");
         Row("camera.followRotationOffset", Vector(stack.lookAt.rotationOffset));
         Row("camera.autoFocusSubject", OnOff(settings.autoFocusFollowSubject), BasisCameraPresetField.AutoFocusSubject);
         Row("camera.detachedMarker", DetachedMarkerLabel(settings.detachedMarker));
         Row("camera.detachedMarker.size", Number(settings.detachedMarkerScale * 100f) + "%");
+        Row("camera.puckSharing", BasisLocalization.Get(settings.puckSharing == 1 ? "camera.puckSharing.shared" : "camera.puckSharing.local"));
         Row("camera.puckPreview", OnOff(settings.puckLookAtPreview));
         Row("camera.rollControl", OnOff(settings.cameraRoll));
 
@@ -398,8 +405,6 @@ public static partial class BasisCameraSettingsReadout
         {
             case (int)BasisHandHeldCameraInteractable.CameraPinSpace.HandHeld:
                 return BasisLocalization.Get("camera.anchor.hand");
-            case (int)BasisHandHeldCameraInteractable.CameraPinSpace.PlaySpace:
-                return BasisLocalization.Get("camera.anchor.playspace");
             case (int)BasisHandHeldCameraInteractable.CameraPinSpace.Attached:
                 return BasisLocalization.Get("camera.anchor.attached");
             default:
@@ -452,6 +457,7 @@ public static partial class BasisCameraSettingsReadout
         {
             case 0: return BasisLocalization.Get("settings.graphics.gi.layers.avatars");
             case 1: return BasisLocalization.Get("settings.graphics.gi.layers.world");
+            case 3: return BasisLocalization.Get("settings.graphics.gi.layers.avatarGlow");
             default: return BasisLocalization.Get("settings.graphics.gi.layers.worldAndAvatars");
         }
     }

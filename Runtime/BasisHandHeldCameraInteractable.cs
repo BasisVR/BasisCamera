@@ -11,7 +11,6 @@ using Basis.Scripts.BasisSdk.Interactions;
 using Basis.Scripts.TransformBinders.BoneControl;
 using Basis.Cinematics;
 using Basis.Scripts.Networking.NetworkedAvatar;
-using Basis.Scripts.UI.NamePlate;
 
 /// <summary>
 /// Interactable handheld/fly camera controller:
@@ -57,6 +56,10 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     public void SetFlyFastMultiplier(float multiplier) => flyFastMultiplier = Mathf.Clamp(multiplier, MinFlyFastMultiplier, MaxFlyFastMultiplier);
     public void SetFlyTurnSpeed(float degreesPerSecond) => vrFlyTurnSpeed = Mathf.Clamp(degreesPerSecond, MinFlyTurnSpeed, MaxFlyTurnSpeed);
     public void SetFlyMouseSensitivity(float sensitivity) => mouseSensitivity = Mathf.Clamp(sensitivity, MinFlyMouseSensitivity, MaxFlyMouseSensitivity);
+    public const float MinFlyReturnDelay = 0f, MaxFlyReturnDelay = 10f;
+    public bool flyReturns = true;
+    public float flyReturnDelay = 2f;
+    public void SetFlyReturnDelay(float seconds) => flyReturnDelay = Mathf.Clamp(seconds, MinFlyReturnDelay, MaxFlyReturnDelay);
 
     public bool showFlyOnMainMenu;
     public static event System.Action OnFlyStateChanged;
@@ -426,6 +429,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// <summary>Bind the follow target to a networked player.</summary>
     public void SetFollowTargetPlayer(ushort netId)
     {
+        ClearFollowTargetProp();
         followTargetPlayerId = netId;
         followTargetBound = true;
     }
@@ -433,8 +437,43 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// <summary>Release the follow target back to the local player.</summary>
     public void ClearFollowTargetPlayer()
     {
+        ClearFollowTargetProp();
         followTargetPlayerId = 0;
         followTargetBound = false;
+    }
+
+    private string followPropId;
+    private Transform followPropBody;
+    private Bounds followPropBounds;
+
+    /// <summary>The spawned prop being followed, or null while the target is a player.</summary>
+    public string FollowTargetPropId => followPropId;
+
+    public bool IsFollowingProp => followPropId != null;
+
+    /// <summary>Bind the follow target to a spawned prop.</summary>
+    public bool SetFollowTargetProp(string loadedNetId)
+    {
+        if (!BasisCameraPropTargets.TryResolve(loadedNetId, out Transform body, out _))
+        {
+            return false;
+        }
+        SetFollowTargetProp(loadedNetId, body);
+        return true;
+    }
+
+    internal void SetFollowTargetProp(string loadedNetId, Transform body)
+    {
+        ClearFollowTargetPlayer();
+        followPropId = loadedNetId;
+        followPropBody = body;
+        followPropBounds = BasisCameraPropTargets.Measure(body);
+    }
+
+    private void ClearFollowTargetProp()
+    {
+        followPropId = null;
+        followPropBody = null;
     }
 
     /// <summary>The net id being followed, when one is bound. False means the local player.</summary>
@@ -456,7 +495,6 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         public Quaternion Yaw;      // yaw-only facing of the subject
         public Vector3 LookPoint;   // head-height point to aim at and focus on
         public float Scale;         // avatar-to-default scale for offset sizing
-        public float Height;
     }
 
     /// <summary>True while the fly controls have the camera, so it is off in the world somewhere.</summary>
@@ -553,13 +591,11 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         if (isVRFlying)
         {
             isVRFlying = false;
+        }
 
-            // Only flight's own detach is undone here. A camera the user put on an anchor stays on
-            // it: they chose where it sits, and landing it back in their hand would undo that.
-            if (PinSpace == CameraPinSpace.WorldSpace && !Modifiers.DrivesAnything)
-            {
-                PinSpace = CameraPinSpace.HandHeld;
-            }
+        if (!flyReturns)
+        {
+            BasisCameraModifierSolver.CommitOperatorOffset(Modifiers, modifierState, smoothedPosition);
         }
 
         if (!LookLock.Remove(className)) BasisDebug.LogWarning($"{className} couldn't remove LookLock");
@@ -581,14 +617,14 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// <summary>
     /// Takes the camera out of the hand without choosing an anchor for it.
     ///
-    /// <para>A camera already on one keeps it: arming flight or fitting a modifier is not a reason
-    /// to drop the vehicle somebody bolted the camera to.</para>
+    /// <para>A camera already on one keeps it: arming flight is not a reason to drop the vehicle
+    /// somebody bolted the camera to.</para>
     /// </summary>
     private void DetachFromHand()
     {
         if (PinSpace == CameraPinSpace.HandHeld)
         {
-            PinSpace = CameraPinSpace.WorldSpace;
+            PinSpace = RidesAnchor ? CameraPinSpace.Attached : CameraPinSpace.WorldSpace;
         }
     }
 
@@ -597,6 +633,9 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
 
     /// <summary>Whether <see cref="lastFollowAnchorSubject"/> names a remote, so net id 0 cannot alias the local player.</summary>
     private bool lastFollowAnchorWasRemote;
+
+    /// <summary>Which prop the strafe history was measured on, or null for a player.</summary>
+    private string lastFollowAnchorProp;
 
     /// <summary>Whether the last solve was framing a group, so switching modes also drops the history.</summary>
     private bool lastFollowAnchorWasGroup;
@@ -661,7 +700,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             AnchorPos = subject.AnchorPos,
             GroundPos = subject.GroundPos,
             LookPoint = subject.LookPoint,
-            Yaw = subject.Yaw,
+            Yaw = modifierState.HasFollowFrame ? modifierState.FollowFrame : subject.Yaw * BasisCameraDamping.Yaw(modifiers.Direction),
             Scale = subject.Scale,
             AuthoredOffset = authored,
             AppliedOffset = applied,
@@ -708,6 +747,15 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// </summary>
     private FollowSubject ResolveFollowSubject()
     {
+        if (followPropId != null)
+        {
+            if (followPropBody != null)
+            {
+                return ResolvePropSubject();
+            }
+            ClearFollowTargetProp();
+        }
+
         if (TryGetFollowTargetPlayer(out ushort netId))
         {
             if (Basis.Scripts.Networking.BasisNetworkPlayers.RemotePlayers.TryGetValue(netId, out var remote) &&
@@ -725,6 +773,29 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         }
 
         return ResolveLocalSubject();
+    }
+
+    /// <summary>
+    /// A prop as a subject. Its ground is half its longest side under its middle whichever way up it is, so one that rolls or is
+    /// turned over in the hand does not pump the shot, which is sized to the player filming it, as a fixed point is.
+    /// </summary>
+    private FollowSubject ResolvePropSubject()
+    {
+        float scale = BasisHeightDriver.AvatarToDefaultRatioScaledWithAvatarScale;
+        Vector3 centre = followPropBody.TransformPoint(followPropBounds.center);
+        Vector3 size = Vector3.Scale(followPropBounds.size, followPropBody.lossyScale);
+        float height = Mathf.Max(Mathf.Abs(size.x), Mathf.Abs(size.y), Mathf.Abs(size.z));
+        Vector3 ground = centre - Vector3.up * (height * 0.5f);
+
+        return new FollowSubject
+        {
+            Valid = true,
+            AnchorPos = centre,
+            GroundPos = ground,
+            Yaw = FlattenToYaw(followPropBody.rotation),
+            LookPoint = BasisCameraSubjectAim.LookPoint(subjectSettings.aimPoint, centre, centre, null, subjectSettings.aimHeightOffset * scale),
+            Scale = scale,
+        };
     }
 
     private FollowSubject ResolveLocalSubject()
@@ -747,9 +818,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         // level with your eyeline on any avatar. GetTposeHeadHeight is already avatar-scaled, and
         // being calibration-derived it does not bob with crouching the way the live head does.
         float headHeight = GetTposeHeadHeight();
-        float topHeight = GetTposeTopHeight(headHeight);
         Vector3 anchorPos = rootPos + Vector3.up * headHeight;
-        float topY = rootPos.y + topHeight;
 
         float hipsHeight = GetTposeHipsHeight();
         if (subjectSettings.anchorToBody && hipsHeight > 0f && BasisLocalBoneDriver.HipsControl != null)
@@ -759,7 +828,6 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             // tracks crouching, which the playspace root cannot do.
             Vector3 hips = BasisLocalBoneDriver.HipsControl.OutgoingWorldData.position;
             anchorPos = hips + Vector3.up * Mathf.Max(0f, headHeight - hipsHeight);
-            topY = hips.y + Mathf.Max(0f, topHeight - hipsHeight);
 
             // Horizontally the head, though: you turn about your head and the solver hangs the hips
             // off it at a lean, so a hips-centred ring sweeps that lean as an arc every time you
@@ -779,10 +847,9 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             Valid = true,
             AnchorPos = anchorPos,
             GroundPos = rootPos,
-            Yaw = anchorYaw,
-            LookPoint = BasisCameraSubjectAim.LookPoint(subjectSettings.aimPoint, anchorPos, headPoint, rootPos, topY, subjectSettings.aimHeightOffset * scale),
+            Yaw = subjectSettings.facing == BasisCameraFacing.Head && BasisLocalCameraDriver.HasInstance ? FlattenToYaw(BasisLocalCameraDriver.HeadRotation) : anchorYaw,
+            LookPoint = BasisCameraSubjectAim.LookPoint(subjectSettings.aimPoint, anchorPos, headPoint, ResolveLocalBodyPart(subjectSettings.aimPoint), subjectSettings.aimHeightOffset * scale),
             Scale = scale,
-            Height = topY - rootPos.y,
         };
     }
 
@@ -823,7 +890,20 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     {
         BasisLocalBoneControl hips = BasisLocalBoneDriver.HipsControl;
         if (hips == null) return FlattenToYaw(rootRotation);
-        return FlattenToYaw(hips.OutgoingWorldData.rotation * (Quaternion)BasisGenericBoneRotationUtils.GetCharacterBasis(BasisLocalAvatarDriver.Mapping));
+        BasisTransformMapping mapping = BasisLocalAvatarDriver.Mapping;
+        if (mapping != null && mapping.HasHips && hips.HasIKWorldData)
+        {
+            // The solved bone, not the control: under a hip tracker the control carries the tracker's
+            // mounting, which only the rig's calibrated offset takes back out.
+            return FlattenToYaw(BoneFacing(hips.IKWorldData.rotation, mapping, HumanBodyBones.Hips));
+        }
+        return FlattenToYaw(hips.OutgoingWorldData.rotation * (Quaternion)BasisGenericBoneRotationUtils.GetCharacterBasis(mapping));
+    }
+
+    /// <summary>A bone's world rotation with its rest frame divided out: the way the avatar faces, however the rig was authored.</summary>
+    public static Quaternion BoneFacing(Quaternion boneWorld, BasisTransformMapping mapping, HumanBodyBones bone)
+    {
+        return boneWorld * Quaternion.Inverse(BasisGenericBoneRotationUtils.GetRestFrame(mapping, bone));
     }
 
     private static Quaternion ResolveRemoteBodyYaw(BasisRemotePlayer remote, Quaternion rootRotation)
@@ -832,6 +912,13 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         if (driver == null) return FlattenToYaw(rootRotation);
         Transform hips = driver.References?.Hips;
         return hips != null ? FlattenToYaw(hips.rotation * driver.HipsToCharacterBasis) : FlattenToYaw(rootRotation * driver.DerivedRootToCharacterBasis);
+    }
+
+    private static Quaternion ResolveRemoteHeadYaw(BasisRemotePlayer remote, Quaternion bodyYaw)
+    {
+        BasisRemoteAvatarDriver driver = remote.RemoteAvatarDriver;
+        Transform head = driver?.References?.head;
+        return head != null ? FlattenToYaw(head.rotation * driver.HeadToCharacterBasis) : bodyYaw;
     }
 
     /// <summary>Nominal root-to-head height used only while a remote has no avatar root to read.</summary>
@@ -907,7 +994,6 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         float scale = headHeight > 0.2f ? Mathf.Min(headHeight / RemoteFallbackHeadHeight, 20f) : 1f;
 
         Vector3 normalPoint = new Vector3(rootPos.x, lookPoint.y, rootPos.z);
-        float topY = ResolveRemoteTop(remote, root, rootPos.y, lookPoint.y);
 
         subject = new FollowSubject
         {
@@ -915,20 +1001,50 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             IsRemote = true,
             AnchorPos = normalPoint,
             GroundPos = rootPos,
-            Yaw = yaw,
-            LookPoint = BasisCameraSubjectAim.LookPoint(subjectSettings.aimPoint, normalPoint, lookPoint, rootPos, topY, subjectSettings.aimHeightOffset * scale),
+            Yaw = subjectSettings.facing == BasisCameraFacing.Head ? ResolveRemoteHeadYaw(remote, yaw) : yaw,
+            LookPoint = BasisCameraSubjectAim.LookPoint(subjectSettings.aimPoint, normalPoint, lookPoint, ResolveRemoteBodyPart(remote, subjectSettings.aimPoint), subjectSettings.aimHeightOffset * scale),
             Scale = scale,
-            Height = topY - rootPos.y,
         };
         return true;
     }
 
-    private static float ResolveRemoteTop(BasisRemotePlayer remote, Transform root, float groundY, float headY)
+    private static Vector3? ResolveLocalBodyPart(BasisCameraAimPoint aim)
     {
-        BasisRemoteAvatarDriver driver = remote.RemoteAvatarDriver;
-        Transform hips = root != null && driver != null && driver.NamePlateHeightAboveHipsModel > 0f ? driver.References?.Hips : null;
-        if (hips == null) return BasisCameraSubjectAim.FallbackTop(groundY, headY);
-        return hips.position.y + driver.NamePlateHeightAboveHipsModel * root.lossyScale.y;
+        BasisLocalBoneControl control;
+        switch (aim)
+        {
+            case BasisCameraAimPoint.LeftHand: control = BasisLocalBoneDriver.LeftHandControl; break;
+            case BasisCameraAimPoint.RightHand: control = BasisLocalBoneDriver.RightHandControl; break;
+            case BasisCameraAimPoint.Hips: control = BasisLocalBoneDriver.HipsControl; break;
+            case BasisCameraAimPoint.LeftFoot: control = BasisLocalBoneDriver.LeftFootControl; break;
+            case BasisCameraAimPoint.RightFoot: control = BasisLocalBoneDriver.RightFootControl; break;
+            default: return null;
+        }
+        if (control == null)
+        {
+            return null;
+        }
+        return control.HasIKWorldData ? control.IKWorldData.position : control.OutgoingWorldData.position;
+    }
+
+    private static Vector3? ResolveRemoteBodyPart(BasisRemotePlayer remote, BasisCameraAimPoint aim)
+    {
+        BasisTransformMapping references = remote.RemoteAvatarDriver?.References;
+        if (references == null)
+        {
+            return null;
+        }
+        Transform bone;
+        switch (aim)
+        {
+            case BasisCameraAimPoint.LeftHand: bone = references.leftHand; break;
+            case BasisCameraAimPoint.RightHand: bone = references.rightHand; break;
+            case BasisCameraAimPoint.Hips: bone = references.Hips; break;
+            case BasisCameraAimPoint.LeftFoot: bone = references.leftFoot; break;
+            case BasisCameraAimPoint.RightFoot: bone = references.rightFoot; break;
+            default: return null;
+        }
+        return bone != null ? bone.position : (Vector3?)null;
     }
 
     /// <summary>Focus point (world head-height of the follow subject) for the DoF auto-focus, or null.</summary>
@@ -963,7 +1079,8 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         Vector3 authoredOffset = Modifiers.positionModifier == BasisCameraPositionModifier.FrameSubject
             ? Modifiers.framing.directionOffset
             : Modifiers.follow.positionOffset;
-        Vector3 targetPosition = subject.AnchorPos + subject.Yaw * (authoredOffset * subject.Scale);
+        Quaternion around = subject.Yaw * BasisCameraDamping.Yaw(Modifiers.Direction);
+        Vector3 targetPosition = subject.AnchorPos + around * (authoredOffset * subject.Scale);
         Vector3 toSubject = subject.LookPoint - targetPosition;
         Quaternion targetRotation = toSubject.sqrMagnitude > 1e-6f
             ? Quaternion.LookRotation(toSubject, Vector3.up)
@@ -976,7 +1093,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             AnchorPos = subject.AnchorPos,
             GroundPos = subject.GroundPos,
             LookPoint = subject.LookPoint,
-            Yaw = subject.Yaw,
+            Yaw = around,
             Scale = subject.Scale,
             AuthoredOffset = authoredOffset,
             AppliedOffset = authoredOffset,
@@ -1025,26 +1142,6 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             }
         }
         return BasisHeightDriver.SelectedScaledAvatarHeight;
-    }
-
-    private static float GetTposeTopHeight(float headHeight)
-    {
-        float hipsHeight = GetTposeHipsHeight();
-        BasisLocalPlayer player = BasisLocalPlayer.Instance;
-        if (!BasisLocalAvatarDriver.HasTposeBoneSnapshot || hipsHeight <= 0f || player == null || player.BasisAvatar == null)
-        {
-            return BasisCameraSubjectAim.FallbackTop(0f, headHeight);
-        }
-
-        float eyeHeight = 0f;
-        var tposeWorld = BasisLocalAvatarDriver.Mapping?.TposeWorld;
-        if (tposeWorld != null && tposeWorld.TryGetValue(HumanBodyBones.Head, out BasisCalibratedCoords authoredHead) && authoredHead.position.y > 1e-4f)
-        {
-            eyeHeight = player.BasisAvatar.AvatarEyePosition.x * (headHeight / authoredHead.position.y);
-        }
-
-        float crown = BasisNamePlateAnchorMath.EstimateCrownAboveRoot(hipsHeight, headHeight, eyeHeight, 0f, false);
-        return hipsHeight + BasisNamePlateAnchorMath.HeightAboveHips(hipsHeight, crown);
     }
 
     private float appliedCameraScale = -1f;
@@ -1194,22 +1291,18 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     private bool selfieRotationEnabled = false;
 
     /// <summary>
-    /// Which frame the camera sits in — its anchor, as the panel calls it.
-    ///
-    /// <para>Everything but <see cref="HandHeld"/> holds a world pose that is carried along by the
-    /// anchor's own movement, so the three of them differ only in what the anchor is: nothing, you,
-    /// or something you picked.</para>
+    /// Which frame the camera sits in. Everything but <see cref="HandHeld"/> holds a world pose; an attached one is carried
+    /// along by the prop it rides.
     /// </summary>
     public enum CameraPinSpace
     {
         /// <summary>Parented to the handheld object (local transform preserved).</summary>
-        HandHeld,
-        /// <summary>Rides the local player, so the camera keeps station with you as you move.</summary>
-        PlaySpace,
+        HandHeld = 0,
+        // 1 was the playspace: following yourself is Follow Subject.
         /// <summary>Free in world space, held wherever it was left.</summary>
-        WorldSpace,
-        /// <summary>Rides whatever <see cref="AnchorKind"/> names — a vehicle, a platform, a player.</summary>
-        Attached,
+        WorldSpace = 2,
+        /// <summary>Rides whatever <see cref="AnchorKind"/> names: a vehicle, a platform, a prop.</summary>
+        Attached = 3,
     }
 
     /// <summary>What an <see cref="CameraPinSpace.Attached"/> anchor is riding.</summary>
@@ -1217,43 +1310,24 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     {
         /// <summary>Nothing picked yet. The camera holds still, exactly as a world anchor does.</summary>
         None,
-        /// <summary>A player in the instance, local or remote.</summary>
-        Player,
         /// <summary>Any transform in the scene: a vehicle, a moving platform, a prop.</summary>
         Object,
     }
 
-    [Header("Anchor")]
-    /// <summary>
-    /// Whether a playspace anchor rides your body rather than your playspace origin.
-    ///
-    /// <para>Off, the camera keeps station with your locomotion and your teleports but holds still
-    /// while you take physical steps — the steadier of the two, and the one a tripod wants. On, it
-    /// rides your centre of mass, so walking the room carries it with you. Position only: hip twist
-    /// would swing the shot around, so the frame's facing stays the playspace's.</para>
-    /// </summary>
-    public bool anchorFollowsBody = false;
-
     /// <summary>What an attached anchor is riding, if anything.</summary>
     public CameraAnchorKind AnchorKind { get; private set; } = CameraAnchorKind.None;
 
-    /// <summary>Network id of the anchored player. Only meaningful while <see cref="AnchorKind"/> is Player.</summary>
-    public ushort AnchorPlayerId { get; private set; }
-
-    /// <summary>
-    /// Whether <see cref="AnchorPlayerId"/> names a remote. Carried as a flag rather than a
-    /// reserved id, because net id 0 is the first player to join and not a spare value.
-    /// </summary>
-    public bool AnchorPlayerIsRemote { get; private set; }
-
     private Transform anchorObject;
+    private Vector3 anchorObjectCentre;
+
+    /// <summary>The spawned prop the anchored object belongs to, or null when it is part of the world.</summary>
+    public string AnchorPropId { get; private set; }
 
     /// <summary>What to call the anchored object in the panel and the readout.</summary>
     public string AnchorLabel { get; private set; } = string.Empty;
 
     /// <summary>
-    /// True while an anchor is selected but cannot be read — a remote between avatars, or an object
-    /// that has been destroyed. The camera holds where it is rather than snapping anywhere.
+    /// True once the anchored object has been destroyed. The camera holds where it is rather than snapping anywhere.
     /// </summary>
     public bool AnchorTargetLost { get; private set; }
 
@@ -1262,8 +1336,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     private bool hasAnchorReference;
 
     /// <summary>Whether the camera's pose is being carried by something that can move.</summary>
-    public bool IsAnchorMoving => PinSpace == CameraPinSpace.PlaySpace ||
-        (PinSpace == CameraPinSpace.Attached && AnchorKind != CameraAnchorKind.None);
+    public bool IsAnchorMoving => PinSpace == CameraPinSpace.Attached && AnchorKind != CameraAnchorKind.None;
 
     /// <summary>
     /// Puts the camera on an anchor. The pose is kept: switching anchor changes what carries the
@@ -1276,19 +1349,6 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         PinSpace = space;
         hasAnchorReference = false;
         AnchorTargetLost = false;
-    }
-
-    /// <summary>Anchors to a player, and switches the camera onto that anchor.</summary>
-    public void SetAnchorToPlayer(ushort netId, bool isRemote)
-    {
-        AnchorKind = CameraAnchorKind.Player;
-        AnchorPlayerId = netId;
-        AnchorPlayerIsRemote = isRemote;
-        anchorObject = null;
-        AnchorLabel = string.Empty;
-        hasAnchorReference = false;
-        AnchorTargetLost = false;
-        PinSpace = CameraPinSpace.Attached;
     }
 
     /// <summary>
@@ -1305,12 +1365,24 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
 
         AnchorKind = CameraAnchorKind.Object;
         anchorObject = target;
+        anchorObjectCentre = BasisCameraPropTargets.Measure(target).center;
+        AnchorPropId = null;
         AnchorLabel = string.IsNullOrEmpty(label) ? target.name : label;
-        AnchorPlayerId = 0;
-        AnchorPlayerIsRemote = false;
         hasAnchorReference = false;
         AnchorTargetLost = false;
         PinSpace = CameraPinSpace.Attached;
+    }
+
+    /// <summary>Anchors to a spawned prop, and switches the camera onto that anchor.</summary>
+    public bool SetAnchorToProp(string loadedNetId)
+    {
+        if (!BasisCameraPropTargets.TryResolve(loadedNetId, out Transform body, out string label))
+        {
+            return false;
+        }
+        SetAnchorToObject(body, label);
+        AnchorPropId = loadedNetId;
+        return true;
     }
 
     /// <summary>Drops the anchor target, leaving the camera holding wherever it now is.</summary>
@@ -1318,9 +1390,8 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     {
         AnchorKind = CameraAnchorKind.None;
         anchorObject = null;
+        AnchorPropId = null;
         AnchorLabel = string.Empty;
-        AnchorPlayerId = 0;
-        AnchorPlayerIsRemote = false;
         hasAnchorReference = false;
         AnchorTargetLost = false;
 
@@ -1343,143 +1414,19 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         position = Vector3.zero;
         rotation = Quaternion.identity;
 
-        switch (PinSpace)
-        {
-            case CameraPinSpace.PlaySpace:
-                if (!TryResolveLocalAnchor(anchorFollowsBody, out position, out rotation)) return false;
+        if (PinSpace != CameraPinSpace.Attached || anchorObject == null) return false;
 
-                // Desktop look yaw lives on the simulated eye rather than the player root. Treat it
-                // as playspace yaw so a pinned camera turns with the player's desktop facing too.
-                if (BasisDeviceManagement.IsUserInDesktop() && BasisDesktopEye.Instance != null)
-                {
-                    rotation *= Quaternion.AngleAxis(BasisDesktopEye.Instance.rotationYaw, Vector3.up);
-                }
-
-                return true;
-
-            case CameraPinSpace.Attached:
-                switch (AnchorKind)
-                {
-                    case CameraAnchorKind.Player:
-                        return AnchorPlayerIsRemote
-                            ? TryResolveRemoteAnchor(AnchorPlayerId, out position, out rotation)
-                            : TryResolveLocalAnchor(anchorFollowsBody, out position, out rotation);
-
-                    case CameraAnchorKind.Object:
-                        if (anchorObject == null) return false;
-
-                        anchorObject.GetPositionAndRotation(out position, out rotation);
-                        return true;
-                }
-
-                return false;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// The local player as an anchor frame: the playspace root, or the hips when the anchor is set
-    /// to follow the body.
-    /// </summary>
-    private bool TryResolveLocalAnchor(bool followBody, out Vector3 position, out Quaternion rotation)
-    {
-        position = Vector3.zero;
-        rotation = Quaternion.identity;
-
-        if (BasisLocalPlayer.Instance == null) return false;
-
-        // The player root, not the avatar model — see ResolveLocalSubject. The avatar carries every
-        // IK correction as shake, is slammed to identity on teleport, and is replaced on a swap.
-        BasisLocalPlayer.Instance.transform.GetPositionAndRotation(out position, out rotation);
-
-        if (followBody && BasisLocalBoneDriver.HipsControl != null)
-        {
-            position = BasisLocalBoneDriver.HipsControl.OutgoingWorldData.position;
-            rotation = FlattenToYaw(rotation);
-        }
-
+        anchorObject.GetPositionAndRotation(out position, out rotation);
         return true;
     }
 
-    private readonly RaycastHit[] anchorPickHits = new RaycastHit[8];
-
-    /// <summary>How far under the camera an anchor pick will look for something to stand on.</summary>
-    public const float AnchorSurfaceProbeDistance = 6f;
-
-    /// <summary>How far ahead of the camera an anchor pick will look for something to ride.</summary>
-    public const float AnchorViewProbeDistance = 60f;
-
-    /// <summary>
-    /// Anchors to whatever the camera is standing over — a vehicle's deck, a moving platform, a lift.
-    /// </summary>
-    public bool TryAnchorToSurfaceBelow() => TryAnchorToPick(Vector3.down, AnchorSurfaceProbeDistance);
-
-    /// <summary>Anchors to whatever the camera is pointed at, for a thing you cannot stand on.</summary>
-    public bool TryAnchorToViewTarget()
+    /// <summary>Where a camera aimed at the anchor looks: the middle of the prop. False with nothing to look at.</summary>
+    public bool TryResolveAnchorPoint(out Vector3 point)
     {
-        Transform lens = HHC != null && HHC.captureCamera != null ? HHC.captureCamera.transform : transform;
-        return TryAnchorToPick(lens.forward, AnchorViewProbeDistance);
-    }
+        point = Vector3.zero;
+        if (anchorObject == null) return false;
 
-    /// <summary>
-    /// Casts for something to ride and anchors to it.
-    ///
-    /// <para>The rigidbody is preferred over the collider that was hit: a vehicle is a hull of many
-    /// colliders and only the body actually moves, so anchoring to the panel that happened to be
-    /// under the camera would ride a transform that never goes anywhere. The camera's own hull is
-    /// skipped, or every pick would anchor the camera to itself.</para>
-    /// </summary>
-    private bool TryAnchorToPick(Vector3 direction, float maxDistance)
-    {
-        if (HHC == null || HHC.captureCamera == null) return false;
-        if (direction.sqrMagnitude < 1e-8f) return false;
-
-        if (!occlusionMaskBuilt)
-        {
-            BuildOcclusionMask();
-        }
-
-        Vector3 origin = HHC.captureCamera.transform.position;
-        int count = Physics.RaycastNonAlloc(
-            origin, direction.normalized, anchorPickHits, maxDistance, occlusionMask, QueryTriggerInteraction.Ignore);
-
-        Transform best = null;
-        float bestDistance = float.MaxValue;
-        for (int Index = 0; Index < count; Index++)
-        {
-            RaycastHit hit = anchorPickHits[Index];
-            Transform candidate = hit.rigidbody != null ? hit.rigidbody.transform : hit.collider.transform;
-            if (candidate == null || candidate.IsChildOf(transform)) continue;
-
-            if (hit.distance < bestDistance)
-            {
-                bestDistance = hit.distance;
-                best = candidate;
-            }
-        }
-
-        if (best == null) return false;
-
-        SetAnchorToObject(best, best.name);
-        return true;
-    }
-
-    /// <summary>A remote as an anchor frame, or false while they have no avatar root to read.</summary>
-    private bool TryResolveRemoteAnchor(ushort netId, out Vector3 position, out Quaternion rotation)
-    {
-        position = Vector3.zero;
-        rotation = Quaternion.identity;
-
-        if (!Basis.Scripts.Networking.BasisNetworkPlayers.RemotePlayers.TryGetValue(netId, out BasisRemotePlayer remote) || remote == null)
-        {
-            return false;
-        }
-
-        Transform root = remote.AvatarAnimatorTransform;
-        if (root == null) return false;
-
-        root.GetPositionAndRotation(out position, out rotation);
+        point = anchorObject.TransformPoint(anchorObjectCentre);
         return true;
     }
 
@@ -1731,6 +1678,10 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
 
         if (PinSpace == CameraPinSpace.HandHeld)
         {
+            if (IsFlying)
+            {
+                ExitFlyMode();
+            }
             if (previousPinState != CameraPinSpace.HandHeld)
             {
                 cameraPinConstraint.Enabled = false;
@@ -1782,9 +1733,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// </summary>
     private void TickAnchorTransport()
     {
-        // A destroyed transform can never come back, so the target is dropped here rather than
-        // held. A remote between avatars is the opposite case and keeps its binding, the way the
-        // follow subject does.
+        // A destroyed transform can never come back, so the target is dropped here rather than held.
         if (PinSpace == CameraPinSpace.Attached && AnchorKind == CameraAnchorKind.Object && anchorObject == null)
         {
             ClearAnchorTarget();
@@ -1892,12 +1841,12 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// <see cref="BasisInputWrapper"/> is a struct, so a copy keeps reporting the state it was
     /// taken with. <see cref="BasisInputSources.TryGetByRole"/> answers true for either hand
     /// whether or not that slot has a device in it, so the null checks are the real test. Answers
-    /// nothing while either hand is pointing at UI, so the menu gets the sticks — the same gate the
-    /// play space mover uses.
+    /// nothing while that hand is pointing at UI, so the menu gets its stick and the other hand
+    /// keeps flying.
     /// </summary>
     private bool TryGetFlyStick(BasisBoneTrackedRole role, out BasisInputState state)
     {
-        if (AnyHandPointingAtUI())
+        if (HandPointingAtUI(role))
         {
             state = null;
             return false;
@@ -1914,7 +1863,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         return false;
     }
 
-    private static bool AnyHandPointingAtUI()
+    private static bool HandPointingAtUI(BasisBoneTrackedRole hand)
     {
         if (BasisDeviceManagement.Instance == null) return false;
         var devices = BasisDeviceManagement.Instance.AllInputDevices;
@@ -1926,7 +1875,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             if (device.HasRaycaster == false || device.BasisUIRaycast == null) continue;
             if (device.BasisUIRaycast.HadRaycastUITarget == false) continue;
             if (device.TryGetRole(out BasisBoneTrackedRole role) == false) continue;
-            if (role != BasisBoneTrackedRole.LeftHand && role != BasisBoneTrackedRole.RightHand) continue;
+            if (role != hand) continue;
             return true;
         }
 
@@ -2389,7 +2338,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         currentPos = Vector3.zero;
         currentRot = Quaternion.identity;
 
-        if (AnyHandPointingAtUI())
+        if (HandPointingAtUI(role))
             return false;
 
         if (!Inputs.TryGetByRole(role, out BasisInputWrapper wrapper) ||

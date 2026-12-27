@@ -32,6 +32,12 @@ namespace Basis.BasisUI.HandHeldCamera
             "camera.detachedMarker.off", "camera.detachedMarker.puck", "camera.detachedMarker.wireframe",
         };
 
+        // Ordered to match CameraSettings.puckSharing (Local / Shared).
+        [NoAutoStaticsCleanup] private static readonly string[] PuckSharingKeys =
+        {
+            "camera.puckSharing.local", "camera.puckSharing.shared",
+        };
+
         // Ordered to match URP's MotionBlurQuality and MotionBlurMode, which the UI stores as their
         // index — a label reordered here silently picks a different enum entry.
         [NoAutoStaticsCleanup] private static readonly string[] MotionBlurQualityLabels = { "Low", "Medium", "High" };
@@ -225,6 +231,7 @@ namespace Basis.BasisUI.HandHeldCamera
 
         private PanelElementDescriptor _followGroup;
         private PanelDropdown _followMarkerDropdown;
+        private PanelDropdown _puckSharingDropdown;
         private PanelSlider _markerScaleSlider;
         private PanelToggle _puckPreviewToggle;
         private PanelDropdown _followTargetDropdown;
@@ -232,6 +239,10 @@ namespace Basis.BasisUI.HandHeldCamera
         // n maps to _followTargetIds[n - 1]. The local player is not an id: net id 0 is a real
         // player, so "Me" cannot be represented as a reserved value in here.
         private readonly List<ushort> _followTargetIds = new List<ushort>();
+
+        // Rows after the players.
+        private readonly List<BasisCameraPropTargets.Entry> _followTargetProps = new List<BasisCameraPropTargets.Entry>();
+        private int _followPropsVersion = -1;
 
         /// <summary>Whether the target dropdown has ever been given its entries. See RefreshFollowTargets.</summary>
         private bool _followTargetsBuilt;
@@ -251,6 +262,8 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelSlider _flyFastMultiplierSlider;
         private PanelSlider _flyTurnSpeedSlider;
         private PanelSlider _flyMouseSensitivitySlider;
+        private PanelToggle _flyReturnToggle;
+        private PanelSlider _flyReturnDelaySlider;
         private PanelToggle _flyMomentumToggle;
         private PanelToggle _movementFollowsPitchToggle;
         private PanelToggle _leftHandFlyToggle;
@@ -351,6 +364,8 @@ namespace Basis.BasisUI.HandHeldCamera
         private float _lastFlyFastMultiplier = float.NaN;
         private float _lastFlyTurnSpeed = float.NaN;
         private float _lastFlyMouseSensitivity = float.NaN;
+        private bool? _lastFlyReturn;
+        private float _lastFlyReturnDelay = float.NaN;
         private bool? _lastFlyMomentum;
         private bool? _lastMovementFollowsPitch;
         private bool? _lastLeftHandFly;
@@ -830,6 +845,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _flyFastMultiplierSlider?.SetResetDefault(defaults.flyFastMultiplier);
             _flyTurnSpeedSlider?.SetResetDefault(defaults.flyTurnSpeed);
             _flyMouseSensitivitySlider?.SetResetDefault(defaults.flyMouseSensitivity);
+            _flyReturnDelaySlider?.SetResetDefault(defaults.flyReturnDelay);
             _vrStabPositionSlider?.SetResetDefault(defaults.vrStabilizationPositionDamping);
             _vrStabYawSlider?.SetResetDefault(defaults.vrStabilizationYawDamping);
             _vrStabPitchSlider?.SetResetDefault(defaults.vrStabilizationPitchDamping);
@@ -900,6 +916,9 @@ namespace Basis.BasisUI.HandHeldCamera
             _placeOffsetXSlider?.SetResetDefault(defaults.modifiers.follow.positionOffset.x);
             _placeOffsetYSlider?.SetResetDefault(defaults.modifiers.follow.positionOffset.y);
             _placeOffsetZSlider?.SetResetDefault(defaults.modifiers.follow.positionOffset.z);
+            _customRotationSliders[0]?.SetResetDefault(defaults.modifiers.placement.rotation.x);
+            _customRotationSliders[1]?.SetResetDefault(defaults.modifiers.placement.rotation.y);
+            _customRotationSliders[2]?.SetResetDefault(defaults.modifiers.placement.rotation.z);
             _aimYawSlider?.SetResetDefault(defaults.modifiers.lookAt.rotationOffset.y);
             _aimPitchSlider?.SetResetDefault(defaults.modifiers.lookAt.rotationOffset.x);
             _markerScaleSlider?.SetResetDefault(defaults.detachedMarkerScale * 100f);
@@ -1161,6 +1180,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastRenderRateLimit = null;
             _lastRenderRateHz = float.NaN;
             _followMarkerDropdown = null;
+            _puckSharingDropdown = null;
             _markerScaleSlider = null;
             _lastMarkerScale = float.NaN;
             _puckPreviewToggle = null;
@@ -1179,6 +1199,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _flyFastMultiplierSlider = null;
             _flyTurnSpeedSlider = null;
             _flyMouseSensitivitySlider = null;
+            _flyReturnToggle = null;
+            _flyReturnDelaySlider = null;
             _flyMomentumToggle = null;
             _movementFollowsPitchToggle = null;
             _leftHandFlyToggle = null;
@@ -1212,6 +1234,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastFlyFastMultiplier = float.NaN;
             _lastFlyTurnSpeed = float.NaN;
             _lastFlyMouseSensitivity = float.NaN;
+            _lastFlyReturn = null;
+            _lastFlyReturnDelay = float.NaN;
             _lastFlyMomentum = null;
             _lastMovementFollowsPitch = null;
             _lastLeftHandFly = null;
@@ -2257,6 +2281,24 @@ namespace Basis.BasisUI.HandHeldCamera
                 RefreshDetachedMarkerVisibility();
             };
 
+            _puckSharingDropdown = PanelDropdown.CreateNewEntry(content);
+            _puckSharingDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.puckSharing"));
+            _puckSharingDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.puckSharing.description"));
+            _puckSharingDropdown.AssignLocalizedEntries(
+                new List<string>(PuckSharingKeys), new List<string>(PuckSharingKeys));
+            _puckSharingDropdown.OnValueChanged = _ =>
+            {
+                if (_activeCamera == null || _puckSharingDropdown == null)
+                {
+                    return;
+                }
+                int index = _puckSharingDropdown.Index;
+                if (index >= 0)
+                {
+                    _activeCamera.SetPuckShared(index == 1);
+                }
+            };
+
             _markerScaleSlider = PanelSlider.CreateNew(content);
             _markerScaleSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.detachedMarker.size"),
@@ -2295,6 +2337,10 @@ namespace Basis.BasisUI.HandHeldCamera
                 else if (index > 0 && index <= _followTargetIds.Count)
                 {
                     _activeCamera.SetFollowTargetPlayer(_followTargetIds[index - 1]);
+                }
+                else if (index > _followTargetIds.Count && index <= _followTargetIds.Count + _followTargetProps.Count)
+                {
+                    _activeCamera.SetFollowTargetProp(_followTargetProps[index - 1 - _followTargetIds.Count].Id);
                 }
             };
 
@@ -2461,6 +2507,27 @@ namespace Basis.BasisUI.HandHeldCamera
             {
                 if (_activeCamera != null) _activeCamera.useMomentum = v;
             };
+
+            _flyReturnToggle = Favouritable(PanelToggle.CreateNewEntry(content), "camera.flyReturn");
+            _flyReturnToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.flyReturn"));
+            _flyReturnToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.flyReturn.description"));
+            _flyReturnToggle.OnValueChanged = v =>
+            {
+                if (_activeCamera != null)
+                {
+                    _activeCamera.flyReturns = v;
+                }
+                RefreshFlyReturnVisibility();
+            };
+
+            _flyReturnDelaySlider = PanelSlider.CreateNew(content);
+            _flyReturnDelaySlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
+                BasisLocalization.Get("camera.flyReturnDelay"),
+                BasisHandHeldCameraInteractable.MinFlyReturnDelay,
+                BasisHandHeldCameraInteractable.MaxFlyReturnDelay,
+                false, 1, ValueDisplayMode.Raw));
+            _flyReturnDelaySlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.flyReturnDelay.description"));
+            _flyReturnDelaySlider.OnValueChanged = v => _activeCamera?.SetFlyReturnDelay(v);
 
             // VR-only: desktop's WASD has always moved relative to the full look direction, so this
             // is purely the VR stick catching up to that. Hidden on desktop by RefreshPlatformVisibility.
@@ -2761,6 +2828,7 @@ namespace Basis.BasisUI.HandHeldCamera
             bool marked = _activeCamera != null && _activeCamera.detachedMarker != BasisCameraDetachedMarker.Off;
 
             _markerScaleSlider?.gameObject.SetActive(marked);
+            _puckSharingDropdown?.gameObject.SetActive(_activeCamera != null && _activeCamera.detachedMarker == BasisCameraDetachedMarker.Puck);
             // No marker is no grab handle, and a desktop grab is made by a head that cannot roll —
             // so the switch is shown where there is actually a wrist to turn the grip with.
             _rollToggle?.gameObject.SetActive(marked && !BasisDeviceManagement.IsUserInDesktop());
@@ -2826,6 +2894,13 @@ namespace Basis.BasisUI.HandHeldCamera
             _handFlyTurnDeadzoneSlider?.gameObject.SetActive(turnActive);
             _handFlyTurnReachSlider?.gameObject.SetActive(turnActive);
             _handFlyTurnSensitivitySlider?.gameObject.SetActive(turnActive);
+            RefreshSearch();
+            ForceLayoutRebuild(_handlingGroup);
+        }
+
+        private void RefreshFlyReturnVisibility()
+        {
+            _flyReturnDelaySlider?.gameObject.SetActive(_activeCamera == null || _activeCamera.flyReturns);
             RefreshSearch();
             ForceLayoutRebuild(_handlingGroup);
         }
@@ -3259,8 +3334,7 @@ namespace Basis.BasisUI.HandHeldCamera
             SetSectionActive(_rotationSection, _rotationGroup, active);
             SetSectionActive(_modifierEffectsSection, _modifierEffectsGroup, active);
             SetEffectSectionsActive(active);
-            // The dolly track block is not listed: it is a card inside the position group and goes
-            // with it, and RefreshModifierVisibility owns whether the fitted slot wants it at all.
+            SetSectionActive(_dollySection, _dollyGroup, active && Stack != null && (Stack.positionModifier == BasisCameraPositionModifier.DollyTrack || Stack.rotationModifier == BasisCameraRotationModifier.AimAlongTrack));
             SetSectionActive(_backgroundSection, _backgroundGroup, active);
             SetSectionActive(_passesSection, _passesGroup, active);
             SetSectionActive(_actionSection, _actionGroup, active);
@@ -3472,6 +3546,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _flyMouseSensitivitySlider?.SetValueWithoutNotify(_activeCamera.mouseSensitivity);
             _lastFlyMomentum = _activeCamera.useMomentum;
             _flyMomentumToggle?.SetValueWithoutNotify(_activeCamera.useMomentum);
+            _lastFlyReturn = _activeCamera.flyReturns;
+            _flyReturnToggle?.SetValueWithoutNotify(_activeCamera.flyReturns);
+            RefreshFlyReturnVisibility();
+            _lastFlyReturnDelay = _activeCamera.flyReturnDelay;
+            _flyReturnDelaySlider?.SetValueWithoutNotify(_activeCamera.flyReturnDelay);
             _lastMovementFollowsPitch = _activeCamera.vrFlyMovementFollowsPitch;
             _movementFollowsPitchToggle?.SetValueWithoutNotify(_activeCamera.vrFlyMovementFollowsPitch);
             _lastLeftHandFly = _activeCamera.vrLeftHandFlyEnabled;
@@ -3528,6 +3607,7 @@ namespace Basis.BasisUI.HandHeldCamera
                 int markerIndex = Mathf.Clamp((int)_activeCamera.detachedMarker, 0, DetachedMarkerKeys.Length - 1);
                 _followMarkerDropdown.SetValueWithoutNotify(DetachedMarkerKeys[markerIndex]);
             }
+            _puckSharingDropdown?.SetValueWithoutNotify(PuckSharingKeys[_activeCamera.puckShared ? 1 : 0]);
             _lastMarkerScale = _activeCamera.DetachedMarkerScale * 100f;
             _markerScaleSlider?.SetValueWithoutNotify(_lastMarkerScale);
             RefreshDetachedMarkerVisibility();
@@ -3544,7 +3624,7 @@ namespace Basis.BasisUI.HandHeldCamera
             RefreshFollowTargets();
 
             _followPlayspaceToggle?.SetValueWithoutNotify(_activeCamera.subjectSettings.anchorToBody);
-            _aimPointDropdown?.SetValueWithoutNotify(AimPointKeys[Mathf.Clamp((int)_activeCamera.subjectSettings.aimPoint, 0, AimPointKeys.Length - 1)]);
+            _aimPointDropdown?.SetValueWithoutNotify(AimPointKeys[Mathf.Max(0, System.Array.IndexOf(BasisCameraModifiers.AimPoints, _activeCamera.subjectSettings.aimPoint))]);
             _followLookAtHeightSlider?.SetValueWithoutNotify(_activeCamera.subjectSettings.aimHeightOffset);
             _subjectRadiusSlider?.SetValueWithoutNotify(_activeCamera.subjectSettings.framingRadius);
             _targetGroupToggle?.SetValueWithoutNotify(_activeCamera.subjectSettings.groupIncludesLocal);
@@ -3969,6 +4049,13 @@ namespace Basis.BasisUI.HandHeldCamera
             SyncSlider(_flyTurnSpeedSlider, _activeCamera.vrFlyTurnSpeed, ref _lastFlyTurnSpeed);
             SyncSlider(_flyMouseSensitivitySlider, _activeCamera.mouseSensitivity, ref _lastFlyMouseSensitivity);
             SyncToggle(_flyMomentumToggle, _activeCamera.useMomentum, ref _lastFlyMomentum);
+            bool flyReturnChanged = _lastFlyReturn != _activeCamera.flyReturns;
+            SyncToggle(_flyReturnToggle, _activeCamera.flyReturns, ref _lastFlyReturn);
+            if (flyReturnChanged)
+            {
+                RefreshFlyReturnVisibility();
+            }
+            SyncSlider(_flyReturnDelaySlider, _activeCamera.flyReturnDelay, ref _lastFlyReturnDelay);
             SyncToggle(_movementFollowsPitchToggle, _activeCamera.vrFlyMovementFollowsPitch, ref _lastMovementFollowsPitch);
             // Left Hand Fly / Right Hand Rotate carry six sliders on and off screen between them, so
             // the change is captured before SyncToggle overwrites the cache, the same shape as the
@@ -4064,8 +4151,9 @@ namespace Basis.BasisUI.HandHeldCamera
             // change check answers "nothing moved" and the dropdown would keep the placeholder
             // options its prefab shipped with — which is what an instance with nobody else in it
             // looks like, and the rows stand for no player at all.
-            if (_followTargetsBuilt && !FollowTargetRosterChanged(remotes)) return;
+            if (_followTargetsBuilt && _followPropsVersion == _propsVersion && !FollowTargetRosterChanged(remotes)) return;
             _followTargetsBuilt = true;
+            _followPropsVersion = _propsVersion;
 
             _followTargetIds.Clear();
             // Entries are the net ids, not the names: PanelDropdown resolves its selection by
@@ -4095,6 +4183,13 @@ namespace Basis.BasisUI.HandHeldCamera
                     : BasisLocalization.Get("camera.anchorTarget.player", id));
             }
 
+            BasisCameraPropTargets.Collect(_followTargetProps);
+            for (int index = 0; index < _followTargetProps.Count; index++)
+            {
+                keys.Add(PropEntryPrefix + _followTargetProps[index].Id);
+                labels.Add(_followTargetProps[index].Label);
+            }
+
             _followTargetDropdown.AssignEntries(keys, labels);
 
             int selected = 0;
@@ -4102,6 +4197,11 @@ namespace Basis.BasisUI.HandHeldCamera
             {
                 int row = _followTargetIds.IndexOf(bound);
                 if (row >= 0) selected = row + 1;
+            }
+            else
+            {
+                int row = BasisCameraPropTargets.IndexOf(_followTargetProps, _activeCamera.FollowTargetPropId);
+                if (row >= 0) selected = _followTargetIds.Count + row + 1;
             }
             _followTargetDropdown.SetValueWithoutNotify(keys[selected]);
             ForceLayoutRebuild(_followGroup);
@@ -4406,14 +4506,14 @@ namespace Basis.BasisUI.HandHeldCamera
             {
                 var all = new System.Collections.Generic.List<string>();
                 all.AddRange(DetachedMarkerKeys);
-                all.AddRange(AnchorSpaceKeys);
+                all.AddRange(PuckSharingKeys);
                 all.Add(AnchorTargetNoneKey);
-                all.Add(AnchorTargetLocalKey);
                 all.AddRange(SubjectLabelKeys);
                 all.AddRange(AimPointKeys);
                 all.AddRange(PositionLabelKeys);
                 all.AddRange(RotationLabelKeys);
                 all.AddRange(BindingModeKeys);
+                all.AddRange(FacingKeys);
                 all.AddRange(NoiseProfileKeys);
                 all.AddRange(DollyModeKeys);
                 all.AddRange(BackgroundModeKeys);

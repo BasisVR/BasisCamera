@@ -560,7 +560,6 @@ namespace Basis.Tests.Camera
             Assert.That(loaded.modifiers.follow.positionOffset, Is.EqualTo(new Vector3(2.5f, 1.5f, 3.5f)));
             Assert.That(loaded.modifiers.follow.lateralTracking, Is.EqualTo(0.9f).Within(1e-4f));
             Assert.That(loaded.modifiers.lookAt.rotationOffset, Is.EqualTo(new Vector3(7f, -9f, 0f)));
-            Assert.That(loaded.modifiers.compose.rotationOffset, Is.EqualTo(new Vector3(7f, -9f, 0f)));
             Assert.That(loaded.modifiers.subject.anchorToBody, Is.False);
             Assert.That(loaded.modifiers.subject.aimHeightOffset, Is.EqualTo(-0.42f).Within(1e-4f));
             Assert.That(loaded.modifiers.subject.framingRadius, Is.EqualTo(0.75f).Within(1e-4f));

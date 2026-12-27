@@ -877,9 +877,9 @@ public partial class BasisHandHeldCameraUI
             motionBlurMode = HHC != null && HHC.MetaData.motionBlur != null ? (int)HHC.MetaData.motionBlur.mode.value : baseline.motionBlurMode,
             autoFocusFollowSubject = HHC != null && HHC.autoFocusFollowSubject,
             modifiers = HHC != null ? HHC.Modifiers.Clone() : new BasisCameraModifierStack(),
-            anchorFollowsBody = HHC != null && HHC.anchorFollowsBody,
             detachedMarker = HHC != null ? (int)HHC.detachedMarker : (int)BasisCameraDetachedMarker.Puck,
             detachedMarkerScale = HHC != null ? HHC.DetachedMarkerScale : baseline.detachedMarkerScale,
+            puckSharing = HHC != null && HHC.puckShared ? 1 : 0,
             puckLookAtPreview = HHC != null && HHC.puckLookAtPreview,
             capture360 = HHC != null && HHC.capture360Enabled,
             useAutoLeveling = HHC != null && HHC.useAutoLeveling,
@@ -903,6 +903,8 @@ public partial class BasisHandHeldCameraUI
             flyTurnSpeed = HHC != null ? HHC.vrFlyTurnSpeed : baseline.flyTurnSpeed,
             flyMouseSensitivity = HHC != null ? HHC.mouseSensitivity : baseline.flyMouseSensitivity,
             flyMomentum = HHC == null || HHC.useMomentum,
+            flyReturns = HHC == null || HHC.flyReturns,
+            flyReturnDelay = HHC != null ? HHC.flyReturnDelay : baseline.flyReturnDelay,
             flyMovementFollowsPitch = HHC == null || HHC.vrFlyMovementFollowsPitch,
             showFlyOnMainMenu = HHC != null && HHC.showFlyOnMainMenu,
             vrLeftHandFlyEnabled = HHC != null && HHC.vrLeftHandFlyEnabled,
@@ -1191,13 +1193,30 @@ public partial class BasisHandHeldCameraUI
 
         if (settings.settingsVersion < 14)
         {
-            // Every older file holds the old default, off, whether or not anyone chose it.
-            settings.showFlyOnMainMenu = true;
+            settings.modifiers ??= new BasisCameraModifierStack();
+            BasisCameraFollowSettings defaults = BasisCameraFollowSettings.Default;
+            settings.modifiers.follow.faceSmoothing = defaults.faceSmoothing;
+            settings.modifiers.follow.faceDeadZone = defaults.faceDeadZone;
+            settings.modifiers.follow.faceDelay = defaults.faceDelay;
         }
 
         if (settings.settingsVersion < 15)
         {
-            // Likewise: off was the default, so it says nothing about what anyone wanted.
+            settings.modifiers ??= new BasisCameraModifierStack();
+            if (settings.modifiers.follow.positionOffset.x == 0.5f)
+            {
+                settings.modifiers.follow.positionOffset.x = 0f;
+            }
+            if (settings.modifiers.framing.directionOffset.x == 1.2f)
+            {
+                settings.modifiers.framing.directionOffset.x = 0f;
+            }
+        }
+
+        if (settings.settingsVersion < 16)
+        {
+            // Every older file holds the old defaults, off, whether or not anyone chose them.
+            settings.showFlyOnMainMenu = true;
             settings.showExposureOnCamera = true;
         }
 
@@ -1441,11 +1460,11 @@ public partial class BasisHandHeldCameraUI
 
         HHC.autoFocusFollowSubject = settings.autoFocusFollowSubject;
 
-        HHC.ApplyModifierStack(settings.modifiers);
-        HHC.anchorFollowsBody = settings.anchorFollowsBody;
+        HHC.ApplyModifierStack(settings.modifiers, takenOut: true);
         HHC.SetDetachedMarker((BasisCameraDetachedMarker)Mathf.Clamp(
             settings.detachedMarker, 0, (int)BasisCameraDetachedMarker.Gizmo));
         HHC.SetDetachedMarkerScale(settings.detachedMarkerScale);
+        HHC.SetPuckShared(settings.puckSharing == 1);
         HHC.SetPuckLookAtPreview(settings.puckLookAtPreview);
         HHC.capture360Enabled = settings.capture360;
         HHC.useAutoLeveling = settings.useAutoLeveling;
@@ -1469,6 +1488,8 @@ public partial class BasisHandHeldCameraUI
         HHC.SetFlyTurnSpeed(settings.flyTurnSpeed);
         HHC.SetFlyMouseSensitivity(settings.flyMouseSensitivity);
         HHC.useMomentum = settings.flyMomentum;
+        HHC.flyReturns = settings.flyReturns;
+        HHC.SetFlyReturnDelay(settings.flyReturnDelay);
         HHC.SetVRFlyMovementFollowsPitch(settings.flyMovementFollowsPitch);
         HHC.SetShowFlyOnMainMenu(settings.showFlyOnMainMenu);
         HHC.SetVRLeftHandFlyEnabled(settings.vrLeftHandFlyEnabled);

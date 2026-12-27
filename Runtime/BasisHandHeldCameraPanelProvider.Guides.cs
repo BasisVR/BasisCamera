@@ -184,7 +184,7 @@ namespace Basis.BasisUI.HandHeldCamera
             }
 
             BasisCameraModifierStack stack = Stack;
-            if (stack == null || stack.rotationModifier != BasisCameraRotationModifier.Compose)
+            if (stack == null || !stack.AimsSoftly)
             {
                 SetGuidesActive(false);
                 return;
@@ -196,7 +196,7 @@ namespace Basis.BasisUI.HandHeldCamera
                 return;
             }
 
-            BasisComposerSettings composer = stack.compose.composer;
+            BasisComposerSettings composer = stack.SoftenedComposer();
 
             Vector2 deadCentre = new Vector2(composer.screenX, composer.screenY);
             Vector2 deadSize = new Vector2(Mathf.Max(0f, composer.deadZoneWidth), Mathf.Max(0f, composer.deadZoneHeight));

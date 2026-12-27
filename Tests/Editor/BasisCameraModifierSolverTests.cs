@@ -756,7 +756,6 @@ namespace Basis.Tests.Camera
             // The whole point of the modifier: a track is authored in the world, so a shot down one
             // is the case that has no subject to resolve. Every other aim returns early here.
             BasisCameraModifierStack stack = TrackAimStack();
-            stack.subject.modifier = BasisCameraSubjectModifier.None;
             stack.dolly.mode = BasisCameraDollyMode.Manual;
             stack.dolly.position = 1f;
 

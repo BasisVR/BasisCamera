@@ -8,30 +8,39 @@ namespace Basis.Tests.Camera
     {
         private static readonly Vector3 Normal = new Vector3(1f, 1.6f, 2f);
         private static readonly Vector3 Head = new Vector3(1.1f, 1.55f, 2.2f);
-        private static readonly Vector3 Ground = new Vector3(1f, 0f, 2f);
-        private const float Top = 1.8f;
+        private static readonly Vector3 Part = new Vector3(0.6f, 0.9f, 2.1f);
 
         [Test]
         public void NormalAimsAtTheHeadHeightPointFollowAlwaysUsed()
         {
-            Assert.That(BasisCameraSubjectAim.LookPoint(BasisCameraAimPoint.Normal, Normal, Head, Ground, Top, 0f), Is.EqualTo(Normal));
+            Assert.That(BasisCameraSubjectAim.LookPoint(BasisCameraAimPoint.Normal, Normal, Head, Part, 0f), Is.EqualTo(Normal));
         }
 
         [Test]
         public void HeadAimsAtTheHeadItself()
         {
-            Assert.That(BasisCameraSubjectAim.LookPoint(BasisCameraAimPoint.Head, Normal, Head, Ground, Top, 0f), Is.EqualTo(Head));
+            Assert.That(BasisCameraSubjectAim.LookPoint(BasisCameraAimPoint.Head, Normal, Head, Part, 0f), Is.EqualTo(Head));
         }
 
         [Test]
-        public void FullBodyAimsAtTheMiddleOfTheirHeight()
+        public void ABodyPartIsAimedAtWhereItIsAndFallsBackToNormalWhileItCannotBeRead()
         {
-            Vector3 point = BasisCameraSubjectAim.LookPoint(BasisCameraAimPoint.FullBody, Normal, Head, Ground, Top, 0f);
+            foreach (BasisCameraAimPoint aim in BasisCameraModifiers.AimPoints)
+            {
+                if (!BasisCameraSubjectAim.IsBodyPart(aim))
+                {
+                    continue;
+                }
+                Assert.That(BasisCameraSubjectAim.LookPoint(aim, Normal, Head, Part, 0f), Is.EqualTo(Part), aim.ToString());
+                Assert.That(BasisCameraSubjectAim.LookPoint(aim, Normal, Head, null, 0f), Is.EqualTo(Normal), aim.ToString());
+            }
+        }
 
-            Assert.That(point.y, Is.EqualTo(0.9f).Within(1e-4f));
-            Assert.That(point.x, Is.EqualTo(Normal.x).Within(1e-4f));
-            Assert.That(point.z, Is.EqualTo(Normal.z).Within(1e-4f),
-                "The full-body aim stays on the body's centre line rather than following the head.");
+        [Test]
+        public void HipsReadsWhatFullBodyWasSavedAs()
+        {
+            Assert.That((int)BasisCameraAimPoint.Hips, Is.EqualTo(2));
+            Assert.That(BasisCameraModifiers.AimPoints.Length, Is.EqualTo(7));
         }
 
         [Test]
@@ -39,52 +48,18 @@ namespace Basis.Tests.Camera
         {
             foreach (BasisCameraAimPoint aim in BasisCameraModifiers.AimPoints)
             {
-                Vector3 plain = BasisCameraSubjectAim.LookPoint(aim, Normal, Head, Ground, Top, 0f);
-                Vector3 raised = BasisCameraSubjectAim.LookPoint(aim, Normal, Head, Ground, Top, 0.3f);
+                Vector3 plain = BasisCameraSubjectAim.LookPoint(aim, Normal, Head, Part, 0f);
+                Vector3 raised = BasisCameraSubjectAim.LookPoint(aim, Normal, Head, Part, 0.3f);
 
                 Assert.That((raised - plain - Vector3.up * 0.3f).magnitude, Is.LessThan(1e-5f), aim.ToString());
             }
         }
 
         [Test]
-        public void FullBodyWithNoMeasuredHeightFallsBackToNormal()
+        public void TheSubjectSizeIsTheAuthoredOneDownToAMinimum()
         {
-            Assert.That(BasisCameraSubjectAim.LookPoint(BasisCameraAimPoint.FullBody, Normal, Head, Ground, Ground.y, 0f), Is.EqualTo(Normal));
-        }
-
-        [Test]
-        public void FullBodySizesTheFramingToHalfTheirHeight()
-        {
-            Assert.That(BasisCameraSubjectAim.FramingRadius(BasisCameraAimPoint.FullBody, 0.45f, 1.8f, 1f), Is.EqualTo(0.9f).Within(1e-4f));
-        }
-
-        [Test]
-        public void TheMeasuredRadiusIsHandedOverAtDefaultScale()
-        {
-            Assert.That(BasisCameraSubjectAim.FramingRadius(BasisCameraAimPoint.FullBody, 0.45f, 3.6f, 2f), Is.EqualTo(0.9f).Within(1e-4f),
-                "The solver multiplies the radius by the subject's scale, so a measured world height must be divided back out.");
-        }
-
-        [Test]
-        public void TheOtherAimPointsKeepTheAuthoredSubjectSize()
-        {
-            Assert.That(BasisCameraSubjectAim.FramingRadius(BasisCameraAimPoint.Normal, 0.45f, 1.8f, 1f), Is.EqualTo(0.45f).Within(1e-4f));
-            Assert.That(BasisCameraSubjectAim.FramingRadius(BasisCameraAimPoint.Head, 0.45f, 1.8f, 1f), Is.EqualTo(0.45f).Within(1e-4f));
-        }
-
-        [Test]
-        public void AnUnmeasuredAvatarKeepsTheAuthoredSubjectSize()
-        {
-            Assert.That(BasisCameraSubjectAim.FramingRadius(BasisCameraAimPoint.FullBody, 0.45f, 0f, 1f), Is.EqualTo(0.45f).Within(1e-4f));
-        }
-
-        [Test]
-        public void TheFallbackTopSitsALittleAboveTheHead()
-        {
-            float top = BasisCameraSubjectAim.FallbackTop(0f, 1.5f);
-
-            Assert.That(top, Is.GreaterThan(1.5f));
-            Assert.That(top, Is.LessThan(1.8f));
+            Assert.That(BasisCameraSubjectAim.FramingRadius(0.45f), Is.EqualTo(0.45f).Within(1e-4f));
+            Assert.That(BasisCameraSubjectAim.FramingRadius(0f), Is.EqualTo(BasisCameraSubjectAim.MinimumRadius).Within(1e-4f));
         }
     }
 }
