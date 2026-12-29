@@ -74,6 +74,11 @@ public partial class BasisHandHeldCamera
 
         CameraMode = mode;
         RefreshCameraMode();
+        if (CameraMode != mode && Modifiers.DrivesAnything)
+        {
+            // Saved while the camera waited for somebody to follow: the mode is the one of the camera left standing, and the stack is not, so its hold does not count.
+            DetachFromHand();
+        }
     }
     private void ApplyPresetOptics(in BasisCameraModePreset preset)
     {

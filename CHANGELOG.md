@@ -9,6 +9,11 @@
 - When nobody else is there, the camera follows you.
 - The smoothing of the camera behaves the same at every frame rate.
 
+## [0.0.9] - 2026-12-30
+
+- A camera saved while it waited for somebody to follow comes back out and follows, instead of coming back in the hand.
+- A mode or preset chosen while the camera waits stays when the last person leaves.
+
 ## [0.0.7] - 2026-12-29
 
 - Group mode can look at whoever is talking.

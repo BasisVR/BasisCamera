@@ -232,6 +232,7 @@ public abstract partial class BasisHandHeldCameraInteractable
     public void ApplyModifierStack(BasisCameraModifierStack stack, bool seedFromCamera = true, bool takenOut = false)
     {
         InitializeModifiers();
+        stoppedFollowing = false;
         modifiers.CopyFrom(stack);
         // A camera just taken out stands in front of you: the world position it last had may be in another world.
         placePosition = !takenOut || stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor;

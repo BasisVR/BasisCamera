@@ -574,6 +574,66 @@ namespace Basis.Tests.Camera
             Assert.That((_camera.FollowMode, _camera.Modifiers.rotationModifier), Is.EqualTo(((BasisCameraFollowMode?)BasisCameraFollowMode.Follow, BasisCameraRotationModifier.LookAtSubject)));
         }
 
+        /// <summary>The camera that stands and waits looks like a mode that is held in the hand, and what is saved is what it did before.</summary>
+        [Test]
+        public void SavedWhileItWaits_TheNextCameraIsOutAndFollows()
+        {
+            _camera.ApplyCameraMode(BasisCameraMode.Photo);
+            _camera.SetFollowMode(BasisCameraFollowMode.Follow);
+            _camera.SetAim(BasisCameraRotationModifier.LookAtSubject);
+            _camera.FollowedLeftForTest();
+            _camera.RefreshCameraMode();
+            Assert.That(_camera.CameraMode, Is.EqualTo(BasisCameraMode.Photo));
+            BasisCameraModifierStack saved = _camera.SavedModifiersForTest();
+
+            GameObject next = new GameObject("NextCamera");
+            try
+            {
+                BasisHandHeldCamera camera = next.AddComponent<BasisHandHeldCamera>();
+                camera.ApplyCameraMode(BasisCameraMode.Photo);
+                camera.ApplyModifierStack(saved, takenOut: true);
+                camera.RestoreCameraModeForTest(BasisCameraMode.Photo);
+                Assert.That((camera.FollowMode, camera.Modifiers.rotationModifier), Is.EqualTo(((BasisCameraFollowMode?)BasisCameraFollowMode.Follow, BasisCameraRotationModifier.LookAtSubject)));
+                Assert.That(camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace), "in the hand it would follow nobody");
+
+                camera.ClearModifiers();
+                Assert.That(camera.PinSpace, Is.EqualTo(CameraPinSpace.HandHeld));
+            }
+            finally
+            {
+                Object.DestroyImmediate(next);
+            }
+        }
+
+        [Test]
+        public void AModeHeldInTheHand_ComesBackInTheHand()
+        {
+            _camera.ApplyCameraMode(BasisCameraMode.Photo);
+            _camera.RestoreCameraModeForTest(BasisCameraMode.Photo);
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.HandHeld));
+        }
+
+        /// <summary>What is put on the camera while it waits is no longer what it waits with, though it flies free and holds its aim as well.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AModeOrAPresetChosenWhileItWaits_Stays(bool mode)
+        {
+            _camera.SetFollowMode(BasisCameraFollowMode.Follow);
+            _camera.SetAim(BasisCameraRotationModifier.LookAtSubject);
+            _camera.FollowedLeftForTest();
+            if (mode)
+            {
+                _camera.ApplyCameraMode(BasisCameraMode.Photo);
+            }
+            else
+            {
+                _camera.ApplyModifierStack(new BasisCameraModifierStack());
+            }
+            Assert.That(_camera.SavedModifiersForTest().positionModifier, Is.EqualTo(BasisCameraPositionModifier.FreeFly), "and is what is saved");
+            _camera.LastOneLeftForTest();
+            Assert.That((_camera.FollowMode, _camera.Modifiers.rotationModifier), Is.EqualTo(((BasisCameraFollowMode?)BasisCameraFollowMode.Free, BasisCameraRotationModifier.Hold)));
+        }
+
         [Test]
         public void TheAnchorAimPointsAtTheAnchorWithNobodyToFilm()
         {
