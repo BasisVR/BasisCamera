@@ -18,7 +18,7 @@ public partial class BasisHandHeldCameraUI
         /// v12 added the Aim Along Track block. v14 puts the fly switch on the main menu.
         /// v19 added the styles the camera moves and turns in.
         /// </summary>
-        public const int CurrentVersion = 23;
+        public const int CurrentVersion = 24;
         public int settingsVersion = CurrentVersion;
 
         /// <summary>What other packages keep with the camera. Entries for a package that is not installed are left alone.</summary>
@@ -32,6 +32,8 @@ public partial class BasisHandHeldCameraUI
         public int photoStamp = -1, photoBorder = -1;
         /// <summary>Added effects that are not at their default.</summary>
         public System.Collections.Generic.List<Basis.HandheldCameraSystem.CameraEffectValue> effectValues = new System.Collections.Generic.List<Basis.HandheldCameraSystem.CameraEffectValue>();
+        /// <summary>The Layers switches and the turn of the camera. Not saved in the text of a preset, which has its own.</summary>
+        public BasisCameraOwnPresetView view = new BasisCameraOwnPresetView();
 
         public CameraSettings()
         {
@@ -159,6 +161,8 @@ public partial class BasisHandHeldCameraUI
             flyFastMultiplier = 3f;
             flyTurnSpeed = 90f;
             flyMouseSensitivity = 0.5f;
+            flyGlide = 1f;
+            flyTurnSmoothing = 1f;
             flyMomentum = true;
             flyReturns = false;
             flyReturnDelay = 2f;
@@ -512,6 +516,8 @@ public partial class BasisHandHeldCameraUI
         public float flyFastMultiplier;
         public float flyTurnSpeed;
         public float flyMouseSensitivity;
+        /// <summary>Against the usual, 1. Defaulted in the constructor, so an older file or shared preset flies as it did.</summary>
+        public float flyGlide, flyTurnSmoothing;
 
         /// <summary>
         /// On, releasing the fly controls coasts the camera to a stop; off, it stops dead. Defaulted

@@ -564,6 +564,17 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void TheLastOneLeaves_AndTheCameraFollowsYouTheSameWay()
+        {
+            _camera.SetFollowMode(BasisCameraFollowMode.Follow);
+            _camera.SetAim(BasisCameraRotationModifier.LookAtSubject);
+            _camera.FollowedLeftForTest();
+            _camera.LastOneLeftForTest();
+            Assert.That(_camera.FollowsYou, Is.True);
+            Assert.That((_camera.FollowMode, _camera.Modifiers.rotationModifier), Is.EqualTo(((BasisCameraFollowMode?)BasisCameraFollowMode.Follow, BasisCameraRotationModifier.LookAtSubject)));
+        }
+
+        [Test]
         public void TheAnchorAimPointsAtTheAnchorWithNobodyToFilm()
         {
             BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.AttachedToAnchor);

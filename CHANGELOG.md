@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.8] - 2026-12-30
+
+- Camera presets can be shared with other players.
+- More of the camera's settings are kept when it is closed and opened again.
+- Depth of field is off by default. Turned on by hand, it starts in the mode that follows the person you press.
+- New sliders for flying: glide, turn smoothing, turn speed and fast speed.
+- When nobody else is there, the camera follows you.
+- The smoothing of the camera behaves the same at every frame rate.
+
 ## [0.0.7] - 2026-12-29
 
 - Group mode can look at whoever is talking.

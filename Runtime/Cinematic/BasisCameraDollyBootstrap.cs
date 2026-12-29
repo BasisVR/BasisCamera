@@ -13,6 +13,7 @@ namespace Basis.Cinematics
         {
             BasisCameraDollyManager.Initialize();
             BasisCameraDollyShare.Register();
+            BasisCameraOwnPresetShare.Register();
         }
     }
 }

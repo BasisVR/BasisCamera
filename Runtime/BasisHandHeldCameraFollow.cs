@@ -210,6 +210,26 @@ public abstract partial class BasisHandHeldCameraInteractable
         ResumeFollow();
     }
 
+    /// <summary>Everyone here at once, or whoever of them is talking.</summary>
+    internal void FollowGroup(BasisCameraGroupLook look)
+    {
+        InitializeModifiers();
+        if (TargetGroup.Count == 0)
+        {
+            RebuildTargetGroup();
+        }
+        else
+        {
+            GatherTargetGroup();
+        }
+        modifiers.subject.groupLook = look;
+        SetSubjectModifier(BasisCameraSubjectModifier.TargetGroup);
+        OnFollowChoices();
+        ResumeFollow();
+    }
+
+    internal bool FollowsWholeGroup => subjectSettings.modifier == BasisCameraSubjectModifier.TargetGroup && !LooksAtTalker;
+
     /// <summary>Whoever was followed went away, and the camera still stands where that left it.</summary>
     private bool WaitsForFollowTarget => stoppedFollowing && afterStop.Matches(modifiers);
     /// <summary>It matters who is chosen: the camera follows or faces them now, or would again.</summary>
@@ -236,6 +256,10 @@ public abstract partial class BasisHandHeldCameraInteractable
     {
         get
         {
+            if (LooksAtTalker)
+            {
+                return BasisLocalization.Get(BasisCameraFollowSliders.GroupLooks[(int)BasisCameraGroupLook.ActiveTalker]);
+            }
             if (!PicksFollowTarget)
             {
                 return BasisLocalization.Get(BasisCameraModifiers.NameKey(subjectSettings.modifier));
@@ -284,6 +308,15 @@ public abstract partial class BasisHandHeldCameraInteractable
     /// <summary>Whoever was followed left or was blocked. When the session itself ends the camera comes along instead: the place it stands in goes too.</summary>
     private void OnFollowRosterChanged()
     {
+        if (groupIsEveryone)
+        {
+            GatherTargetGroup();
+        }
+        if (WaitsForFollowTarget && NobodyToPick && FollowsYou)
+        {
+            ComeBackToYou();
+            return;
+        }
         if (!TryGetFollowTargetPlayer(out ushort bound) || FollowRoster.IndexOf(bound) >= 0)
         {
             return;
@@ -302,8 +335,11 @@ public abstract partial class BasisHandHeldCameraInteractable
     public void FollowedLeftForTest()
     {
         LoseFollowTarget();
-        StopFollowing();
+        StandWhereItIs();
     }
+
+    /// <summary>Whoever else was here leaves too.</summary>
+    public void LastOneLeftForTest() => ComeBackToYou();
 
     public BasisCameraModifierStack SavedModifiersForTest() => SavedModifiers();
 #endif
@@ -314,8 +350,30 @@ public abstract partial class BasisHandHeldCameraInteractable
         followTargetLost = true;
     }
 
-    /// <summary>Leaves the camera standing where it is. What was fitted stays the saved choice until something else is chosen.</summary>
+    /// <summary>With nobody else here there is no list to pick from, and the camera would wait for good.</summary>
+    private bool NobodyToPick => FollowRoster == null || FollowRoster.Players.Count == 0;
+
+    private void ComeBackToYou()
+    {
+        ClearFollowTargetPlayer();
+        ResumeFollow();
+    }
+
+    /// <summary>Whoever was followed is gone: the camera waits for somebody else to be picked, or follows you when you are alone.</summary>
     private void StopFollowing()
+    {
+        if (NobodyToPick)
+        {
+            ComeBackToYou();
+        }
+        else
+        {
+            StandWhereItIs();
+        }
+    }
+
+    /// <summary>Leaves the camera standing where it is. What was fitted stays the saved choice until something else is chosen.</summary>
+    private void StandWhereItIs()
     {
         ModifierSlots before = ModifierSlots.Of(Modifiers);
         if (!FilmsFollowTarget)

@@ -147,6 +147,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         {
             HandHeld.ReleaseUILock();
             HandHeld.ReleaseLocalizedLabels();
+            HandHeld.KeepViewForClosing();
         }
 
         BasisLocalPlayer.AfterSimulateOnRender.RemoveAction(SimulateLatePriority, SimulateLate);

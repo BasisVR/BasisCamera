@@ -41,7 +41,7 @@ namespace Basis.Cinematics
 
         /// <summary>Replaces the one that has this name already.</summary>
         /// <param name="error">Localization key saying why nothing was saved, or null.</param>
-        public static bool Store(string name, string settings, out string error, BasisCameraOwnPresetView view = null)
+        public static bool Store(string name, string settings, out string error, BasisCameraOwnPresetView view = null, bool received = false)
         {
             string cleaned = BasisCameraOwnPreset.CleanName(name);
             if (cleaned == null)
@@ -62,6 +62,7 @@ namespace Basis.Cinematics
                 name = cleaned,
                 settings = settings,
                 view = view,
+                received = received,
                 file = former != null ? former.file : Path.Combine(Folder, Guid.NewGuid().ToString("N") + ".json"),
             };
             if (!Write(preset))
@@ -75,6 +76,34 @@ namespace Basis.Cinematics
             Sort();
             error = null;
             return true;
+        }
+
+        /// <summary>
+        /// Keeps a preset somebody shared. It never replaces one of the player's own: a name that is taken gets a number. One that is
+        /// there already is not stored again.
+        /// </summary>
+        /// <param name="error">Localization key saying why nothing was saved, or null.</param>
+        public static bool Adopt(BasisCameraOwnPreset preset, out string storedName, out string error)
+        {
+            EnsureLoaded();
+            string view = JsonUtility.ToJson(preset.view);
+            for (int Index = 0; Index < _presets.Count; Index++)
+            {
+                if (!_presets[Index].received || _presets[Index].settings != preset.settings || JsonUtility.ToJson(_presets[Index].view) != view) continue;
+                storedName = _presets[Index].name;
+                error = null;
+                return true;
+            }
+
+            string name = preset.name;
+            for (int Number = 2; Find(name) != null; Number++)
+            {
+                string ending = " " + Number;
+                int room = BasisCameraOwnPreset.MaxNameLength - ending.Length;
+                name = BasisCameraOwnPreset.CleanName(preset.name.Length > room ? preset.name.Substring(0, room) : preset.name) + ending;
+            }
+            storedName = Store(name, preset.settings, out error, preset.view, true) ? name : null;
+            return storedName != null;
         }
 
         public static bool Remove(BasisCameraOwnPreset preset, out string error)

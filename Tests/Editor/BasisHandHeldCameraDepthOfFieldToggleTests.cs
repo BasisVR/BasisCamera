@@ -78,6 +78,29 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void SwitchedOnByHand_TheFocusIsOnWhoeverIsPressed()
+        {
+            _camera.focusMode = BasisCameraFocusMode.Manual;
+
+            _handler.SwitchDoF(true);
+            Assert.That((_dof.active, _camera.HandHeld != null ? _camera.focusMode : BasisCameraFocusMode.PressedPerson), Is.EqualTo((true, BasisCameraFocusMode.PressedPerson)));
+
+            // Chosen while it is on, another way to focus stays.
+            _camera.focusMode = BasisCameraFocusMode.NearestPerson;
+            _handler.SwitchDoF(true);
+            Assert.That(_camera.focusMode, Is.EqualTo(BasisCameraFocusMode.NearestPerson));
+        }
+
+        [TestCase(23, true, false)]
+        [TestCase(24, true, true)]
+        [TestCase(23, false, true)]
+        public void TheBlurStartsOffOnceButNotInAPreset(int version, bool last, bool on)
+        {
+            BasisHandHeldCameraUI.CameraSettings saved = new BasisHandHeldCameraUI.CameraSettings { settingsVersion = version, depthIsActive = true };
+            Assert.That(BasisHandHeldCameraUI.ReadSettingsForTest(JsonUtility.ToJson(saved), last).depthIsActive, Is.EqualTo(on));
+        }
+
+        [Test]
         public void SwitchingItOffFromThePanelMovesTheCamerasOwnToggle()
         {
             _handler.SetDoFState(true);

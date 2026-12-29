@@ -196,11 +196,91 @@ namespace Basis.Tests.Camera
             Assert.IsTrue(camera.IsInteractingWith(left));
             Assert.IsFalse(camera.IsInteractingWith(right));
             CheckPose(camera.transform, Vector3.zero, Quaternion.identity);
-            left.PoseLost = true;
+            camera.Inputs.RemoveByRole(BasisBoneTrackedRole.LeftHand);
             camera.InputUpdate();
             Assert.IsFalse(camera.RequiresUpdateLoop);
             Assert.IsFalse(camera.Inputs.AnyInteracting());
             CheckPose(camera.transform, Vector3.zero, Quaternion.identity);
+        }
+
+        [Test]
+        public void BriefTrackingLossDropsNothing([Values] bool bothHands)
+        {
+            Grab(left);
+            Grab(right);
+            if (!bothHands) camera.OnInteractEnd(right);
+            camera.InputUpdate();
+            camera.transform.GetPositionAndRotation(out Vector3 place, out Quaternion aim);
+            left.PoseLost = left.PointerPoseLost = true;
+            left.Control.SetOutgoingWorld(Vector3.zero, Quaternion.Euler(90f, 0f, 0f));
+            camera.InputUpdate();
+            Assert.IsTrue(camera.IsInteractingWith(left));
+            Assert.AreEqual(bothHands, camera.IsInteractingWith(right));
+            CheckPose(camera.transform, place, aim);
+            left.PoseLost = left.PointerPoseLost = false;
+            SetHands(Vector3.up, Quaternion.identity, 0.3f);
+            camera.InputUpdate();
+            CheckPose(camera.transform, place + Vector3.up, aim);
+        }
+
+        private Transform MakeWrist(BasisLocalBoneControl control, Quaternion bind)
+        {
+            var wrist = new GameObject("Wrist").transform;
+            wrist.SetParent(devices.transform);
+            Publish(control, bind);
+            return wrist;
+        }
+
+        private static void Publish(BasisLocalBoneControl control, Quaternion bind)
+        {
+            BasisCalibratedCoords world = control.OutgoingWorldData;
+            control.SetIKWorldData(world.position, world.rotation * bind);
+        }
+
+        [Test]
+        public void TposeAndMissingPalmsKeepTheView()
+        {
+            BasisTransformMapping mapping = BasisLocalAvatarDriver.Mapping;
+            bool posing = BasisLocalAvatarDriver.CurrentlyTposing;
+            var leftBind = Quaternion.Euler(70f, -120f, 15f);
+            var rightBind = Quaternion.Euler(-40f, 95f, 160f);
+            try
+            {
+                BasisLocalAvatarDriver.CurrentlyTposing = false;
+                BasisLocalAvatarDriver.Mapping = new BasisTransformMapping
+                {
+                    leftHand = MakeWrist(left.Control, leftBind), HasleftHand = true,
+                    rightHand = MakeWrist(right.Control, rightBind), HasrightHand = true
+                };
+                Grab(left);
+                Grab(right);
+                camera.InputUpdate();
+                CheckPose(camera.transform, Vector3.zero, Quaternion.identity);
+
+                BasisTransformMapping worn = BasisLocalAvatarDriver.Mapping;
+                BasisLocalAvatarDriver.Mapping = new BasisTransformMapping();
+                camera.InputUpdate();
+                Assert.IsTrue(camera.IsInteractingWith(left) && camera.IsInteractingWith(right));
+                CheckPose(camera.transform, Vector3.zero, Quaternion.identity);
+                BasisLocalAvatarDriver.Mapping = worn;
+
+                BasisLocalAvatarDriver.CurrentlyTposing = true;
+                camera.InputUpdate();
+                CheckPose(camera.transform, Vector3.zero, Quaternion.identity);
+                BasisLocalAvatarDriver.CurrentlyTposing = false;
+                var aim = Quaternion.Euler(10f, 20f, 30f);
+                SetHands(Vector3.up, aim, 0.3f);
+                camera.InputUpdate();
+                CheckPose(camera.transform, Vector3.up, aim);
+                camera.OnInteractEnd(right);
+                camera.InputUpdate();
+                CheckPose(camera.transform, Vector3.up, aim);
+            }
+            finally
+            {
+                BasisLocalAvatarDriver.Mapping = mapping;
+                BasisLocalAvatarDriver.CurrentlyTposing = posing;
+            }
         }
 
         [Test]

@@ -5,16 +5,26 @@ using System.Text;
 
 namespace Basis.Cinematics
 {
-    /// <summary>What a preset holds besides the settings file, which leaves these out so that a new camera starts with the usual ones.</summary>
+    /// <summary>What is chosen on the camera itself and is no part of its settings text, for the settings file and for a preset.</summary>
     [Serializable]
     public class BasisCameraOwnPresetView
     {
-        /// <summary>False in a preset from before there was one: loading it leaves all of this as it is.</summary>
+        /// <summary>False in a file or a preset from before there was one: loading it leaves all of this as it is.</summary>
         public bool saved;
         public int quarterTurns;
         public bool namePlates;
         /// <summary>Layers by name. One that is in neither list stays as it is.</summary>
         public List<string> shownLayers = new List<string>(), hiddenLayers = new List<string>();
+
+        /// <summary>False in a view from before the fields below: loading it leaves those as they are.</summary>
+        public bool choicesSaved;
+        /// <summary>The capture mode by name. One that is not offered leaves the camera in the mode it is in.</summary>
+        public string captureMode;
+        public bool closeHides;
+        /// <summary>The guides drawn into the world, by <see cref="BasisCameraGizmoLayers"/>.</summary>
+        public int guides;
+        public bool trackLooped, trackVisible, trackColorBySpeed, trackGridSnap;
+        public float trackGridSize;
     }
 
     /// <summary>All the camera's settings under a name of the player's choosing.</summary>
@@ -32,6 +42,9 @@ namespace Basis.Cinematics
         public string settings;
 
         public BasisCameraOwnPresetView view;
+
+        /// <summary>Somebody else made it, so it says nothing about this machine.</summary>
+        public bool received;
 
         /// <summary>The file it lives in. Made up, never derived from the name.</summary>
         [NonSerialized] public string file;

@@ -266,6 +266,8 @@ namespace Basis.Tests.Camera
                 flyFastMultiplier = 2.5f,
                 flyTurnSpeed = 120f,
                 flyMouseSensitivity = 0.8f,
+                flyGlide = 2f,
+                flyTurnSmoothing = 0.5f,
                 flyMomentum = false,
                 flyReturns = true,
                 flyMovementFollowsPitch = false,

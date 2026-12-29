@@ -21,6 +21,7 @@ public abstract partial class BasisHandHeldCameraInteractable
 
     /// <summary>Networked players framed by a group shot. The local player is carried by <see cref="targetGroupIncludesLocal"/>.</summary>
     public readonly List<ushort> TargetGroup = new List<ushort>();
+    private bool groupIsEveryone;
 
     private readonly BasisCameraModifierState modifierState = new BasisCameraModifierState();
 
@@ -650,8 +651,21 @@ public abstract partial class BasisHandHeldCameraInteractable
     public void RebuildTargetGroup()
     {
         InitializeModifiers();
-        TargetGroup.Clear();
         modifiers.subject.groupIncludesLocal = true;
+        GatherTargetGroup();
+    }
+
+    public void ClearTargetGroup()
+    {
+        groupIsEveryone = false;
+        TargetGroup.Clear();
+    }
+
+    /// <summary>Everyone who is here now, and whoever joins after that.</summary>
+    private void GatherTargetGroup()
+    {
+        groupIsEveryone = true;
+        TargetGroup.Clear();
         foreach (var pair in Basis.Scripts.Networking.BasisNetworkPlayers.RemotePlayers)
         {
             if (pair.Value != null) TargetGroup.Add(pair.Key);

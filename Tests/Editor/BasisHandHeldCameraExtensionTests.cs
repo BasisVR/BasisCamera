@@ -212,6 +212,21 @@ namespace Basis.Tests.Camera
                 _camera.SetFlySpeed(3f);
                 _screen.Tick(0.1f);
                 Assert.That(speed.slider.value, Is.EqualTo(3f));
+
+                BasisHandHeldCameraUI.CameraSettings usual = new BasisHandHeldCameraUI.CameraSettings();
+                foreach ((string key, float standard, float moved, System.Func<BasisHandHeldCameraUI.CameraSettings, float> saved) in new (string, float, float, System.Func<BasisHandHeldCameraUI.CameraSettings, float>)[]
+                {
+                    ("camera.flyGlide", 100f, 0f, settings => settings.flyGlide * 100f),
+                    ("camera.flyTurnSmoothing", 100f, 250f, settings => settings.flyTurnSmoothing * 100f),
+                    ("camera.flyTurnSpeed", 100f, 50f, settings => settings.flyMouseSensitivity / usual.flyMouseSensitivity * 100f),
+                    ("camera.flyFastSpeed", 3f, 5f, settings => settings.flyFastMultiplier),
+                })
+                {
+                    SliderField field = System.Array.Find(_screen.GetComponentsInChildren<SliderField>(), candidate => candidate.label.text == BasisLocalization.Get(key));
+                    Assert.That(field.slider.value, Is.EqualTo(standard), key);
+                    field.slider.value = moved;
+                    Assert.That(saved(_camera.HandHeld.CreateCurrentCameraSettingsForTest()), Is.EqualTo(moved).Within(1e-3f), key);
+                }
             }
             finally
             {
@@ -220,6 +235,24 @@ namespace Basis.Tests.Camera
             _screen.Tick(0.1f);
             Assert.That(tab.gameObject.activeSelf, Is.False, "landed");
             Assert.That(Tabs.Current, Is.EqualTo(CameraTabGroup.None));
+        }
+
+        [Test]
+        public void FlyFraction_IsTheSameAtAnyFrameRateAndAllOfItAtZero()
+        {
+            foreach (float longer in new[] { 0.5f, 1f, 3f })
+            {
+                foreach (int rate in new[] { 30, 144 })
+                {
+                    float left = 1f;
+                    for (int Index = 0; Index < rate; Index++)
+                    {
+                        left *= 1f - BasisHandHeldCameraInteractable.FlyFraction(2f, 1f / rate, longer);
+                    }
+                    Assert.That(left, Is.EqualTo(Mathf.Exp(-2f / longer)).Within(1e-3f), $"{longer} at {rate}");
+                }
+            }
+            Assert.That(BasisHandHeldCameraInteractable.FlyFraction(2f, 1f / 90f, 0f), Is.EqualTo(1f));
         }
 
         [Test]

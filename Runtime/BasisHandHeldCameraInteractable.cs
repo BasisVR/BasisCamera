@@ -47,6 +47,14 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// <summary>Position smoothing factor while flying.</summary>
     public float flyMovementSmoothing = 12f;
 
+    /// <summary>How long the camera takes to get going and to drift to a stop, against its usual. 0 does both at once.</summary>
+    [Range(0f, MaxFlyGlide)]
+    public float flyGlide = 1f;
+
+    public const float MaxFlyGlide = 3f, MaxFlyTurnSmoothing = 3f;
+    public void SetFlyGlide(float factor) => flyGlide = Mathf.Clamp(factor, 0f, MaxFlyGlide);
+    public void SetFlyTurnSmoothing(float factor) => flyTurnSmoothing = Mathf.Clamp(factor, 0f, MaxFlyTurnSmoothing);
+
     public const float MinFlySpeed = 0.25f, MaxFlySpeed = 20f;
 
     public void SetFlySpeed(float metresPerSecond) => flySpeed = Mathf.Clamp(metresPerSecond, MinFlySpeed, MaxFlySpeed);
@@ -79,6 +87,10 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// <summary>Smoothing applied to fly rotation changes.</summary>
     [Range(5f, 25f)]
     public float rotationSmoothing = 15f;
+
+    /// <summary>How long turning takes to follow the mouse or the stick, against its usual. 0 follows at once.</summary>
+    [Range(0f, MaxFlyTurnSmoothing)]
+    public float flyTurnSmoothing = 1f;
 
     /// <summary>Degrees per second the VR fly stick yaws the camera at full deflection.</summary>
     [Range(15f, 240f)]
@@ -383,6 +395,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     private readonly BasisLocks.LockContext LookLock = BasisLocks.GetContext(BasisLocks.LookRotation);
     private readonly BasisLocks.LockContext MovementLock = BasisLocks.GetContext(BasisLocks.Movement);
     private readonly BasisLocks.LockContext CrouchingLock = BasisLocks.GetContext(BasisLocks.Crouching);
+    private readonly BasisLocks.LockContext PointerLock = BasisLocks.GetContext(BasisLocks.DesktopPointer);
 
     /// <summary>Capture camera’s starting local position (handheld mode baseline).</summary>
     private Vector3 cameraStartingLocalPos;
@@ -568,6 +581,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         if (BasisDeviceManagement.IsUserInDesktop())
         {
             pauseMove = true;
+            PointerLock.Add(className);
             flyCamera?.Enable();
             OnFlyStateChanged?.Invoke();
             return;
@@ -591,6 +605,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         if (pauseMove)
         {
             pauseMove = false;
+            PointerLock.Remove(className);
             flyCamera?.Disable();
         }
 
@@ -2114,7 +2129,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             pendingYaw += rotationDelta.x * SidewaysSign;
             pendingPitch -= rotationDelta.y;
         }
-        float fraction = Mathf.Clamp01(rotationSmoothing * deltaTime);
+        float fraction = FlyFraction(rotationSmoothing, deltaTime, flyTurnSmoothing);
         yaw = pendingYaw * fraction;
         pitch = pendingPitch * fraction;
         pendingYaw -= yaw;
@@ -2233,6 +2248,9 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         return true;
     }
 
+    /// <summary>How much of the way a frame covers at a rate per second, the same over a second at any frame rate. <paramref name="longer"/> stretches the time it takes, and 0 covers it all.</summary>
+    public static float FlyFraction(float rate, float deltaTime, float longer) => longer > 0f ? 1f - Mathf.Exp(-rate * deltaTime / longer) : 1f;
+
     /// <summary>Converts input to world velocity and applies acceleration and momentum.</summary>
     private void UpdateMovement(Vector3 inputMovement, float speedMultiplier, float deltaTime)
     {
@@ -2249,11 +2267,11 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             targetVelocity = HHC.captureCamera.transform.rotation * Quaternion.Inverse(LensTurn) * inputMovement * flySpeed * speedMultiplier;
         }
 
-        currentVelocity = Vector3.Lerp(currentVelocity, targetVelocity, flyAcceleration * deltaTime);
+        currentVelocity = Vector3.Lerp(currentVelocity, targetVelocity, FlyFraction(flyAcceleration, deltaTime, flyGlide));
 
         if (useMomentum)
         {
-            velocityMomentum = Vector3.Lerp(velocityMomentum, currentVelocity * 0.1f, deltaTime * 2f);
+            velocityMomentum = Vector3.Lerp(velocityMomentum, currentVelocity * 0.1f, FlyFraction(2f, deltaTime, flyGlide));
         }
     }
 
@@ -2304,10 +2322,10 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// <summary>Applies exponential deceleration when no movement input is present.</summary>
     private void ApplyInertia(float deltaTime)
     {
-        float decelerationFactor = Mathf.Pow(cinematicDamping, deltaTime * flyDeceleration);
+        float decelerationFactor = flyGlide > 0f ? Mathf.Pow(cinematicDamping, deltaTime * flyDeceleration / flyGlide) : 0f;
         currentVelocity *= decelerationFactor;
 
-        velocityMomentum = Vector3.Lerp(velocityMomentum, Vector3.zero, inertiaDamping * deltaTime);
+        velocityMomentum = Vector3.Lerp(velocityMomentum, Vector3.zero, FlyFraction(inertiaDamping, deltaTime, flyGlide));
 
         if (currentVelocity.magnitude < 0.01f)
         {
@@ -2719,6 +2737,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             LookLock.Remove(nameof(BasisHandHeldCameraInteractable));
             MovementLock.Remove(nameof(BasisHandHeldCameraInteractable));
             CrouchingLock.Remove(nameof(BasisHandHeldCameraInteractable));
+            PointerLock.Remove(nameof(BasisHandHeldCameraInteractable));
             isVRFlying = false;
         }
         if (HighlightClone != null)

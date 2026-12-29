@@ -8,7 +8,7 @@ namespace Basis.BasisUI.HandHeldCamera
     /// <summary>The player's own presets on the Presets page: a name and a save button, and below them a row for each.</summary>
     public partial class BasisHandHeldCameraPanelProvider
     {
-        private const float OwnPresetRemoveWidth = 220f;
+        private const float OwnPresetRemoveWidth = 220f, OwnPresetShareWidth = 180f;
 
         private PanelSectionToggle _ownPresetSection;
         private PanelElementDescriptor _ownPresetGroup, _ownPresetStatus;
@@ -45,6 +45,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _ownPresetSave.Descriptor.SetTooltip(BasisLocalization.Get("camera.userMode.save.tooltip"));
             _ownPresetSave.OnClicked += SaveOwnPreset;
 
+            PanelButton share = PanelButton.CreateNew(saveRow);
+            share.Descriptor.SetTitle(BasisLocalization.Get("library.share"));
+            share.Descriptor.SetTooltip(BasisLocalization.Get("camera.ownPreset.shareNow.tooltip"));
+            share.OnClicked += ShareCurrentSettings;
+
             _ownPresetStatus = PanelElementDescriptor.CreateNew(PanelElementDescriptor.ElementStyles.Group, content);
             _ownPresetStatus.SetTitle(string.Empty);
             if (_ownPresetStatus.IconBackground != null) _ownPresetStatus.IconBackground.SetActive(false);
@@ -71,6 +76,13 @@ namespace Basis.BasisUI.HandHeldCamera
                 load.Descriptor.SetTooltip(BasisLocalization.Get("camera.ownPreset.load.tooltip"));
                 load.Descriptor.Layout.flexibleWidth = 1f;
                 load.OnClicked += () => LoadOwnPreset(preset);
+
+                PanelButton share = PanelButton.CreateNew(row);
+                share.Descriptor.SetTitle(BasisLocalization.Get("library.share"));
+                share.Descriptor.SetTooltip(BasisLocalization.Get("camera.ownPreset.share.tooltip"));
+                share.Descriptor.Layout.flexibleWidth = 0f;
+                share.Descriptor.Layout.preferredWidth = OwnPresetShareWidth;
+                share.OnClicked += () => ShareSettings(preset.name, preset.settings, preset.view);
 
                 PanelButton remove = PanelButton.CreateNew(row);
                 Basis.Scripts.UI.BasisExactClick.Mark(remove);
@@ -133,6 +145,25 @@ namespace Basis.BasisUI.HandHeldCamera
                 });
         }
 
+        private void ShareCurrentSettings()
+        {
+            if (_activeCamera == null || _activeCamera.HandHeld == null) return;
+
+            string name = BasisCameraOwnPreset.CleanName(_ownPresetName?.Value) ?? BasisLocalization.Get("content.share.type.cameraPreset");
+            ShareSettings(name, _activeCamera.HandHeld.SettingsAsText(), _activeCamera.HandHeld.CurrentView());
+        }
+
+        /// <summary>Placing the orb takes over from here.</summary>
+        private void ShareSettings(string name, string settings, BasisCameraOwnPresetView view)
+        {
+            if (!Basis.Scripts.Networking.BasisNetworkConnection.LocalPlayerIsConnected)
+            {
+                ShowOwnPresetMessage("camera.ownPreset.error.shareOffline");
+                return;
+            }
+            if (!BasisCameraOwnPresetShare.Share(name, settings, view, out string error)) ShowOwnPresetMessage(error);
+        }
+
         private void StoreOwnPreset(string name, string settings, BasisCameraOwnPresetView view)
         {
             if (!BasisCameraOwnPresets.Store(name, settings, out string error, view))
@@ -177,7 +208,7 @@ namespace Basis.BasisUI.HandHeldCamera
                     bool removed = BasisCameraOwnPresets.Remove(preset, out string error);
                     if (removed) RebuildOwnPresetList();
                     ShowOwnPresetMessage(removed ? "camera.userMode.removed" : error);
-                });
+                }, destructive: true);
         }
 
         /// <summary>The dialogue reads tags and escapes in its text. In a name they are only characters.</summary>

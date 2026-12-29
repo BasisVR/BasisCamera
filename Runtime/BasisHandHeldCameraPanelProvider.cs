@@ -269,6 +269,8 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelSlider _flyFastMultiplierSlider;
         private PanelSlider _flyTurnSpeedSlider;
         private PanelSlider _flyMouseSensitivitySlider;
+        private PanelSlider _flyGlideSlider;
+        private PanelSlider _flyTurnSmoothingSlider;
         private PanelToggle _flyReturnToggle;
         private PanelSlider _flyReturnDelaySlider;
         private PanelToggle _flyMomentumToggle;
@@ -374,6 +376,8 @@ namespace Basis.BasisUI.HandHeldCamera
         private float _lastFlyFastMultiplier = float.NaN;
         private float _lastFlyTurnSpeed = float.NaN;
         private float _lastFlyMouseSensitivity = float.NaN;
+        private float _lastFlyGlide = float.NaN;
+        private float _lastFlyTurnSmoothing = float.NaN;
         private bool? _lastFlyReturn;
         private float _lastFlyReturnDelay = float.NaN;
         private bool? _lastFlyMomentum;
@@ -865,6 +869,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _flyFastMultiplierSlider?.SetResetDefault(defaults.flyFastMultiplier);
             _flyTurnSpeedSlider?.SetResetDefault(defaults.flyTurnSpeed);
             _flyMouseSensitivitySlider?.SetResetDefault(defaults.flyMouseSensitivity);
+            _flyGlideSlider?.SetResetDefault(defaults.flyGlide * 100f);
+            _flyTurnSmoothingSlider?.SetResetDefault(defaults.flyTurnSmoothing * 100f);
             _flyReturnDelaySlider?.SetResetDefault(defaults.flyReturnDelay);
             _vrStabPositionSlider?.SetResetDefault(defaults.vrStabilizationPositionDamping);
             _vrStabYawSlider?.SetResetDefault(defaults.vrStabilizationYawDamping);
@@ -1229,6 +1235,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _flyFastMultiplierSlider = null;
             _flyTurnSpeedSlider = null;
             _flyMouseSensitivitySlider = null;
+            _flyGlideSlider = null;
+            _flyTurnSmoothingSlider = null;
             _flyReturnToggle = null;
             _flyReturnDelaySlider = null;
             _flyMomentumToggle = null;
@@ -1264,6 +1272,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastFlyFastMultiplier = float.NaN;
             _lastFlyTurnSpeed = float.NaN;
             _lastFlyMouseSensitivity = float.NaN;
+            _lastFlyGlide = float.NaN;
+            _lastFlyTurnSmoothing = float.NaN;
             _lastFlyReturn = null;
             _lastFlyReturnDelay = float.NaN;
             _lastFlyMomentum = null;
@@ -2532,7 +2542,7 @@ namespace Basis.BasisUI.HandHeldCamera
             PanelButton clearGroup = PanelButton.CreateNew(_groupRefreshRow);
             Basis.Scripts.UI.BasisExactClick.Mark(clearGroup);
             clearGroup.Descriptor.SetTitle(BasisLocalization.Get("camera.groupClear"));
-            clearGroup.OnClicked += () => _activeCamera?.TargetGroup.Clear();
+            clearGroup.OnClicked += () => _activeCamera?.ClearTargetGroup();
 
             // Its own row, above the two that only appear once Fixed Point is already chosen:
             // this is how somebody gets to a fixed point rather than a setting on one. A camera out
@@ -2672,6 +2682,22 @@ namespace Basis.BasisUI.HandHeldCamera
                 false, 2, ValueDisplayMode.Raw));
             _flyMouseSensitivitySlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.flyMouseSensitivity.description"));
             _flyMouseSensitivitySlider.OnValueChanged = v => _activeCamera?.SetFlyMouseSensitivity(v);
+
+            _flyGlideSlider = PanelSlider.CreateNew(content);
+            _flyGlideSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
+                BasisLocalization.Get("camera.flyGlide"),
+                0f, BasisHandHeldCameraInteractable.MaxFlyGlide * 100f,
+                true, 0, ValueDisplayMode.PercentageAsSet));
+            _flyGlideSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.flyGlide.description"));
+            _flyGlideSlider.OnValueChanged = v => _activeCamera?.SetFlyGlide(v / 100f);
+
+            _flyTurnSmoothingSlider = PanelSlider.CreateNew(content);
+            _flyTurnSmoothingSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
+                BasisLocalization.Get("camera.flyTurnSmoothing"),
+                0f, BasisHandHeldCameraInteractable.MaxFlyTurnSmoothing * 100f,
+                true, 0, ValueDisplayMode.PercentageAsSet));
+            _flyTurnSmoothingSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.flyTurnSmoothing.description"));
+            _flyTurnSmoothingSlider.OnValueChanged = v => _activeCamera?.SetFlyTurnSmoothing(v / 100f);
 
             RefreshPlatformVisibility();
         }
@@ -3780,6 +3806,10 @@ namespace Basis.BasisUI.HandHeldCamera
             _flyTurnSpeedSlider?.SetValueWithoutNotify(_activeCamera.vrFlyTurnSpeed);
             _lastFlyMouseSensitivity = _activeCamera.mouseSensitivity;
             _flyMouseSensitivitySlider?.SetValueWithoutNotify(_activeCamera.mouseSensitivity);
+            _lastFlyGlide = _activeCamera.flyGlide * 100f;
+            _flyGlideSlider?.SetValueWithoutNotify(_lastFlyGlide);
+            _lastFlyTurnSmoothing = _activeCamera.flyTurnSmoothing * 100f;
+            _flyTurnSmoothingSlider?.SetValueWithoutNotify(_lastFlyTurnSmoothing);
             _lastFlyMomentum = _activeCamera.useMomentum;
             _flyMomentumToggle?.SetValueWithoutNotify(_activeCamera.useMomentum);
             _lastFlyReturn = _activeCamera.flyReturns;
@@ -4295,6 +4325,8 @@ namespace Basis.BasisUI.HandHeldCamera
             SyncSlider(_flyFastMultiplierSlider, _activeCamera.flyFastMultiplier, ref _lastFlyFastMultiplier);
             SyncSlider(_flyTurnSpeedSlider, _activeCamera.vrFlyTurnSpeed, ref _lastFlyTurnSpeed);
             SyncSlider(_flyMouseSensitivitySlider, _activeCamera.mouseSensitivity, ref _lastFlyMouseSensitivity);
+            SyncSlider(_flyGlideSlider, _activeCamera.flyGlide * 100f, ref _lastFlyGlide);
+            SyncSlider(_flyTurnSmoothingSlider, _activeCamera.flyTurnSmoothing * 100f, ref _lastFlyTurnSmoothing);
             SyncToggle(_flyMomentumToggle, _activeCamera.useMomentum, ref _lastFlyMomentum);
             bool flyReturnChanged = _flyReturnToggle != null && _lastFlyReturn != _activeCamera.flyReturns;
             SyncToggle(_flyReturnToggle, _activeCamera.flyReturns, ref _lastFlyReturn);
@@ -4482,7 +4514,7 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             if (_activeCamera == null) return;
 
-            _activeCamera.BasisDOFInteractionHandler?.SetDoFState(enabled);
+            _activeCamera.BasisDOFInteractionHandler?.SwitchDoF(enabled);
             SyncDoFEnabledToggle();
             SeedDoFModeDropdown();
             RefreshDoFModeVisibility();

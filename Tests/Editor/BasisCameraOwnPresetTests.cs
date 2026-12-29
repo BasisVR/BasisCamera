@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using Basis.BasisUI.HandHeldCamera;
 using Basis.Cinematics;
+using Basis.HandheldCameraSystem;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -176,6 +177,11 @@ namespace Basis.Tests.Camera
             Expect(true, 3);
             Assert.That(rig.Camera.IsCaptureLayerEnabled(marker), Is.False, "its own markers and screen");
 
+            string file = rig.UI.FileTextForTest();
+            Set(false, 1);
+            rig.UI.ApplyFileTextForTest(file);
+            Expect(true, 3);
+
             BasisCameraOwnPreset edited = BasisCameraOwnPresets.Find("View");
             edited.view.shownLayers = new List<string> { LayerMask.LayerToName(marker), "No Such Layer", null };
             edited.view.hiddenLayers = null;
@@ -183,6 +189,76 @@ namespace Basis.Tests.Camera
             Assert.That(rig.UI.ApplyPreset(edited), Is.True);
             Assert.That(rig.Camera.IsCaptureLayerEnabled(marker), Is.False);
             Expect(true, 3);
+        }
+
+        private static void SetChoices(BasisCameraSettingsRig rig, bool moved)
+        {
+            rig.Camera.SetCaptureMode(moved ? CaptureModes.Gif : CaptureModes.Photo);
+            rig.UI.CloseHidesCamera = moved;
+            rig.Camera.SetCaptureLayerEnabled(BasisCameraCaptureLayers.Marker, moved);
+            rig.Camera.DebugGizmos.SetLayerEnabled(BasisCameraGizmoLayers.Frustum, moved);
+            rig.Camera.DebugGizmos.SetLayerEnabled(BasisCameraGizmoLayers.Readouts, moved);
+            rig.Camera.DebugGizmos.SetLayerEnabled(BasisCameraGizmoLayers.Follow, !moved);
+            rig.Camera.CaptureDollyPreset(null);
+            rig.Camera.DollyTrack.Looped = moved;
+            rig.Camera.DollyTrack.SetVisible(!moved);
+            rig.Camera.DollyTrack.ColorBySpeed = !moved;
+            rig.Camera.DollyTrack.SetGridSnap(moved, moved ? 1.5f : 0.5f);
+        }
+
+        private static void ExpectChoices(BasisCameraSettingsRig rig, bool moved, bool ownScreen)
+        {
+            BasisCameraDollyTrack track = rig.Camera.DollyTrack;
+            Assert.That(rig.Camera.CaptureMode, Is.SameAs(moved ? (CaptureMode)CaptureModes.Gif : CaptureModes.Photo));
+            Assert.That(rig.UI.CloseHidesCamera, Is.EqualTo(moved));
+            Assert.That(rig.Camera.IsCaptureLayerEnabled(BasisCameraCaptureLayers.Marker), Is.EqualTo(ownScreen));
+            Assert.That(rig.Camera.DebugGizmos.Layers, Is.EqualTo(moved ? BasisCameraGizmoLayers.Frustum | BasisCameraGizmoLayers.Readouts : BasisCameraGizmoLayers.Follow));
+            Assert.That((track.Looped, track.Visible, track.ColorBySpeed, track.GridSnap, track.GridSize), Is.EqualTo((moved, !moved, !moved, moved, moved ? 1.5f : 0.5f)));
+        }
+
+        [Test]
+        public void TheOtherChoicesComeBack_AndAnOlderFileLeavesThem()
+        {
+            using BasisCameraSettingsRig rig = new BasisCameraSettingsRig();
+            SetChoices(rig, true);
+            string file = rig.UI.FileTextForTest();
+            BasisCameraOwnPresetView view = rig.UI.CurrentView();
+            Assert.That(BasisCameraOwnPresets.Store("Choices", rig.UI.SettingsAsText(), out string error, view), Is.True, error);
+            BasisCameraOwnPresets.ResetCacheForTest();
+
+            SetChoices(rig, false);
+            rig.UI.ApplyFileTextForTest(file);
+            ExpectChoices(rig, true, true);
+
+            SetChoices(rig, false);
+            Assert.That(rig.UI.ApplyPreset(BasisCameraOwnPresets.Find("Choices")), Is.True);
+            ExpectChoices(rig, true, false);
+
+            SetChoices(rig, true);
+            rig.UI.ApplyFileTextForTest("{\"view\":{\"saved\":true,\"quarterTurns\":1}}");
+            Assert.That(rig.Camera.QuarterTurns, Is.EqualTo(1));
+            ExpectChoices(rig, true, true);
+        }
+
+        [Test]
+        public void TheLastSaveStillHasTheTrack_AndUnusableChoicesDoNoHarm()
+        {
+            using BasisCameraSettingsRig rig = new BasisCameraSettingsRig();
+            SetChoices(rig, true);
+            string file = rig.UI.LastFileTextForTest();
+
+            using BasisCameraSettingsRig next = new BasisCameraSettingsRig();
+            next.UI.ApplyFileTextForTest(file);
+            ExpectChoices(next, true, true);
+
+            BasisCameraOwnPreset damaged = new BasisCameraOwnPreset { settings = rig.UI.SettingsAsText(), view = next.UI.CurrentView() };
+            damaged.view.captureMode = "No Such Mode";
+            damaged.view.guides = -1;
+            damaged.view.trackGridSize = float.NaN;
+            Assert.That(next.UI.ApplyPreset(damaged), Is.True);
+            Assert.That(next.Camera.CaptureMode, Is.SameAs(CaptureModes.Gif));
+            Assert.That(next.Camera.DebugGizmos.IsLayerEnabled(BasisCameraGizmoLayers.PinState), Is.True);
+            Assert.That(next.Camera.DollyTrack.GridSize, Is.EqualTo(BasisCameraDollyTrack.DefaultGridSize));
         }
 
         [Test]

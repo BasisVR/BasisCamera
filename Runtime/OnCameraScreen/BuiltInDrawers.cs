@@ -246,10 +246,10 @@ namespace Basis.HandheldCameraSystem
         }
     }
 
-    /// <summary>Who the camera follows and faces: you, or anyone in the instance.</summary>
+    /// <summary>Who the camera follows and faces: you, everyone, whoever is talking, or anyone in the instance.</summary>
     internal sealed class WhoDrawer : CameraDrawerPage
     {
-        private const int Buttons = 2 * CameraDrawerContent.WideButtonsPerColumn;
+        private const int PlayerButtons = 2 * CameraDrawerContent.WideButtonsPerColumn - 3;
 
         public override string Name => "Who";
         public override int Order => -3;
@@ -261,12 +261,24 @@ namespace Basis.HandheldCameraSystem
             string you = BasisLocalization.Get("camera.anchorTarget.local");
             ControlDefault usual = new ControlDefault("camera.followWho", () => camera.FollowsYou ? you : camera.FollowTargetName, () => you, camera.FollowYou);
             content.AddWideButton(() => new FocusableButtonState { label = you, isFocused = camera.FollowsYou }, camera.FollowYou, standard: usual);
+            AddGroup(content, BasisCameraModifiers.NameKey(BasisCameraSubjectModifier.TargetGroup), BasisCameraGroupLook.WholeGroup, () => camera.FollowsWholeGroup, usual);
+            AddGroup(content, BasisCameraFollowSliders.GroupLooks[(int)BasisCameraGroupLook.ActiveTalker], BasisCameraGroupLook.ActiveTalker, () => camera.LooksAtTalker, usual);
             Pager pager = new Pager(camera);
-            for (int Index = 0; Index < Buttons - 1; Index++)
+            for (int Index = 0; Index < PlayerButtons; Index++)
             {
                 int slot = Index;
                 content.AddWideButton(() => pager.StateOf(slot), () => pager.Press(slot, content.Screen), null, () => pager.IsShown(slot), usual);
             }
+        }
+
+        private static void AddGroup(CameraDrawerContent content, string labelKey, BasisCameraGroupLook look, Func<bool> chosen, ControlDefault usual)
+        {
+            string label = BasisLocalization.Get(labelKey);
+            content.AddWideButton(() => new FocusableButtonState { label = label, isFocused = chosen() }, () =>
+            {
+                content.Camera.FollowGroup(look);
+                content.Screen.ShowMessage(label);
+            }, standard: usual);
         }
 
         /// <summary>The players on one camera's buttons: all of them beside you, or, when they are too many, a page with buttons to the one before and the next.</summary>
@@ -279,7 +291,7 @@ namespace Basis.HandheldCameraSystem
             public Pager(BasisHandHeldCamera camera) => _camera = camera;
 
             private IReadOnlyList<BasisCameraFollowRoster.Entry> Players => _camera.FollowRoster != null ? _camera.FollowRoster.Players : Array.Empty<BasisCameraFollowRoster.Entry>();
-            private int PerPage => Players.Count < Buttons ? Buttons - 1 : Buttons - 3;
+            private int PerPage => Players.Count <= PlayerButtons ? PlayerButtons : PlayerButtons - 2;
             private int Pages => Mathf.Max(1, (Players.Count + PerPage - 1) / PerPage);
 
             private bool TryGet(int slot, out BasisCameraFollowRoster.Entry player)
@@ -292,8 +304,8 @@ namespace Basis.HandheldCameraSystem
                 return found;
             }
 
-            private bool TurnsPage(int slot) => slot >= Buttons - 3 && Pages > 1;
-            private static bool GoesBack(int slot) => slot == Buttons - 3;
+            private bool TurnsPage(int slot) => slot >= PlayerButtons - 2 && Pages > 1;
+            private static bool GoesBack(int slot) => slot == PlayerButtons - 2;
             public bool IsShown(int slot)
             {
                 if (slot == 0)
@@ -355,30 +367,56 @@ namespace Basis.HandheldCameraSystem
         }
     }
 
-    /// <summary>How fast the camera flies, there while it is flying.</summary>
+    /// <summary>How the camera flies, there while it is flying.</summary>
     internal sealed class FlySpeedDrawer : CameraDrawerPage
     {
-        private readonly float _standard = new BasisHandHeldCameraUI.CameraSettings().flySpeed;
-        private readonly float _climbStandard = new BasisHandHeldCameraUI.CameraSettings().flyClimbSpeed;
+        /// <summary>Per cent of the usual turning. Each side fits what both the mouse and the stick can be set to.</summary>
+        private const float MinTurn = 25f, MaxTurn = 250f;
+        private readonly BasisHandHeldCameraUI.CameraSettings _usual = new BasisHandHeldCameraUI.CameraSettings();
 
         public override string Name => "FlySpeed";
         public override int Order => 100;
+        private static bool InVr => !BasisDeviceManagement.IsUserInDesktop();
         public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "camera.flySpeed", spriteName = "Feature/Flight" };
         public override bool IsAvailable(BasisHandHeldCamera camera) => camera.IsFlyModeEnabled;
         public override void Build(CameraDrawerContent content)
         {
             BasisHandHeldCamera camera = content.Camera;
-            content.AddSlider("camera.flySpeed", BasisHandHeldCameraInteractable.MinFlySpeed, BasisHandHeldCameraInteractable.MaxFlySpeed, 0.25f, () => camera.flySpeed, camera.SetFlySpeed, standard: () => _standard);
+            content.AddSlider("camera.flySpeed", BasisHandHeldCameraInteractable.MinFlySpeed, BasisHandHeldCameraInteractable.MaxFlySpeed, 0.25f, () => camera.flySpeed, camera.SetFlySpeed, standard: () => _usual.flySpeed);
             // Climbing at the desk goes by Fly Speed.
-            content.AddSlider("camera.flyClimbSpeed", BasisHandHeldCameraInteractable.MinFlyClimbSpeed, BasisHandHeldCameraInteractable.MaxFlyClimbSpeed, 0.25f, () => camera.vrFlyElevationSpeed, camera.SetFlyClimbSpeed, shown: () => !BasisDeviceManagement.IsUserInDesktop(), standard: () => _climbStandard);
-            content.AddReset(() => camera.flySpeed != _standard || (camera.vrFlyElevationSpeed != _climbStandard && !BasisDeviceManagement.IsUserInDesktop()), () =>
+            content.AddSlider("camera.flyClimbSpeed", BasisHandHeldCameraInteractable.MinFlyClimbSpeed, BasisHandHeldCameraInteractable.MaxFlyClimbSpeed, 0.25f, () => camera.vrFlyElevationSpeed, camera.SetFlyClimbSpeed, shown: () => InVr, standard: () => _usual.flyClimbSpeed);
+            content.AddSlider("camera.flyGlide", 0f, BasisHandHeldCameraInteractable.MaxFlyGlide * 100f, 5f, () => camera.flyGlide * 100f, value => camera.SetFlyGlide(value / 100f), true, standard: () => _usual.flyGlide * 100f);
+            content.AddSlider("camera.flyTurnSmoothing", 0f, BasisHandHeldCameraInteractable.MaxFlyTurnSmoothing * 100f, 5f, () => camera.flyTurnSmoothing * 100f, value => camera.SetFlyTurnSmoothing(value / 100f), true, standard: () => _usual.flyTurnSmoothing * 100f);
+            content.AddSlider("camera.flyTurnSpeed", MinTurn, MaxTurn, 5f, () => TurnSpeed(camera), value => SetTurnSpeed(camera, value), true, standard: () => 100f);
+            content.AddSlider("camera.flyFastSpeed", BasisHandHeldCameraInteractable.MinFlyFastMultiplier, BasisHandHeldCameraInteractable.MaxFlyFastMultiplier, 0.5f, () => camera.flyFastMultiplier, camera.SetFlyFastMultiplier, standard: () => _usual.flyFastMultiplier);
+            content.AddReset(() => HasChanged(camera), () => Reset(camera));
+        }
+        /// <summary>The stick's speed in VR and the mouse's at the desk, whichever is in use.</summary>
+        private float TurnSpeed(BasisHandHeldCamera camera) => 100f * (InVr ? camera.vrFlyTurnSpeed / _usual.flyTurnSpeed : camera.mouseSensitivity / _usual.flyMouseSensitivity);
+        private void SetTurnSpeed(BasisHandHeldCamera camera, float value)
+        {
+            if (InVr)
             {
-                camera.SetFlySpeed(_standard);
-                if (!BasisDeviceManagement.IsUserInDesktop())
-                {
-                    camera.SetFlyClimbSpeed(_climbStandard);
-                }
-            });
+                camera.SetFlyTurnSpeed(_usual.flyTurnSpeed * value / 100f);
+            }
+            else
+            {
+                camera.SetFlyMouseSensitivity(_usual.flyMouseSensitivity * value / 100f);
+            }
+        }
+        private bool HasChanged(BasisHandHeldCamera camera) => camera.flySpeed != _usual.flySpeed || (InVr && camera.vrFlyElevationSpeed != _usual.flyClimbSpeed) || camera.flyGlide != _usual.flyGlide
+            || camera.flyTurnSmoothing != _usual.flyTurnSmoothing || TurnSpeed(camera) != 100f || camera.flyFastMultiplier != _usual.flyFastMultiplier;
+        private void Reset(BasisHandHeldCamera camera)
+        {
+            camera.SetFlySpeed(_usual.flySpeed);
+            if (InVr)
+            {
+                camera.SetFlyClimbSpeed(_usual.flyClimbSpeed);
+            }
+            camera.SetFlyGlide(_usual.flyGlide);
+            camera.SetFlyTurnSmoothing(_usual.flyTurnSmoothing);
+            SetTurnSpeed(camera, 100f);
+            camera.SetFlyFastMultiplier(_usual.flyFastMultiplier);
         }
     }
 }

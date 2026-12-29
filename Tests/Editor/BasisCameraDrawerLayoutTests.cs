@@ -78,6 +78,18 @@ namespace Basis.Tests.Camera
             Assert.That(cells[2].Width, Is.EqualTo(236f));
         }
 
+        /// <summary>The fly drawer: six sliders in VR, one fewer at the desk, and the reset.</summary>
+        [Test]
+        public void SixSliders_StandInOneRow([Values(5, 6)] int shown, [Values] bool upright)
+        {
+            var cells = Drawer(0, 0, 6, shown, true);
+            var (width, height) = CameraDrawerLayout.Arrange(cells, cells.Length, upright);
+            Assert.That(width, Is.EqualTo(716f));
+            Assert.That(height, Is.LessThanOrEqualTo(CameraDrawerLayout.Room));
+            Assert.That(cells.Where(cell => cell.Kind == Kind.Slider && cell.Shown).Select(cell => cell.Y).Distinct().Count(), Is.EqualTo(1));
+            NothingOverlapsOrSticksOut(cells, width, height);
+        }
+
         /// <summary>Buttons that come and go fill rows, whatever is hidden between them, and the drawer keeps its width.</summary>
         [Test]
         public void ButtonsInRows_LeaveNoGaps([Values(1, 2, 3, 5, 8)] int buttons, [Values(0, 1, 4)] int sliders, [Values] bool upright)

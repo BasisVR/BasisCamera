@@ -744,7 +744,11 @@ namespace Basis.HandheldCameraSystem
             }
             RectTransform cursor = _focusCursor.rectTransform;
             bool marking = cursor.gameObject.activeInHierarchy;
-            if (marking && (!_wasMarking || cursor.anchoredPosition != _cursorSeen || _camera.HandHeld.currentDepthMode != _markedDepthMode || _camera.HandHeld.DepthFocusDistanceSlider.value != _markedDistance))
+            // Automatic focus moves the distance all the time, which is no reason to show the mark.
+            bool pulled = !BasisCameraFocusModes.IsAutomatic(_camera.focusMode) && _camera.HandHeld.DepthFocusDistanceSlider.value != _markedDistance;
+            // Only a press moves it from outside. Following somebody moves it all the time, and what is read back is rounded.
+            bool pressed = (cursor.anchoredPosition - _cursorSeen).sqrMagnitude > 0.01f;
+            if (marking && (!_wasMarking || pressed || _camera.HandHeld.currentDepthMode != _markedDepthMode || pulled))
             {
                 _markLeft = FocusMarkSeconds;
                 _markedDepthMode = _camera.HandHeld.currentDepthMode;
@@ -758,7 +762,7 @@ namespace Basis.HandheldCameraSystem
             {
                 _focusMark.alpha = mark;
             }
-            if (cursor.anchoredPosition != _cursorSeen)
+            if (pressed)
             {
                 _cursorSeen = cursor.anchoredPosition;
                 _cursorPop = 1f;

@@ -706,7 +706,7 @@ public partial class BasisHandHeldCameraUI
 
     public async Task SaveSettings()
     {
-        var settingsToSave = CreateCurrentCameraSettings();
+        var settingsToSave = SettingsForFile();
 
         try
         {
@@ -915,6 +915,8 @@ public partial class BasisHandHeldCameraUI
             flyFastMultiplier = HHC != null ? HHC.flyFastMultiplier : baseline.flyFastMultiplier,
             flyTurnSpeed = HHC != null ? HHC.vrFlyTurnSpeed : baseline.flyTurnSpeed,
             flyMouseSensitivity = HHC != null ? HHC.mouseSensitivity : baseline.flyMouseSensitivity,
+            flyGlide = HHC != null ? HHC.flyGlide : baseline.flyGlide,
+            flyTurnSmoothing = HHC != null ? HHC.flyTurnSmoothing : baseline.flyTurnSmoothing,
             flyMomentum = HHC == null || HHC.useMomentum,
             flyReturns = HHC != null ? HHC.flyReturns : baseline.flyReturns,
             flyReturnDelay = HHC != null ? HHC.flyReturnDelay : baseline.flyReturnDelay,
@@ -1080,6 +1082,7 @@ public partial class BasisHandHeldCameraUI
         {
             ApplySettings(new CameraSettings());
             HHC?.SetQuarterTurns(0);
+            ApplyView(startView, true);
             BasisDebug.Log("Settings have been reset to default values.");
         }
         catch (Exception ex)
@@ -1091,6 +1094,7 @@ public partial class BasisHandHeldCameraUI
     public async Task LoadSettings()
     {
         string path = Path.Combine(Application.persistentDataPath, CameraSettingsJson);
+        startView ??= ReadView(true);
 
         if (!File.Exists(path))
         {
@@ -1102,7 +1106,7 @@ public partial class BasisHandHeldCameraUI
         try
         {
             string json = await BasisFiles.ReadAllTextAsync(path);
-            ApplySettings(ReadSettings(json));
+            ApplyFileSettings(ReadSettings(json, true));
         }
         catch (Exception ex)
         {
@@ -1111,12 +1115,23 @@ public partial class BasisHandHeldCameraUI
         }
     }
 
+    private const int BlurStartsOffVersion = 24;
+
     /// <summary>Settings from the text they are saved as, brought up to date.</summary>
-    private static CameraSettings ReadSettings(string json)
+    /// <param name="last">What the camera was last set to, rather than a preset somebody saved.</param>
+    internal static CameraSettings ReadSettings(string json, bool last = false)
     {
         var loaded = JsonUtility.FromJson<CameraSettings>(json);
+        bool blurStartsOff = last && loaded.settingsVersion < BlurStartsOffVersion;
         UpgradeLegacyFollow(loaded, json);
         MigrateSettings(loaded);
+        if (blurStartsOff)
+        {
+            // Once: everybody starts from the default again. A preset keeps the blur it was saved with.
+            loaded.depthIsActive = false;
+            loaded.autoFocusFollowSubject = false;
+            loaded.focusMode = (int)BasisCameraFocusMode.PressedPerson;
+        }
         return loaded;
     }
 
@@ -1318,6 +1333,8 @@ public partial class BasisHandHeldCameraUI
     internal CameraSettings CaptureSettings() => CreateCurrentCameraSettings();
 
 #if UNITY_INCLUDE_TESTS
+    public static CameraSettings ReadSettingsForTest(string json, bool last) => ReadSettings(json, last);
+
     /// <summary>Test-only access to the private migration.</summary>
     public static void MigrateSettingsForTest(CameraSettings settings) => MigrateSettings(settings);
 
@@ -1579,6 +1596,8 @@ public partial class BasisHandHeldCameraUI
         HHC.SetFlyFastMultiplier(settings.flyFastMultiplier);
         HHC.SetFlyTurnSpeed(settings.flyTurnSpeed);
         HHC.SetFlyMouseSensitivity(settings.flyMouseSensitivity);
+        HHC.SetFlyGlide(settings.flyGlide);
+        HHC.SetFlyTurnSmoothing(settings.flyTurnSmoothing);
         HHC.useMomentum = settings.flyMomentum;
         HHC.flyReturns = settings.flyReturns;
         HHC.SetFlyReturnDelay(settings.flyReturnDelay);

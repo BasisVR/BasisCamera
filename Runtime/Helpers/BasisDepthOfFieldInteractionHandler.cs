@@ -90,7 +90,7 @@ public class BasisDepthOfFieldInteractionHandler : MonoBehaviour
         }
 
         if (depthOfFieldToggle != null)
-            depthOfFieldToggle.onValueChanged.AddListener(SetDoFState);
+            depthOfFieldToggle.onValueChanged.AddListener(SwitchDoF);
     }
 
     /// <summary>
@@ -119,6 +119,19 @@ public class BasisDepthOfFieldInteractionHandler : MonoBehaviour
         SyncToggleFromState();
         SetCursorVisibility(enabled);
         cameraController.HandHeld?.SetDepthMode(cameraController.HandHeld.currentDepthMode);
+    }
+
+    /// <summary>
+    /// The switch as somebody presses it. Switched on, the focus follows whoever is pressed in the picture, whatever it was on before.
+    /// </summary>
+    public void SwitchDoF(bool enabled)
+    {
+        bool switchedOn = enabled && !IsDoFEnabled;
+        SetDoFState(enabled);
+        if (switchedOn && IsDoFEnabled)
+        {
+            cameraController.HandHeld?.SetFocusMode(BasisCameraFocusMode.PressedPerson);
+        }
     }
 
     /// <summary>

@@ -9,7 +9,8 @@ using UnityEngine;
 public abstract partial class BasisHandHeldCameraInteractable
 {
     private const float MinimumSpan = 0.012f;
-    private bool twoHanded, rebased, welded, releasingLostHand;
+    private enum Grip { Gone, Unseen, Seen }
+    private bool twoHanded, rebased, welded, measured, releasingLostHand;
     private BasisBoneTrackedRole firstHand;
     private Quaternion leftOffset, rightOffset, gripRotation;
     protected bool AwaitShutterRelease { get; private set; }
@@ -43,48 +44,59 @@ public abstract partial class BasisHandHeldCameraInteractable
         if (!CanJoinHold || twoHanded || BasisNetworkModeration.PropGrabbingBlockedLocally ||
             !input.TryGetRole(out var role) || role == firstHand ||
             !Inputs.TryGetByRole(role, out var joining) || joining.Source != input ||
-            joining.GetState() != BasisInteractInputState.Hovering ||
-            !TryGrip(Inputs.leftHand, out Pose left) || !TryGrip(Inputs.rightHand, out Pose right)) return;
+            joining.GetState() != BasisInteractInputState.Hovering || Inputs.leftHand.Source == null || Inputs.leftHand.Source.PoseLost ||
+            Inputs.rightHand.Source == null || Inputs.rightHand.Source.PoseLost ||
+            GripOf(Inputs.leftHand, out Pose left) != Grip.Seen || GripOf(Inputs.rightHand, out Pose right) != Grip.Seen) return;
 
         Inputs.ChangeStateByRole(role, BasisInteractInputState.Interacting);
         twoHanded = true;
         if (role == BasisDominantHand.DominantRole)
             AwaitShutterRelease = HasState(input.CurrentInputState, InputKey);
-        // The two wrist bind rotations may be quite different. Measure both
-        // against the same aim so closing the second grip keeps the shot.
         gripRotation = transform.rotation * Quaternion.Inverse(TurnOf(QuarterTurns));
-        leftOffset = Quaternion.Inverse(left.rotation) * gripRotation;
-        rightOffset = Quaternion.Inverse(right.rotation) * gripRotation;
+        measured = false;
         input.PlaySoundEffect("grab", SMModuleAudio.ActiveMenusVolume);
         FollowGrips(left, right);
     }
 
-    private bool TryGrip(BasisInputWrapper hand, out Pose pose)
+    /// <summary>
+    /// A hand is gone with its device. One without a pose for now, or without a palm while the avatar changes, still
+    /// holds the camera, which stays where it is until the hand is seen again.
+    /// </summary>
+    private Grip GripOf(BasisInputWrapper hand, out Pose pose)
     {
         pose = default;
-        if (hand.Source == null || hand.Source.PoseLost || hand.Source.PointerPoseLost ||
-            !hand.Source.TryGetRole(out var role) || role != hand.Role ||
-            hand.BoneControl == null || hand.BoneControl.HasTracked != BasisHasTracked.HasTracker) return false;
+        if (hand.Source == null || !hand.Source.TryGetRole(out var role) || role != hand.Role ||
+            hand.BoneControl == null || hand.BoneControl.HasTracked != BasisHasTracked.HasTracker) return Grip.Gone;
+
+        BasisCalibratedCoords world = hand.BoneControl.InteractionWorldData;
+        if (!TryNormalize(world.position, world.rotation, out pose)) return Grip.Gone;
+        if (hand.Source.PointerPoseLost) return Grip.Unseen;
+        if (!welded) return Grip.Seen;
 
         // Match the pickup's source space, including its palm offset after IK.
-        if (welded)
-        {
-            if (!BasisHandGrip.TryGetLocalFrame(hand.BoneControl, role == BasisBoneTrackedRole.LeftHand, out var frame)) return false;
-            pose = new Pose(frame.Position, frame.Rotation);
-        }
-        else
-        {
-            BasisCalibratedCoords world = hand.BoneControl.OutgoingWorldData;
-            pose = new Pose(world.position, world.rotation);
-        }
-        float lengthSquared = Quaternion.Dot(pose.rotation, pose.rotation);
-        if (!float.IsFinite(pose.position.sqrMagnitude) || !float.IsFinite(lengthSquared) || lengthSquared < 1e-6f) return false;
-        pose.rotation = Quaternion.Normalize(pose.rotation);
+        return BasisHandGrip.TryGetLocalFrame(hand.BoneControl, role == BasisBoneTrackedRole.LeftHand, out var frame) &&
+            TryNormalize(frame.Position, frame.Rotation, out pose) ? Grip.Seen : Grip.Unseen;
+    }
+
+    private static bool TryNormalize(Vector3 position, Quaternion rotation, out Pose pose)
+    {
+        pose = default;
+        float lengthSquared = Quaternion.Dot(rotation, rotation);
+        if (!float.IsFinite(position.sqrMagnitude) || !float.IsFinite(lengthSquared) || lengthSquared < 1e-6f) return false;
+        pose = new Pose(position, Quaternion.Normalize(rotation));
         return true;
     }
 
     private void FollowGrips(Pose left, Pose right)
     {
+        if (!measured)
+        {
+            // The two wrist bind rotations may be quite different. Measure both
+            // against the same aim so closing the second grip keeps the shot.
+            measured = true;
+            leftOffset = Quaternion.Inverse(left.rotation) * gripRotation;
+            rightOffset = Quaternion.Inverse(right.rotation) * gripRotation;
+        }
         Vector3 span = right.position - left.position;
         if (span.sqrMagnitude >= MinimumSpan * MinimumSpan)
         {
@@ -116,7 +128,7 @@ public abstract partial class BasisHandHeldCameraInteractable
             return;
         }
 
-        if (GetActiveVRInput(out var active) && !TryGrip(active, out _))
+        if (GetActiveVRInput(out var active) && GripOf(active, out _) != Grip.Seen)
             ReleaseLostHand(active);
         else base.OnInteractEnd(input);
         rebased = AwaitShutterRelease = false;
@@ -126,7 +138,8 @@ public abstract partial class BasisHandHeldCameraInteractable
     {
         twoHanded = false;
         if (Held(leaving)) Inputs.ChangeStateByRole(leaving.Role, BasisInteractInputState.Ignored);
-        if (!Held(staying) || !TryGrip(staying, out Pose hand))
+        Grip grip = GripOf(staying, out Pose hand);
+        if (!Held(staying) || grip == Grip.Gone)
         {
             ReleaseLostHand(staying);
             return;
@@ -134,10 +147,19 @@ public abstract partial class BasisHandHeldCameraInteractable
 
         firstHand = staying.Role;
         // Rebase the actual displayed pose, including drag and quarter turns.
-        transform.GetPositionAndRotation(out Vector3 position, out Quaternion rotation);
-        Quaternion inverse = Quaternion.Inverse(hand.rotation);
-        InputConstraint.SetOffsetPositionAndRotation(0, inverse * (position - hand.position), inverse * rotation);
-        InputConstraint.GlobalWeight = 1f;
+        if (welded && grip == Grip.Seen)
+        {
+            transform.GetPositionAndRotation(out Vector3 position, out Quaternion rotation);
+            Quaternion inverse = Quaternion.Inverse(hand.rotation);
+            InputConstraint.SetOffsetPositionAndRotation(0, inverse * (position - hand.position), inverse * rotation);
+            InputConstraint.GlobalWeight = 1f;
+        }
+        else
+        {
+            welded = false;
+            BasisCalibratedCoords bone = staying.BoneControl.InteractionWorldData;
+            RebaseHoldOntoSource(bone.position, bone.rotation);
+        }
         rebased = true;
         AwaitShutterRelease = HasState(staying.Source.CurrentInputState, InputKey);
     }
@@ -163,21 +185,26 @@ public abstract partial class BasisHandHeldCameraInteractable
 
     private void UpdateCameraGrips()
     {
-        if (welded && BasisLocalAvatarDriver.CurrentlyTposing) welded = false;
+        if (welded && BasisLocalAvatarDriver.CurrentlyTposing)
+        {
+            // The wrist bones are turned differently from the palms.
+            welded = measured = false;
+        }
         if (twoHanded)
         {
-            if (!Held(Inputs.leftHand) || !TryGrip(Inputs.leftHand, out Pose left))
+            Grip leftGrip = GripOf(Inputs.leftHand, out Pose left), rightGrip = GripOf(Inputs.rightHand, out Pose right);
+            if (!Held(Inputs.leftHand) || leftGrip == Grip.Gone)
                 LeavePair(Inputs.leftHand, Inputs.rightHand);
-            else if (!Held(Inputs.rightHand) || !TryGrip(Inputs.rightHand, out Pose right))
+            else if (!Held(Inputs.rightHand) || rightGrip == Grip.Gone)
                 LeavePair(Inputs.rightHand, Inputs.leftHand);
             else if (!CanJoinHold)
             {
                 if (firstHand == BasisBoneTrackedRole.LeftHand) LeavePair(Inputs.rightHand, Inputs.leftHand);
                 else LeavePair(Inputs.leftHand, Inputs.rightHand);
             }
-            else FollowGrips(left, right);
+            else if (leftGrip == Grip.Seen && rightGrip == Grip.Seen) FollowGrips(left, right);
         }
-        else if (!GetActiveVRInput(out var hand) || !TryGrip(hand, out _))
+        else if (!GetActiveVRInput(out var hand) || GripOf(hand, out _) == Grip.Gone)
         {
             ReleaseLostHand(hand);
         }
@@ -207,7 +234,7 @@ public abstract partial class BasisHandHeldCameraInteractable
 
     protected override void ApplyHeldPose(ref Vector3 position, ref Quaternion rotation)
     {
-        if (twoHanded || releasingLostHand)
+        if (twoHanded || releasingLostHand || (GetActiveVRInput(out var hand) && GripOf(hand, out _) == Grip.Unseen))
         {
             transform.GetPositionAndRotation(out position, out rotation);
             return;

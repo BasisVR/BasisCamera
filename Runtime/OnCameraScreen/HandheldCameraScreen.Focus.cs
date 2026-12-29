@@ -14,6 +14,7 @@ namespace Basis.HandheldCameraSystem
         private string _sharpNamed, _sharpLabel;
         private RectTransform _picture;
         private bool _markFollows;
+        private object _markedFor;
 
         private void BuildFocus()
         {
@@ -75,7 +76,7 @@ namespace Basis.HandheldCameraSystem
             }
             return _sharpLabel;
         }
-        /// <summary>Keeps the mark on whoever is in focus, without the pop it lands with.</summary>
+        /// <summary>Keeps the mark on whoever is in focus. It pops when it lands on somebody else, not each time the same person is seen again.</summary>
         private void FollowFocusMark(RectTransform cursor)
         {
             if (_picture == null)
@@ -92,13 +93,19 @@ namespace Basis.HandheldCameraSystem
             {
                 mark.x = 1f - mark.x;
             }
+            object markedFor = (object)_camera.PersonInFocus ?? this;
             if (!_markFollows)
             {
                 cursor.gameObject.SetActive(true);
                 _markFollows = true;
+            }
+            if (!ReferenceEquals(markedFor, _markedFor))
+            {
+                _markedFor = markedFor;
                 _cursorPop = 1f;
             }
-            cursor.anchoredPosition = _cursorSeen = (mark - _picture.pivot) * _picture.rect.size;
+            cursor.anchoredPosition = (mark - _picture.pivot) * _picture.rect.size;
+            _cursorSeen = cursor.anchoredPosition;
             _markLeft = FocusMarkSeconds;
         }
         private void TickFocusContent(float deltaTime)

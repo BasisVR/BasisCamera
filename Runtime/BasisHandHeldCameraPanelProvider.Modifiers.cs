@@ -1779,7 +1779,7 @@ namespace Basis.BasisUI.HandHeldCamera
 
                     RebuildDollyPresetList();
                     ShowDollyPresetMessage("camera.dollyPreset.removed");
-                });
+                }, destructive: true);
         }
 
         private void ExportDollyPreset()

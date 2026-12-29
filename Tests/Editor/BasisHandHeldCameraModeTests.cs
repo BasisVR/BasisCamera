@@ -371,7 +371,7 @@ namespace Basis.Tests.Camera
 
         private static readonly string[] PersistedFlySettings =
         {
-            "flySpeed", "flyClimbSpeed", "flyFastMultiplier", "flyTurnSpeed", "flyMouseSensitivity",
+            "flySpeed", "flyClimbSpeed", "flyFastMultiplier", "flyTurnSpeed", "flyMouseSensitivity", "flyGlide", "flyTurnSmoothing",
             "flyMomentum", "flyReturns", "flyReturnDelay", "flyMovementFollowsPitch", "showFlyOnMainMenu",
             "vrLeftHandFlyEnabled", "vrRightHandFlyRotateEnabled",
             "vrHandFlyMoveDeadzone", "vrHandFlyMoveReach", "vrHandFlyMoveSensitivity",

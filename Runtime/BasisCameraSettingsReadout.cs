@@ -220,6 +220,8 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.flyFastMultiplier", Number(settings.flyFastMultiplier) + "x");
         Row("camera.flyTurnSpeed", Number(settings.flyTurnSpeed) + " °/s");
         Row("camera.flyMouseSensitivity", Number(settings.flyMouseSensitivity));
+        Row("camera.flyGlide", Number(settings.flyGlide * 100f) + "%");
+        Row("camera.flyTurnSmoothing", Number(settings.flyTurnSmoothing * 100f) + "%");
         Row("camera.flyMomentum", OnOff(settings.flyMomentum));
         Row("camera.flyReturn", OnOff(settings.flyReturns));
         Row("camera.flyReturnDelay", Number(settings.flyReturnDelay) + " s");
