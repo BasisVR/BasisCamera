@@ -62,8 +62,8 @@ public abstract partial class BasisHandHeldCameraInteractable
     private bool TryGrip(BasisInputWrapper hand, out Pose pose)
     {
         pose = default;
-        if (hand.Source == null || hand.Source.PoseLost || hand.Source.PointerPoseLost ||
-            !hand.Source.TryGetRole(out var role) || role != hand.Role ||
+        // A controller that drops tracking stays at its last pose, so the grip button alone decides when it lets go.
+        if (hand.Source == null || !hand.Source.TryGetRole(out var role) || role != hand.Role ||
             hand.BoneControl == null || hand.BoneControl.HasTracked != BasisHasTracked.HasTracker) return false;
 
         // Match the pickup's source space, including its palm offset after IK.

@@ -196,11 +196,27 @@ namespace Basis.Tests.Camera
             Assert.IsTrue(camera.IsInteractingWith(left));
             Assert.IsFalse(camera.IsInteractingWith(right));
             CheckPose(camera.transform, Vector3.zero, Quaternion.identity);
-            left.PoseLost = true;
+            camera.Inputs.RemoveByRole(BasisBoneTrackedRole.LeftHand);
             camera.InputUpdate();
             Assert.IsFalse(camera.RequiresUpdateLoop);
             Assert.IsFalse(camera.Inputs.AnyInteracting());
             CheckPose(camera.transform, Vector3.zero, Quaternion.identity);
+        }
+
+        [Test]
+        public void TrackingDropoutKeepsTheHold([Values] bool twoHands)
+        {
+            Grab(right);
+            if (twoHands) Grab(left);
+            right.PoseLost = right.PointerPoseLost = left.PoseLost = true;
+            camera.InputUpdate();
+            Assert.IsTrue(camera.IsInteractingWith(right));
+            Assert.AreEqual(twoHands, camera.IsInteractingWith(left));
+            right.PoseLost = right.PointerPoseLost = left.PoseLost = false;
+            SetHands(Vector3.up, Quaternion.identity, 0.3f);
+            camera.InputUpdate();
+            Assert.IsTrue(camera.IsInteractingWith(right));
+            if (twoHands) CheckPose(camera.transform, Vector3.up, Quaternion.identity);
         }
 
         [Test]
