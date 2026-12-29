@@ -1,4 +1,5 @@
 using Basis.Scripts.BasisSdk.Players;
+using Basis.Scripts.Common;
 using Basis.Scripts.Networking;
 using NUnit.Framework;
 using Basis.Cinematics;
@@ -47,7 +48,7 @@ namespace Basis.Tests.Camera
         public void FollowPlayspace_DefaultsOn()
         {
             // Maintainer asked for centre-of-mass following to be the out-of-the-box behaviour.
-            Assert.That(_camera.subjectSettings.anchorToBody, Is.True);
+            Assert.That(_camera.subjectSettings.followPoint, Is.EqualTo(BasisCameraFollowPoint.Body));
         }
 
         [Test]
@@ -149,13 +150,13 @@ namespace Basis.Tests.Camera
         {
             // The anchor choice must survive follow being switched on and off, or the user's
             // preference silently resets every time they stop following.
-            _camera.subjectSettings.anchorToBody = false;
+            _camera.subjectSettings.followPoint = BasisCameraFollowPoint.Playspace;
 
             _camera.SetPositionModifier(BasisCameraPositionModifier.FollowSubject);
-            Assert.That(_camera.subjectSettings.anchorToBody, Is.False);
+            Assert.That(_camera.subjectSettings.followPoint, Is.EqualTo(BasisCameraFollowPoint.Playspace));
 
             _camera.SetPositionModifier(BasisCameraPositionModifier.FreeFly);
-            Assert.That(_camera.subjectSettings.anchorToBody, Is.False);
+            Assert.That(_camera.subjectSettings.followPoint, Is.EqualTo(BasisCameraFollowPoint.Playspace));
         }
 
         // ---- Fly mode ---------------------------------------------------------------------
@@ -200,13 +201,71 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void DisableFly_ReturnsToHandHeld()
+        public void DisableFly_LeavesTheCameraStanding()
         {
             _camera.SetFlyModeEnabled(true);
             _camera.SetFlyModeEnabled(false);
 
             Assert.That(_camera.IsFlyModeEnabled, Is.False);
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
+        }
+
+        /// <summary>A camera that was put somewhere stays there while other modifiers come and go, and comes back when the hand is asked for.</summary>
+        [Test]
+        public void ACameraLeftStanding_StaysThere([Values] bool flown)
+        {
+            if (flown)
+            {
+                _camera.SetFlyModeEnabled(true);
+                _camera.SetFlyModeEnabled(false);
+            }
+            else
+            {
+                _camera.PlaceWorldPinned(new Vector3(1f, 2f, 3f), Quaternion.identity);
+            }
+            void Stands(string after) => Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace), after);
+            Stands("placed");
+            _camera.AddModifierEffect(BasisCameraEffectModifier.Shake);
+            Stands("shake on");
+            _camera.RemoveModifierEffect(BasisCameraEffectModifier.Shake);
+            Stands("shake off");
+            _camera.SetAim(BasisCameraRotationModifier.LookAtSubject);
+            _camera.SetAim(BasisCameraRotationModifier.Hold);
+            Stands("aimed and held");
+            _camera.SetSubjectModifier(BasisCameraSubjectModifier.FixedPoint);
+            Stands("another subject");
+            _camera.SetFollowMode(BasisCameraFollowMode.Free);
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.HandHeld), "Free Fly chosen by hand");
+        }
+
+        [Test]
+        public void WhatTookTheCameraOutOfTheHand_PutsItBack_UnlessItWasFlownSince([Values] bool flown)
+        {
+            _camera.AddModifierEffect(BasisCameraEffectModifier.Shake);
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
+            if (flown)
+            {
+                _camera.SetFlyModeEnabled(true);
+                _camera.SetFlyModeEnabled(false);
+            }
+            _camera.RemoveModifierEffect(BasisCameraEffectModifier.Shake);
+            Assert.That(_camera.PinSpace, Is.EqualTo(flown ? CameraPinSpace.WorldSpace : CameraPinSpace.HandHeld));
+
+            _camera.SetFollowMode(BasisCameraFollowMode.Free);
+            _camera.SetAim(BasisCameraRotationModifier.LookAtSubject);
+            _camera.SetAim(BasisCameraRotationModifier.Hold);
             Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.HandHeld));
+        }
+
+        [Test]
+        public void FreeFlyChosenWhileItLooksAtThem_LeavesTheCameraStanding()
+        {
+            _camera.SetFollowMode(BasisCameraFollowMode.Follow);
+            _camera.SetAim(BasisCameraRotationModifier.LookAtSubject);
+            _camera.SetFollowMode(BasisCameraFollowMode.Free);
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
+            _camera.SetAim(BasisCameraRotationModifier.Hold);
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
         }
 
         [Test]
@@ -280,7 +339,7 @@ namespace Basis.Tests.Camera
                 Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
 
                 _camera.SetFlyModeEnabled(false);
-                Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.HandHeld));
+                Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
             }
 
             Assert.That(_camera.IsFlyModeEnabled, Is.False);
@@ -663,6 +722,52 @@ namespace Basis.Tests.Camera
             finally
             {
                 Object.DestroyImmediate(mouth);
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void ARemoteNodding_MovesTheAnchorOnlyWhenTheHeadIsFollowed()
+        {
+            const ushort netId = 16;
+            GameObject root = new GameObject("RemoteRootNodUnderTest");
+            GameObject chest = new GameObject("RemoteChestNodUnderTest");
+            GameObject mouth = new GameObject("RemoteMouthNodUnderTest");
+            root.transform.position = new Vector3(4f, 0.1f, 0f);
+            chest.transform.position = new Vector3(4.02f, 1.2f, -0.03f);
+            mouth.transform.position = new Vector3(4f, 1.6f, 0.05f);
+
+            BasisRemotePlayer remote = new BasisRemotePlayer
+            {
+                AvatarAnimatorTransform = root.transform,
+                MouthTransform = mouth.transform,
+            };
+            remote.RemoteAvatarDriver.References.chest = chest.transform;
+            remote.RemoteAvatarDriver.References.TposeWorld[HumanBodyBones.Head] = new BasisCalibratedCoords { position = new Vector3(0f, 1.5f, 0f), rotation = Quaternion.identity };
+
+            try
+            {
+                Assert.That(_camera.TryResolveRemoteSubjectForTest(netId, remote, out _, out float scale, out Vector3 anchor), Is.True);
+                Assert.That(Vector3.Distance(anchor, new Vector3(4.02f, 1.6f, -0.03f)), Is.LessThan(1e-4f));
+                Assert.That(scale, Is.EqualTo(1f).Within(1e-4f));
+
+                mouth.transform.position = new Vector3(4f, 1.52f, 0.12f);
+                _camera.TryResolveRemoteSubjectForTest(netId, remote, out _, out float noddingScale, out Vector3 nodding);
+                Assert.That(Vector3.Distance(anchor, nodding), Is.LessThan(1e-5f));
+                Assert.That(noddingScale, Is.EqualTo(scale).Within(1e-5f));
+
+                _camera.subjectSettings.followPoint = BasisCameraFollowPoint.Head;
+                _camera.TryResolveRemoteSubjectForTest(netId, remote, out _, out _, out Vector3 head);
+                Assert.That(Vector3.Distance(head, new Vector3(4f, 1.6f, 0.12f)), Is.LessThan(1e-4f));
+
+                _camera.subjectSettings.followPoint = BasisCameraFollowPoint.Hips;
+                _camera.TryResolveRemoteSubjectForTest(netId, remote, out _, out _, out Vector3 hips);
+                Assert.That(Vector3.Distance(hips, new Vector3(4f, 1.6f, 0f)), Is.LessThan(1e-4f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(mouth);
+                Object.DestroyImmediate(chest);
                 Object.DestroyImmediate(root);
             }
         }

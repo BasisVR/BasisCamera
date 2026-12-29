@@ -1,5 +1,6 @@
 using Basis;
 using Basis.ImagePickup;
+using Basis.Scripts.Platform;
 using System.IO;
 using UnityEngine;
 public partial class BasisHandHeldCamera
@@ -13,8 +14,10 @@ public partial class BasisHandHeldCamera
     private bool spawnOnceSaved;
     /// <summary>What the last thing taken with this camera was. None when it cannot become an image card.</summary>
     public LastShotKind LastShot { get; private set; }
-    /// <summary>Videos and GIFs saved so far.</summary>
+    /// <summary>Videos, GIFs and photogrammetry sessions saved so far.</summary>
     public int ClipsSaved { get; private set; }
+    /// <summary>The folder of the last clip when it was a photogrammetry session, else null.</summary>
+    public string LastClipFolder { get; private set; }
     /// <summary>True while the last shot can still be placed in the world by <see cref="SpawnLastShot"/>.</summary>
     public bool CanSpawnLastShot => LastShot switch
     {
@@ -27,8 +30,9 @@ public partial class BasisHandHeldCamera
     public float LastShotProgress => videoCard != null ? videoCard.Progress : 0f;
 
     /// <summary>
-    /// Places the last photo, GIF or video in the world as a shared image card. A photo still being saved
-    /// follows once it is, and a video is first turned into a silent moving picture.
+    /// Places the last photo or GIF in the world as a shared image card, and a video as a player with its sound.
+    /// A photo still being saved follows once it is. An AVI, or a video with no media
+    /// player to take it, is turned into a silent moving picture instead.
     /// </summary>
     public bool SpawnLastShot()
     {
@@ -40,6 +44,13 @@ public partial class BasisHandHeldCamera
         }
         if (LastShot == LastShotKind.Video)
         {
+            if (CanShareAsVideo(lastShotPath))
+            {
+                // The media player takes it like a file dropped on the window, and says why where it is not allowed.
+                BasisDesktopFileDrop.SubmitDroppedFiles(new[] { lastShotPath });
+                if (!BasisNetworkModeration.MediaPlayerBlockedLocally && !BasisNetworkModeration.VideoClipsBlockedLocally && FitsTheClipLimit(lastShotPath)) lastShotState = LastShotState.Spawned;
+                return true;
+            }
             // Refuses with its own notice, before the work of converting.
             if (BasisNetworkModeration.GlobalImagesLocked && !BasisNetworkModeration.LocalPlayerHasGlobalLockBypass()) return BasisImagePickupManager.SpawnFromFile(lastShotPath);
             lastShotState = LastShotState.Converting;
@@ -53,6 +64,18 @@ public partial class BasisHandHeldCamera
         else BasisImagePickupManager.SpawnFromFile(lastShotPath);
         lastShotCopy = default;
         return true;
+    }
+    private static bool CanShareAsVideo(string path)
+    {
+        // The media player has no decoder for the Motion JPEG pictures of an AVI.
+        if (path.EndsWith(".avi", System.StringComparison.OrdinalIgnoreCase)) return false;
+        if (!BasisDesktopFileDrop.IsAcceptedFile(path)) return false;
+        return File.Exists(path);
+    }
+    private static bool FitsTheClipLimit(string path)
+    {
+        FileInfo file = new FileInfo(path);
+        return file.Exists && file.Length <= BasisNetworkModeration.GlobalVideoClipMaxMegabytes * 1024L * 1024L;
     }
     private void BeginLastShot()
     {
@@ -76,7 +99,18 @@ public partial class BasisHandHeldCamera
     private void FinishLastClip(LastShotKind kind, string path)
     {
         ClipsSaved++;
+        LastClipFolder = null;
         FinishLastShot(kind, path);
+    }
+    /// <summary>A photogrammetry session is written: a clip like the others, but nothing that can become an image card.</summary>
+    private void FinishLastSession(string folder)
+    {
+        ClipsSaved++;
+        LastClipFolder = folder;
+        if (lastShotState != LastShotState.Saving)
+        {
+            LastShot = LastShotKind.None;
+        }
     }
     private void TickVideoCard()
     {

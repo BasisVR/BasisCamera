@@ -238,8 +238,10 @@ public sealed partial class BasisCameraDirectToScreenOutput : MonoBehaviour
     {
         if (owner != null)
         {
-            SetFeed(owner.PreviewTexture);
-            SetPlacement(owner.DirectToScreenFit, owner.DirectToScreenAlignment);
+            SetFeed(owner.ScreenTexture);
+            // Stretched, an upright picture would be pulled three times as wide.
+            bool stretched = owner.DirectToScreenFit == BasisCameraDirectToScreenFit.Stretch && BasisCameraUpright.IsOnItsSide(owner.PictureTurns);
+            SetPlacement(stretched ? BasisCameraDirectToScreenFit.Fit : owner.DirectToScreenFit, owner.DirectToScreenAlignment);
         }
         handle = feedHandle;
         texture = feedTexture;

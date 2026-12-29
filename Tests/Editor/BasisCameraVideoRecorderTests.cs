@@ -344,6 +344,142 @@ namespace Basis.Tests.Camera
             }
         }
 
+        // ---- pictures that come early, late or not at all --------------------------------------
+
+        private static List<byte> ShadesOf(double[] times, int frameRate, out BasisVideoRecorderSession session)
+        {
+            const int Side = 16;
+            string finalPath = Path.Combine(Path.GetTempPath(), $"BasisVideoGrid_{Guid.NewGuid():N}.avi");
+            session = new BasisVideoRecorderSession(Side, Side, quality: 90, frameRate, finalPath);
+            Assert.That(session.Start(), Is.True);
+            Texture2D decoded = new Texture2D(2, 2);
+            try
+            {
+                for (int Frame = 0; Frame < times.Length; Frame++)
+                {
+                    AddFrame(session, Side, Side, (byte)(20 + 20 * Frame), times[Frame]);
+                }
+                session.CompleteAdding();
+                WaitUntilFinished(session);
+                Assert.That(session.FailureMessage, Is.Null);
+
+                var parsed = BasisMjpegAviWriterTests.ParsedAvi.Parse(File.ReadAllBytes(finalPath));
+                Assert.That(parsed.Rate, Is.EqualTo(frameRate * 1000), "the file plays at the rate that was asked for");
+                var shades = new List<byte>();
+                foreach (byte[] jpeg in parsed.Frames)
+                {
+                    Assert.That(ImageConversion.LoadImage(decoded, jpeg), Is.True);
+                    shades.Add((byte)(Mathf.RoundToInt((decoded.GetPixels32()[0].r - 20) / 20f)));
+                }
+                return shades;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(decoded);
+                if (File.Exists(finalPath)) File.Delete(finalPath);
+                if (File.Exists(finalPath + ".tmp")) File.Delete(finalPath + ".tmp");
+            }
+        }
+
+        [Test]
+        public void ALatePictureIsPrecededByCopiesOfTheOneBefore()
+        {
+            List<byte> shades = ShadesOf(new[] { 5.0, 5.1, 5.4, 5.5 }, 10, out BasisVideoRecorderSession session);
+            Assert.That(shades, Is.EqualTo(new byte[] { 0, 1, 1, 1, 2, 3 }));
+            Assert.That(session.MeasuredFrameRate, Is.EqualTo(6f).Within(0.01f), "copies are not counted as pictures");
+        }
+
+        [Test]
+        public void UnevenPicturesAtTheRightRateAreAllKeptAndNoneIsCopied()
+        {
+            List<byte> shades = ShadesOf(new[] { 1.0, 1.13, 1.18, 1.32, 1.37, 1.5, 1.63 }, 10, out _);
+            Assert.That(shades, Is.EqualTo(new byte[] { 0, 1, 2, 3, 4, 5, 6 }));
+        }
+
+        [Test]
+        public void PicturesFasterThanTheRateDoNotMakeTheVideoLonger()
+        {
+            List<byte> shades = ShadesOf(new[] { 0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4 }, 10, out _);
+            Assert.That(shades.Count, Is.InRange(5, 6));
+        }
+
+        [Test]
+        public void APictureAlreadyTakenIsNotTakenAgain()
+        {
+            var source = new RenderTexture(new RenderTextureDescriptor(4, 4, RenderTextureFormat.ARGB32, 0) { sRGB = true });
+            source.Create();
+            var recorder = new BasisCameraFrameRecorder("Test");
+            try
+            {
+                Assert.That(recorder.Start(new FakeSession("a.avi"), 4, 4, 0, 600f, false), Is.True);
+                recorder.Tick(source, false, 0, double.NegativeInfinity);
+                Assert.That(recorder.FramesCaptured, Is.Zero, "nothing has been drawn yet");
+                recorder.Tick(source, false, 0, 10.0);
+                recorder.Tick(source, false, 0, 10.0);
+                Assert.That(recorder.FramesCaptured, Is.EqualTo(1));
+                recorder.Tick(source, false, 0, 10.02);
+                Assert.That(recorder.FramesCaptured, Is.EqualTo(2));
+            }
+            finally
+            {
+                recorder.Shutdown();
+                source.Release();
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
+        [Test]
+        public void AFullFileGoesOnInTheNextOneWithoutChangingTheLength()
+        {
+            var first = new FakeSession("clip1.avi");
+            var second = new FakeSession("clip2.avi");
+            var recorder = new BasisCameraFrameRecorder("Test");
+            Assert.That(recorder.Start(first, 4, 4, 30, 600f, false, () => second, rollsAtLength: false), Is.True);
+            try
+            {
+                recorder.Tick(null, false);
+                Assert.That(recorder.SegmentNumber, Is.Zero, "one clip so far");
+                first.IsFull = true;
+                recorder.Tick(null, false);
+                Assert.That(recorder.State, Is.EqualTo(BasisCameraRecordingState.Recording));
+                Assert.That(recorder.SegmentNumber, Is.EqualTo(2));
+                Assert.That(first.CompleteAddingCalls, Is.EqualTo(1));
+                Assert.That(recorder.SecondsRemaining, Is.InRange(1f, 600f));
+            }
+            finally
+            {
+                recorder.Shutdown();
+            }
+        }
+
+        [Test]
+        public void TheLengthStillEndsARecordingThatOnlyRollsWhenFull()
+        {
+            var recorder = new BasisCameraFrameRecorder("Test");
+            Assert.That(recorder.Start(new FakeSession("only.avi"), 4, 4, 30, 0f, false, () => new FakeSession("no.avi"), rollsAtLength: false), Is.True);
+            recorder.Tick(null, false);
+            Assert.That(recorder.State, Is.EqualTo(BasisCameraRecordingState.Idle));
+            Assert.That(recorder.LastFileName, Is.EqualTo("only.avi"));
+        }
+
+        [TestCase(30, 80, 1920, true)]
+        [TestCase(24, 80, 1920, false)]
+        [TestCase(30, 95, 1920, false)]
+        [TestCase(30, 80, 1280, false)]
+        public void OnlyRecordingsNobodySetUpMoveToTheNewDefaults(int rate, int quality, int width, bool moves)
+        {
+            var defaults = new BasisHandHeldCameraUI.CameraSettings();
+            var loaded = new BasisHandHeldCameraUI.CameraSettings { settingsVersion = 17, videoFrameRate = rate, videoQuality = quality, videoWidth = width };
+            BasisHandHeldCameraUI.MigrateSettingsForTest(loaded);
+            Assert.That(loaded.videoFrameRate, Is.EqualTo(moves ? defaults.videoFrameRate : rate));
+            Assert.That(loaded.videoQuality, Is.EqualTo(moves ? defaults.videoQuality : quality));
+            Assert.That(loaded.videoWidth, Is.EqualTo(width));
+
+            var chosenLater = new BasisHandHeldCameraUI.CameraSettings { videoFrameRate = 30, videoQuality = 80 };
+            BasisHandHeldCameraUI.MigrateSettingsForTest(chosenLater);
+            Assert.That(chosenLater.videoFrameRate, Is.EqualTo(30), "somebody who goes back to the old values keeps them");
+        }
+
         // ---- a recording that rolls into new clips ------------------------------------------
 
         [Test]
@@ -553,6 +689,7 @@ namespace Basis.Tests.Camera
             public int FramesEncoded { get; private set; }
             public bool IsFinished => CompleteAddingCalls > 0;
             public string FailureMessage => null;
+            public bool IsFull { get; set; }
 
             public bool TryAddFrame(NativeArray<byte> rgba, double timestamp)
             {

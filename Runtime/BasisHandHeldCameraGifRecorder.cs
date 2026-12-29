@@ -50,11 +50,12 @@ public partial class BasisHandHeldCamera
         if (captureCamera == null || renderTexture == null || BasisCameraShutter.CaptureBlocked($"{label} recording")) return false;
 
         BasisCameraRecordingLimits.ClipSize(requestedWidth, minWidth, maxWidth, captureWidth, captureHeight, out width, out height);
+        if (BasisCameraUpright.IsOnItsSide(PictureTurns)) (width, height) = (height, width);
         if (!BasisCameraPhotoFolder.TryEnsure(label)) return false;
 
         timestamp = BasisCameraPhotoFolder.Timestamp();
         return true;
     }
-    private void TickGifRecorder() => gifRecorder.Tick(OutputTexture, BasisNetworkModeration.CameraCaptureBlockedLocally);
+    private void TickGifRecorder() => gifRecorder.Tick(OutputTexture, BasisNetworkModeration.CameraCaptureBlockedLocally, PictureTurns);
     private void ShutdownGifRecorder() => gifRecorder.Shutdown();
 }

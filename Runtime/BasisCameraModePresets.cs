@@ -45,13 +45,14 @@ internal readonly struct BasisCameraModePreset
     public readonly BasisCameraPositionModifier Position;
     public readonly BasisCameraRotationModifier Rotation;
     public readonly BasisCameraEffectModifier[] Effects;
-    public readonly bool AutoLevel, VrStabilisation, Capture360, AutoFocusSubject, AnchorToBody, DoFEnabled;
+    public readonly bool AutoLevel, VrStabilisation, Capture360, AutoFocusSubject, DoFEnabled;
+    public readonly BasisCameraFollowPoint FollowPoint;
     public readonly int DoFStyle;
     public readonly float Fov, Aperture, FocalLength, MotionBlur, Softness;
     public readonly Vector3 FollowOffset;
     public readonly BasisCameraBodyKind Body;
     public readonly BasisCameraLook Look;
-    public BasisCameraModePreset(CameraPinSpace pin, BasisCameraPositionModifier position, BasisCameraRotationModifier rotation, BasisCameraEffectModifier[] effects, bool autoLevel, bool vrStabilisation, bool capture360, bool autoFocusSubject, bool anchorToBody, Vector3 followOffset, float fov, bool dofEnabled, int dofStyle, float aperture, float focalLength, float motionBlur, BasisCameraBodyKind body = BasisCameraBodyKind.Digital, BasisCameraLook look = default, float softness = 0f)
+    public BasisCameraModePreset(CameraPinSpace pin, BasisCameraPositionModifier position, BasisCameraRotationModifier rotation, BasisCameraEffectModifier[] effects, bool autoLevel, bool vrStabilisation, bool capture360, bool autoFocusSubject, BasisCameraFollowPoint followPoint, Vector3 followOffset, float fov, bool dofEnabled, int dofStyle, float aperture, float focalLength, float motionBlur, BasisCameraBodyKind body = BasisCameraBodyKind.Digital, BasisCameraLook look = default, float softness = 0f)
     {
         Pin = pin;
         Position = position;
@@ -61,7 +62,7 @@ internal readonly struct BasisCameraModePreset
         VrStabilisation = vrStabilisation;
         Capture360 = capture360;
         AutoFocusSubject = autoFocusSubject;
-        AnchorToBody = anchorToBody;
+        FollowPoint = followPoint;
         FollowOffset = followOffset;
         Fov = fov;
         DoFEnabled = dofEnabled;
@@ -88,7 +89,6 @@ internal readonly struct BasisCameraModePreset
         if (DrivesSubject)
         {
             stack.follow.positionOffset = FollowOffset;
-            stack.framing.directionOffset = FollowOffset;
         }
         return stack;
     }
@@ -114,14 +114,14 @@ internal static class BasisCameraModePresets
     private static readonly BasisCameraEffectModifier[] NoEffects = Array.Empty<BasisCameraEffectModifier>();
     private static readonly BasisCameraEffectModifier[] CinematicEffects = { BasisCameraEffectModifier.LookAhead, BasisCameraEffectModifier.Shake };
     private static readonly Vector3 DefaultFollowOffset = new Vector3(0f, 0f, 1.4f);
-    private static readonly BasisCameraModePreset Photo = new BasisCameraModePreset(pin: CameraPinSpace.HandHeld, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: false, anchorToBody: true, followOffset: DefaultFollowOffset, fov: 40f, dofEnabled: false, dofStyle: 2, aperture: 2.8f, focalLength: 50f, motionBlur: 0f);
-    private static readonly BasisCameraModePreset FlyingPuck = new BasisCameraModePreset(pin: CameraPinSpace.WorldSpace, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: true, vrStabilisation: true, capture360: false, autoFocusSubject: false, anchorToBody: true, followOffset: DefaultFollowOffset, fov: 55f, dofEnabled: false, dofStyle: 2, aperture: 5.6f, focalLength: 35f, motionBlur: 0f);
-    private static readonly BasisCameraModePreset FollowMe = new BasisCameraModePreset(pin: CameraPinSpace.WorldSpace, position: BasisCameraPositionModifier.FollowSubject, rotation: BasisCameraRotationModifier.LookAtSubject, effects: NoEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: true, anchorToBody: true, followOffset: DefaultFollowOffset, fov: 45f, dofEnabled: true, dofStyle: 2, aperture: 2.8f, focalLength: 50f, motionBlur: 0f);
-    private static readonly BasisCameraModePreset Cinematic = new BasisCameraModePreset(pin: CameraPinSpace.WorldSpace, position: BasisCameraPositionModifier.FollowSubject, rotation: BasisCameraRotationModifier.LookAtSubject, effects: CinematicEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: false, anchorToBody: true, followOffset: new Vector3(1.2f, 0.4f, 3f), fov: 35f, dofEnabled: true, dofStyle: 2, aperture: 2.0f, focalLength: 85f, motionBlur: 0.35f, softness: 1f);
-    private static readonly BasisCameraModePreset Disposable = new BasisCameraModePreset(pin: CameraPinSpace.HandHeld, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: false, anchorToBody: true, followOffset: DefaultFollowOffset, fov: 45f, dofEnabled: false, dofStyle: 2, aperture: 8f, focalLength: 32f, motionBlur: 0f, body: BasisCameraBodyKind.Disposable, look: new BasisCameraLook(filmGrain: 0.55f, grainType: LargeGrain, grainResponse: 0.85f, vignette: 0.45f, vignetteSmoothness: 0.32f, vignetteColour: new Color(0.09f, 0.05f, 0.03f), vignetteRounded: true, chromaticAberration: 0.32f, whiteBalanceTemperature: 20f, whiteBalanceTint: -5f, contrast: 14f, saturation: 16f, lift: 0.055f, splitShadows: new Color(0.40f, 0.53f, 0.58f), splitHighlights: new Color(0.60f, 0.53f, 0.40f), splitBalance: 12f, bloomIntensity: 0.75f, bloomThreshold: 0.85f, bloomTint: new Color(1.00f, 0.42f, 0.26f), lensDistortion: 0.06f, lensDistortionScale: 1f, tonemapping: NeutralTonemapping));
-    private static readonly BasisCameraModePreset Instant = new BasisCameraModePreset(pin: CameraPinSpace.HandHeld, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: false, anchorToBody: true, followOffset: DefaultFollowOffset, fov: 42f, dofEnabled: false, dofStyle: 2, aperture: 11f, focalLength: 40f, motionBlur: 0f, body: BasisCameraBodyKind.Instant, look: new BasisCameraLook(filmGrain: 0.22f, grainType: MediumGrain, grainResponse: 0.7f, vignette: 0.5f, vignetteSmoothness: 0.55f, vignetteColour: new Color(0.10f, 0.09f, 0.11f), vignetteRounded: true, chromaticAberration: 0.12f, whiteBalanceTemperature: 12f, whiteBalanceTint: 9f, contrast: -24f, saturation: -14f, lift: 0.115f, splitShadows: new Color(0.42f, 0.55f, 0.48f), splitHighlights: new Color(0.62f, 0.50f, 0.52f), splitBalance: -10f, bloomIntensity: 1.25f, bloomThreshold: 0.62f, bloomTint: new Color(1.00f, 0.88f, 0.80f), lensDistortion: 0.02f, lensDistortionScale: 1f, tonemapping: NeutralTonemapping));
-    private static readonly BasisCameraModePreset Camcorder = new BasisCameraModePreset(pin: CameraPinSpace.HandHeld, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: false, anchorToBody: true, followOffset: DefaultFollowOffset, fov: 52f, dofEnabled: false, dofStyle: 2, aperture: 8f, focalLength: 28f, motionBlur: 0.5f, body: BasisCameraBodyKind.Camcorder, look: new BasisCameraLook(filmGrain: 0.34f, grainType: FineGrain, grainResponse: 0.35f, vignette: 0.26f, vignetteSmoothness: 0.45f, vignetteColour: new Color(0.05f, 0.06f, 0.08f), vignetteRounded: false, chromaticAberration: 0.6f, whiteBalanceTemperature: -8f, whiteBalanceTint: 4f, contrast: -6f, saturation: -22f, lift: 0.07f, splitShadows: new Color(0.45f, 0.50f, 0.58f), splitHighlights: new Color(0.56f, 0.54f, 0.47f), splitBalance: 0f, bloomIntensity: 0.9f, bloomThreshold: 0.55f, bloomTint: new Color(0.86f, 0.92f, 1.00f), lensDistortion: 0.04f, lensDistortionScale: 1f, tonemapping: NeutralTonemapping));
-    private static readonly BasisCameraModePreset Security = new BasisCameraModePreset(pin: CameraPinSpace.HandHeld, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: true, vrStabilisation: true, capture360: false, autoFocusSubject: false, anchorToBody: true, followOffset: DefaultFollowOffset, fov: 82f, dofEnabled: false, dofStyle: 2, aperture: 11f, focalLength: 18f, motionBlur: 0.15f, body: BasisCameraBodyKind.Security, look: new BasisCameraLook(filmGrain: 0.48f, grainType: CoarseGrain, grainResponse: 0.25f, vignette: 0.55f, vignetteSmoothness: 0.3f, vignetteColour: new Color(0.04f, 0.05f, 0.05f), vignetteRounded: true, chromaticAberration: 0.04f, whiteBalanceTemperature: -4f, whiteBalanceTint: 0f, contrast: 22f, saturation: -82f, lift: 0.04f, splitShadows: new Color(0.47f, 0.50f, 0.54f), splitHighlights: new Color(0.53f, 0.52f, 0.48f), splitBalance: 0f, bloomIntensity: 0.35f, bloomThreshold: 0.95f, bloomTint: new Color(0.90f, 0.95f, 1.00f), lensDistortion: 0.3f, lensDistortionScale: 1f, tonemapping: NeutralTonemapping));
+    private static readonly BasisCameraModePreset Photo = new BasisCameraModePreset(pin: CameraPinSpace.HandHeld, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: false, followPoint: BasisCameraFollowPoint.Body, followOffset: DefaultFollowOffset, fov: 40f, dofEnabled: false, dofStyle: 2, aperture: 2.8f, focalLength: 50f, motionBlur: 0f);
+    private static readonly BasisCameraModePreset FlyingPuck = new BasisCameraModePreset(pin: CameraPinSpace.WorldSpace, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: true, vrStabilisation: true, capture360: false, autoFocusSubject: false, followPoint: BasisCameraFollowPoint.Body, followOffset: DefaultFollowOffset, fov: 55f, dofEnabled: false, dofStyle: 2, aperture: 5.6f, focalLength: 35f, motionBlur: 0f);
+    private static readonly BasisCameraModePreset FollowMe = new BasisCameraModePreset(pin: CameraPinSpace.WorldSpace, position: BasisCameraPositionModifier.FollowSubject, rotation: BasisCameraRotationModifier.LookAtSubject, effects: NoEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: true, followPoint: BasisCameraFollowPoint.Body, followOffset: DefaultFollowOffset, fov: 45f, dofEnabled: true, dofStyle: 2, aperture: 2.8f, focalLength: 50f, motionBlur: 0f);
+    private static readonly BasisCameraModePreset Cinematic = new BasisCameraModePreset(pin: CameraPinSpace.WorldSpace, position: BasisCameraPositionModifier.FollowSubject, rotation: BasisCameraRotationModifier.LookAtSubject, effects: CinematicEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: false, followPoint: BasisCameraFollowPoint.Body, followOffset: new Vector3(1.2f, 0.4f, 3f), fov: 35f, dofEnabled: true, dofStyle: 2, aperture: 2.0f, focalLength: 85f, motionBlur: 0.35f, softness: 1f);
+    private static readonly BasisCameraModePreset Disposable = new BasisCameraModePreset(pin: CameraPinSpace.HandHeld, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: false, followPoint: BasisCameraFollowPoint.Body, followOffset: DefaultFollowOffset, fov: 45f, dofEnabled: false, dofStyle: 2, aperture: 8f, focalLength: 32f, motionBlur: 0f, body: BasisCameraBodyKind.Disposable, look: new BasisCameraLook(filmGrain: 0.3f, grainType: LargeGrain, grainResponse: 0.85f, vignette: 0.45f, vignetteSmoothness: 0.32f, vignetteColour: new Color(0.09f, 0.05f, 0.03f), vignetteRounded: true, chromaticAberration: 0.32f, whiteBalanceTemperature: 20f, whiteBalanceTint: -5f, contrast: 14f, saturation: 16f, lift: 0.055f, splitShadows: new Color(0.40f, 0.53f, 0.58f), splitHighlights: new Color(0.60f, 0.53f, 0.40f), splitBalance: 12f, bloomIntensity: 0.75f, bloomThreshold: 0.85f, bloomTint: new Color(1.00f, 0.42f, 0.26f), lensDistortion: 0.06f, lensDistortionScale: 1f, tonemapping: NeutralTonemapping));
+    private static readonly BasisCameraModePreset Instant = new BasisCameraModePreset(pin: CameraPinSpace.HandHeld, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: false, followPoint: BasisCameraFollowPoint.Body, followOffset: DefaultFollowOffset, fov: 42f, dofEnabled: false, dofStyle: 2, aperture: 11f, focalLength: 40f, motionBlur: 0f, body: BasisCameraBodyKind.Instant, look: new BasisCameraLook(filmGrain: 0.14f, grainType: MediumGrain, grainResponse: 0.7f, vignette: 0.5f, vignetteSmoothness: 0.55f, vignetteColour: new Color(0.10f, 0.09f, 0.11f), vignetteRounded: true, chromaticAberration: 0.12f, whiteBalanceTemperature: 12f, whiteBalanceTint: 9f, contrast: -24f, saturation: -14f, lift: 0.115f, splitShadows: new Color(0.42f, 0.55f, 0.48f), splitHighlights: new Color(0.62f, 0.50f, 0.52f), splitBalance: -10f, bloomIntensity: 1.25f, bloomThreshold: 0.62f, bloomTint: new Color(1.00f, 0.88f, 0.80f), lensDistortion: 0.02f, lensDistortionScale: 1f, tonemapping: NeutralTonemapping));
+    private static readonly BasisCameraModePreset Camcorder = new BasisCameraModePreset(pin: CameraPinSpace.HandHeld, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: false, vrStabilisation: false, capture360: false, autoFocusSubject: false, followPoint: BasisCameraFollowPoint.Body, followOffset: DefaultFollowOffset, fov: 52f, dofEnabled: false, dofStyle: 2, aperture: 8f, focalLength: 28f, motionBlur: 0.5f, body: BasisCameraBodyKind.Camcorder, look: new BasisCameraLook(filmGrain: 0.24f, grainType: FineGrain, grainResponse: 0.35f, vignette: 0.26f, vignetteSmoothness: 0.45f, vignetteColour: new Color(0.05f, 0.06f, 0.08f), vignetteRounded: false, chromaticAberration: 0.6f, whiteBalanceTemperature: -8f, whiteBalanceTint: 4f, contrast: -6f, saturation: -22f, lift: 0.07f, splitShadows: new Color(0.45f, 0.50f, 0.58f), splitHighlights: new Color(0.56f, 0.54f, 0.47f), splitBalance: 0f, bloomIntensity: 0.9f, bloomThreshold: 0.55f, bloomTint: new Color(0.86f, 0.92f, 1.00f), lensDistortion: 0.04f, lensDistortionScale: 1f, tonemapping: NeutralTonemapping));
+    private static readonly BasisCameraModePreset Security = new BasisCameraModePreset(pin: CameraPinSpace.HandHeld, position: BasisCameraPositionModifier.FreeFly, rotation: BasisCameraRotationModifier.Hold, effects: NoEffects, autoLevel: true, vrStabilisation: true, capture360: false, autoFocusSubject: false, followPoint: BasisCameraFollowPoint.Body, followOffset: DefaultFollowOffset, fov: 82f, dofEnabled: false, dofStyle: 2, aperture: 11f, focalLength: 18f, motionBlur: 0.15f, body: BasisCameraBodyKind.Security, look: new BasisCameraLook(filmGrain: 0.32f, grainType: CoarseGrain, grainResponse: 0.25f, vignette: 0.55f, vignetteSmoothness: 0.3f, vignetteColour: new Color(0.04f, 0.05f, 0.05f), vignetteRounded: true, chromaticAberration: 0.04f, whiteBalanceTemperature: -4f, whiteBalanceTint: 0f, contrast: 22f, saturation: -82f, lift: 0.04f, splitShadows: new Color(0.47f, 0.50f, 0.54f), splitHighlights: new Color(0.53f, 0.52f, 0.48f), splitBalance: 0f, bloomIntensity: 0.35f, bloomThreshold: 0.95f, bloomTint: new Color(0.90f, 0.95f, 1.00f), lensDistortion: 0.3f, lensDistortionScale: 1f, tonemapping: NeutralTonemapping));
     public static bool TryGet(BasisCameraMode mode, out BasisCameraModePreset preset)
     {
         switch (mode)
@@ -136,6 +136,20 @@ internal static class BasisCameraModePresets
             case BasisCameraMode.Security: preset = Security; return true;
             default: preset = default; return false;
         }
+    }
+    private static readonly (BasisCameraMode Mode, float Grain)[] FormerGrain = { (BasisCameraMode.Disposable, 0.55f), (BasisCameraMode.Instant, 0.22f), (BasisCameraMode.Camcorder, 0.34f), (BasisCameraMode.Security, 0.48f) };
+
+    /// <summary>A strength saved before the camera drew its own grain: a preset's own becomes the preset's new one, any other keeps its picture.</summary>
+    public static float GrainFromFormer(float strength, int type, float response)
+    {
+        foreach ((BasisCameraMode mode, float grain) in FormerGrain)
+        {
+            if (TryGet(mode, out BasisCameraModePreset preset) && Mathf.Abs(strength - grain) < SoftnessTolerance && type == preset.Look.GrainType && Mathf.Abs(response - preset.Look.GrainResponse) < SoftnessTolerance)
+            {
+                return preset.Look.FilmGrain;
+            }
+        }
+        return BasisCameraGrain.FromFormer(strength, type);
     }
     public static BasisCameraLook Shipped()
     {
@@ -172,6 +186,9 @@ internal static class BasisCameraModePresets
         ulong fields = 0;
         BasisCameraModifierStack modifiers = camera.Modifiers;
         if (camera.Body != preset.Body) fields |= Bit(BasisCameraPresetField.Body);
+        BasisCameraBodyTraits body = BasisCameraBodies.Get(preset.Body);
+        if (camera.PhotoStamp != body.Stamp) fields |= Bit(BasisCameraPresetField.Stamp);
+        if (camera.PhotoBorder != body.PrintBorder) fields |= Bit(BasisCameraPresetField.PrintBorder);
         if (modifiers.positionModifier != preset.Position) fields |= Bit(BasisCameraPresetField.PositionModifier);
         if (modifiers.rotationModifier != preset.Rotation ||
             (preset.Rotation == BasisCameraRotationModifier.LookAtSubject && Mathf.Abs(modifiers.lookAt.softness - preset.Softness) > SoftnessTolerance)) fields |= Bit(BasisCameraPresetField.RotationModifier);
@@ -183,7 +200,7 @@ internal static class BasisCameraModePresets
         if (preset.DrivesSubject)
         {
             if (camera.autoFocusFollowSubject != preset.AutoFocusSubject) fields |= Bit(BasisCameraPresetField.AutoFocusSubject);
-            if (camera.subjectSettings.anchorToBody != preset.AnchorToBody) fields |= Bit(BasisCameraPresetField.AnchorToBody);
+            if (camera.subjectSettings.followPoint != preset.FollowPoint) fields |= Bit(BasisCameraPresetField.FollowPoint);
             if (Vector3.Distance(modifiers.follow.positionOffset, preset.FollowOffset) > OffsetTolerance) fields |= Bit(BasisCameraPresetField.FollowOffset);
         }
 
@@ -197,7 +214,7 @@ internal static class BasisCameraModePresets
             if (preset.DoFEnabled)
             {
                 if ((int)depthOfField.mode.value != preset.DoFStyle) fields |= Bit(BasisCameraPresetField.DepthStyle);
-                if (Mathf.Abs(depthOfField.aperture.value - preset.Aperture) > ApertureTolerance) fields |= Bit(BasisCameraPresetField.DepthAperture);
+                if (Mathf.Abs(camera.OwnAperture - preset.Aperture) > ApertureTolerance) fields |= Bit(BasisCameraPresetField.DepthAperture);
                 if (Mathf.Abs(depthOfField.focalLength.value - preset.FocalLength) > FocalLengthTolerance) fields |= Bit(BasisCameraPresetField.FocalLength);
             }
         }
@@ -208,6 +225,8 @@ internal static class BasisCameraModePresets
         CompareLook(camera.MetaData, camera.CaptureTonemapping, preset.Look, ref fields);
         return new BasisCameraPresetDiff(mode, fields);
     }
+    private static readonly BasisCameraLook ShippedLook = Shipped();
+
     private static void CompareLook(BasisHandHeldCameraMetaData meta, TonemappingMode captureTonemapping, in BasisCameraLook look, ref ulong fields)
     {
         if (!look.Active) return;
@@ -284,6 +303,51 @@ internal static class BasisCameraModePresets
     }
     private static ulong Bit(BasisCameraPresetField field) => BasisCameraPresetDiff.Bit(field);
     private static float Strength(bool active, float value) => active ? value : 0f;
+
+    /// <summary>The look a preset comes with. Kept in the settings file.</summary>
+    public static string LookOf(BasisCameraMode mode) => mode switch
+    {
+        BasisCameraMode.Disposable => "disposable",
+        BasisCameraMode.Instant => "instant",
+        BasisCameraMode.Camcorder => "camcorder",
+        BasisCameraMode.Security => "security",
+        _ => Basis.HandheldCameraSystem.CameraLooks.None,
+    };
+    /// <summary>The preset that has a body and its zoom.</summary>
+    public static BasisCameraMode ModeOf(BasisCameraBodyKind body) => body switch
+    {
+        BasisCameraBodyKind.Disposable => BasisCameraMode.Disposable,
+        BasisCameraBodyKind.Instant => BasisCameraMode.Instant,
+        BasisCameraBodyKind.Camcorder => BasisCameraMode.Camcorder,
+        BasisCameraBodyKind.Security => BasisCameraMode.Security,
+        _ => BasisCameraMode.Photo,
+    };
+
+    /// <summary>The grading as the camera has it now. What it has no part for reads as shipped.</summary>
+    public static BasisCameraLook ReadLook(BasisHandHeldCameraMetaData meta, TonemappingMode tonemapping)
+    {
+        BasisCameraLook usual = ShippedLook;
+        FilmGrain grain = meta?.filmGrain;
+        Vignette vignette = meta?.vignette;
+        ChromaticAberration fringing = meta?.chromaticAberration;
+        WhiteBalance balance = meta?.whiteBalance;
+        ColorAdjustments colour = meta?.colorAdjustments;
+        LiftGammaGain lift = meta?.liftGammaGain;
+        SplitToning split = meta?.splitToning;
+        Bloom bloom = meta?.bloom;
+        LensDistortion distortion = meta?.lensDistortion;
+        bool hasGrain = grain != null, hasVignette = vignette != null, hasBalance = balance != null, hasColour = colour != null, hasSplit = split != null, hasBloom = bloom != null, hasDistortion = distortion != null;
+        return new BasisCameraLook(
+            hasGrain ? Strength(grain.active, grain.intensity.value) : usual.FilmGrain, hasGrain ? (int)grain.type.value : usual.GrainType, hasGrain ? grain.response.value : usual.GrainResponse,
+            hasVignette ? Strength(vignette.active, vignette.intensity.value) : usual.Vignette, hasVignette ? vignette.smoothness.value : usual.VignetteSmoothness, hasVignette ? vignette.color.value : usual.VignetteColour, hasVignette ? vignette.rounded.value : usual.VignetteRounded,
+            fringing != null ? Strength(fringing.active, fringing.intensity.value) : usual.ChromaticAberration,
+            hasBalance ? Strength(balance.active, balance.temperature.value) : usual.WhiteBalanceTemperature, hasBalance ? Strength(balance.active, balance.tint.value) : usual.WhiteBalanceTint,
+            hasColour ? colour.contrast.value : usual.Contrast, hasColour ? colour.saturation.value : usual.Saturation, lift != null ? lift.lift.value.w : usual.Lift,
+            hasSplit ? split.shadows.value : usual.SplitShadows, hasSplit ? split.highlights.value : usual.SplitHighlights, hasSplit ? split.balance.value : usual.SplitBalance,
+            hasBloom ? bloom.intensity.value : usual.BloomIntensity, hasBloom ? bloom.threshold.value : usual.BloomThreshold, hasBloom ? bloom.tint.value : usual.BloomTint,
+            hasDistortion ? Strength(distortion.active, distortion.intensity.value) : usual.LensDistortion, hasDistortion ? distortion.scale.value : usual.LensDistortionScale, (int)tonemapping);
+    }
+    public static float ReadMotionBlur(BasisHandHeldCameraMetaData meta) => meta?.motionBlur != null ? Strength(meta.motionBlur.active, meta.motionBlur.intensity.value) : 0f;
     private static bool NearLook(float live, float wanted) => Mathf.Abs(live - wanted) <= LookTolerance;
     private static bool NearColour(Color live, Color wanted) => Mathf.Abs(live.r - wanted.r) <= ColourTolerance && Mathf.Abs(live.g - wanted.g) <= ColourTolerance && Mathf.Abs(live.b - wanted.b) <= ColourTolerance;
 }

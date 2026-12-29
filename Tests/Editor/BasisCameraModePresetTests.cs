@@ -101,7 +101,7 @@ namespace Basis.Tests.Camera
         {
             _camera.ApplyCameraMode(BasisCameraMode.FollowMe);
 
-            _camera.subjectSettings.anchorToBody = !_camera.subjectSettings.anchorToBody;
+            _camera.subjectSettings.followPoint = BasisCameraFollowPoint.Playspace;
 
             Assert.That(_camera.RefreshCameraMode(), Is.True, "The drift should have been noticed.");
             Assert.That(_camera.CameraMode, Is.EqualTo(BasisCameraMode.Custom));
@@ -166,7 +166,7 @@ namespace Basis.Tests.Camera
         {
             _camera.ApplyCameraMode(BasisCameraMode.Photo);
 
-            _camera.subjectSettings.anchorToBody = !_camera.subjectSettings.anchorToBody;
+            _camera.subjectSettings.followPoint = BasisCameraFollowPoint.Playspace;
             _camera.Modifiers.follow.positionOffset = new Vector3(3f, 2f, 1f);
 
             Assert.That(_camera.RefreshCameraMode(), Is.False);
@@ -209,12 +209,12 @@ namespace Basis.Tests.Camera
         public void TheComparison_NamesTheValueThatMovedAndNothingElse()
         {
             _camera.ApplyCameraMode(BasisCameraMode.FollowMe);
-            _camera.subjectSettings.anchorToBody = !_camera.subjectSettings.anchorToBody;
+            _camera.subjectSettings.followPoint = BasisCameraFollowPoint.Playspace;
 
             BasisCameraPresetDiff diff = _camera.CompareToMode(BasisCameraMode.FollowMe);
 
             Assert.That(diff.Compared, Is.True);
-            Assert.That(diff.Differs(BasisCameraPresetField.AnchorToBody), Is.True);
+            Assert.That(diff.Differs(BasisCameraPresetField.FollowPoint), Is.True);
             Assert.That(diff.Differs(BasisCameraPresetField.PositionModifier), Is.False,
                 "Nothing else was touched, so nothing else may be reported as changed.");
             Assert.That(diff.Matches, Is.False);
@@ -226,7 +226,7 @@ namespace Basis.Tests.Camera
             // The whole point of holding it: once the label says Custom it can no longer say what
             // the camera has left, and that is exactly when the question gets asked.
             _camera.ApplyCameraMode(BasisCameraMode.FollowMe);
-            _camera.subjectSettings.anchorToBody = !_camera.subjectSettings.anchorToBody;
+            _camera.subjectSettings.followPoint = BasisCameraFollowPoint.Playspace;
             _camera.RefreshCameraMode();
 
             Assert.That(_camera.CameraMode, Is.EqualTo(BasisCameraMode.Custom));
@@ -348,7 +348,7 @@ namespace Basis.Tests.Camera
             // Where the camera is pinned is the one thing a settings file still cannot carry, so it
             // is the whole of what a restore re-arms. The modifier stack IS saved, so re-running
             // the preset here would overwrite the values the load had only just finished restoring.
-            _camera.Modifiers.positionModifier = BasisCameraPositionModifier.Orbit;
+            _camera.Modifiers.positionModifier = BasisCameraPositionModifier.DollyTrack;
             _camera.Modifiers.rotationModifier = BasisCameraRotationModifier.MatchSubject;
             _camera.Modifiers.follow.positionOffset = new Vector3(1.25f, 0.6f, 2.4f);
             _camera.autoFocusFollowSubject = true;
@@ -360,7 +360,7 @@ namespace Basis.Tests.Camera
             Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace),
                 "The pin is the one thing the file could not carry, so it has to come back.");
 
-            Assert.That(_camera.Modifiers.positionModifier, Is.EqualTo(BasisCameraPositionModifier.Orbit),
+            Assert.That(_camera.Modifiers.positionModifier, Is.EqualTo(BasisCameraPositionModifier.DollyTrack),
                 "The loaded position modifier was overwritten by the preset's.");
             Assert.That(_camera.Modifiers.rotationModifier, Is.EqualTo(BasisCameraRotationModifier.MatchSubject),
                 "The loaded rotation modifier was overwritten by the preset's.");

@@ -1,5 +1,9 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
+using Basis.BasisUI;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace Basis.HandheldCameraSystem
 {
@@ -13,7 +17,7 @@ namespace Basis.HandheldCameraSystem
         public override bool TryGetProgress(BasisHandHeldCamera camera, out float seconds, out float fraction)
         {
             seconds = camera.CountdownRemaining;
-            fraction = seconds / BasisHandHeldCamera.TimerSeconds;
+            fraction = seconds / camera.CountdownLength;
             return camera.IsCountingDown;
         }
     }
@@ -76,6 +80,56 @@ namespace Basis.HandheldCameraSystem
         }
     }
 
+    public sealed class PhotogrammetryCaptureMode : CaptureMode
+    {
+        private bool _hinted;
+
+        public override string Name => "Photogrammetry";
+        public override int Order => 25;
+        public override bool Records => true;
+        public override FocusableButtonState ButtonState => new FocusableButtonState { labelKey = "camera.photogrammetry", spriteName = "Mode/Photogrammetry" };
+        public override void PrimaryAction(BasisHandHeldCamera camera)
+        {
+            if (camera.IsReplayingPhotogrammetryPath)
+            {
+                camera.StopPhotogrammetryPathReplay();
+                return;
+            }
+            if (camera.PhotogrammetryState == BasisCameraRecordingState.Recording)
+            {
+                camera.StopPhotogrammetrySession();
+                return;
+            }
+            camera.StartPhotogrammetrySession();
+        }
+        public override bool IsBusy(BasisHandHeldCamera camera) => camera.PhotogrammetryState == BasisCameraRecordingState.Recording;
+        public override bool IsSaving(BasisHandHeldCamera camera) => camera.PhotogrammetryState == BasisCameraRecordingState.Saving;
+        public override bool CanUsePrimary(BasisHandHeldCamera camera) => !IsSaving(camera) && !camera.IsRecordingPhotogrammetryPath;
+        public override bool TryGetProgress(BasisHandHeldCamera camera, out float seconds, out float fraction)
+        {
+            seconds = 0f;
+            fraction = 1f;
+            return IsBusy(camera);
+        }
+        public override bool TryGetCount(BasisHandHeldCamera camera, out int count)
+        {
+            count = camera.PhotogrammetryFramesCaptured;
+            return true;
+        }
+        public override string TakeHint(BasisHandHeldCamera camera)
+        {
+            DepthOfField depthOfField = camera.MetaData?.depthOfField;
+            MotionBlur motionBlur = camera.MetaData?.motionBlur;
+            bool blurs = (depthOfField != null && depthOfField.active) || (motionBlur != null && motionBlur.active && motionBlur.intensity.value > 0f);
+            if (_hinted || !blurs)
+            {
+                return null;
+            }
+            _hinted = true;
+            return BasisLocalization.Get("camera.photogrammetry.blurHint");
+        }
+    }
+
     public sealed class TimerFeature : CaptureFeature
     {
         public override string Name => "Timer";
@@ -92,6 +146,27 @@ namespace Basis.HandheldCameraSystem
         public override void Use(BasisHandHeldCamera camera) => camera.HandHeld.ToggleSelfie();
     }
 
+    /// <summary>Turns the camera a quarter further each time, sideways to upright and on, as a wrist would.</summary>
+    public sealed class RotateFeature : CaptureFeature
+    {
+        public override string Name => "Rotate";
+        public override int Order => 100;
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "camera.rotate", spriteName = "Feature/Rotate", isFocused = camera.QuarterTurns != 0 };
+        public override void Use(BasisHandHeldCamera camera) => camera.RotateQuarterTurn();
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera) => new ControlDefault("camera.rotate", () => BasisHandHeldCameraInteractable.QuarterTurnNames[camera.QuarterTurns], () => BasisHandHeldCameraInteractable.QuarterTurnNames[0], () => camera.SetQuarterTurns(0));
+    }
+
+    /// <summary>Puts the picture on the monitor in place of the headset's view. Offered in VR only: on the desktop that window is the player's own view.</summary>
+    public sealed class DirectToScreenFeature : CaptureFeature
+    {
+        public override string Name => "DirectToScreen";
+        public override int Order => 90;
+        public override bool CanUse(BasisHandHeldCamera camera) => camera.BodyAllowsLiveFeed;
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "camera.directToScreen", spriteName = "Feature/DirectToScreen", isFocused = camera.DirectToScreen };
+        public override void Use(BasisHandHeldCamera camera) => camera.SetDirectToScreen(!camera.DirectToScreen);
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera) => ControlDefault.Switch("camera.directToScreen", () => camera.DirectToScreen, new BasisHandHeldCameraUI.CameraSettings().directToScreen, camera.SetDirectToScreen);
+    }
+
     public sealed class FlightFeature : CaptureFeature
     {
         public override string Name => "Flight";
@@ -106,6 +181,7 @@ namespace Basis.HandheldCameraSystem
         public override int Order => 25;
         public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "camera.grid", spriteName = "Feature/Grid", isFocused = camera.viewfinderGridEnabled };
         public override void Use(BasisHandHeldCamera camera) => camera.SetViewfinderGridEnabled(!camera.viewfinderGridEnabled);
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera) => ControlDefault.Switch("camera.grid", () => camera.viewfinderGridEnabled, new BasisHandHeldCameraUI.CameraSettings().viewfinderGrid, camera.SetViewfinderGridEnabled);
     }
 
     public sealed class ResolutionFeature : CaptureFeature
@@ -116,6 +192,11 @@ namespace Basis.HandheldCameraSystem
         public override int Order => 30;
         public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { label = Labels[Mathf.Clamp(camera.HandHeld.ResolutionIndex, 0, Labels.Length - 1)], labelKey = "camera.photoResolution", spriteName = "Feature/Resolution" };
         public override void Use(BasisHandHeldCamera camera) => camera.HandHeld.CycleResolution();
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera)
+        {
+            int standard = new BasisHandHeldCameraUI.CameraSettings().resolutionIndex;
+            return new ControlDefault("camera.photoResolution", () => Labels[Mathf.Clamp(camera.HandHeld.ResolutionIndex, 0, Labels.Length - 1)], () => Labels[standard], () => camera.HandHeld.SetResolutionIndex(standard));
+        }
     }
 
     /// <summary>A clip setting that steps through a few presets. The settings panel offers every value in between.</summary>
@@ -125,6 +206,7 @@ namespace Basis.HandheldCameraSystem
 
         public override bool CanUse(BasisHandHeldCamera camera) => !camera.IsVideoRecording && !camera.IsGifRecording;
         protected abstract string Describe(int value);
+        protected ControlDefault Standard(string label, Func<int> now, int standard, Action<int> set) => new ControlDefault(label, () => LabelFor(now()), () => LabelFor(standard), () => set(standard));
         protected string LabelFor(int value)
         {
             if (!labels.TryGetValue(value, out string label))
@@ -148,6 +230,18 @@ namespace Basis.HandheldCameraSystem
         }
     }
 
+    /// <summary>Beside the timer it is for.</summary>
+    public sealed class PhotoCountdownFeature : ClipSettingFeature
+    {
+        public override string Name => "Countdown";
+        public override int Order => 45;
+        protected override string Describe(int seconds) => seconds + "s";
+        public override bool CanUse(BasisHandHeldCamera camera) => !camera.IsCountingDown;
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { label = LabelFor(camera.PhotoCountdownSeconds), labelKey = "camera.photoCountdown" };
+        public override void Use(BasisHandHeldCamera camera) => camera.SetPhotoCountdown(BasisCameraTimes.NextCountdown(camera.PhotoCountdownSeconds));
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera) => Standard("camera.photoCountdown", () => camera.PhotoCountdownSeconds, new BasisHandHeldCameraUI.CameraSettings().photoCountdownSeconds, camera.SetPhotoCountdown);
+    }
+
     public sealed class VideoSizeFeature : ClipSettingFeature
     {
         public override string Name => "Size";
@@ -166,6 +260,7 @@ namespace Basis.HandheldCameraSystem
             int next = NextPreset(BasisCameraRecordingLimits.VideoWidthPresets, camera.VideoRecordingWidth);
             camera.SetVideoRecordingWidth(next > 0 ? next : BasisCameraRecordingLimits.VideoWidthPresets[0]);
         }
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera) => Standard("camera.video.size", () => camera.VideoRecordingWidth, new BasisHandHeldCameraUI.CameraSettings().videoWidth, value => camera.SetVideoRecordingWidth(value));
     }
 
     public sealed class VideoLengthFeature : ClipSettingFeature
@@ -186,6 +281,16 @@ namespace Basis.HandheldCameraSystem
                 camera.SetVideoRecordingDuration(next);
             }
         }
+        private static int Seconds(bool limited, float seconds) => limited ? Mathf.RoundToInt(seconds) : 0;
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera)
+        {
+            BasisHandHeldCameraUI.CameraSettings defaults = new BasisHandHeldCameraUI.CameraSettings();
+            return Standard("camera.video.length", () => Seconds(camera.VideoRecordingTimeLimit, camera.VideoRecordingDurationSeconds), Seconds(defaults.videoTimeLimit, defaults.videoDurationSeconds), seconds =>
+            {
+                camera.VideoRecordingTimeLimit = defaults.videoTimeLimit;
+                camera.SetVideoRecordingDuration(defaults.videoDurationSeconds);
+            });
+        }
     }
 
     public sealed class GifSizeFeature : ClipSettingFeature
@@ -199,6 +304,7 @@ namespace Basis.HandheldCameraSystem
             int next = NextPreset(BasisCameraRecordingLimits.GifWidthPresets, camera.GifWidth);
             camera.SetGifWidth(next > 0 ? next : BasisCameraRecordingLimits.GifWidthPresets[0]);
         }
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera) => Standard("camera.gif.size", () => camera.GifWidth, new BasisHandHeldCameraUI.CameraSettings().gifWidth, value => camera.SetGifWidth(value));
     }
 
     public sealed class GifLengthFeature : ClipSettingFeature
@@ -214,5 +320,70 @@ namespace Basis.HandheldCameraSystem
             int next = NextPreset(Presets, camera.GifDurationSeconds);
             camera.SetGifDuration(next > 0 ? next : Presets[0]);
         }
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera) => Standard("camera.gif.length", () => Mathf.RoundToInt(camera.GifDurationSeconds), Mathf.RoundToInt(new BasisHandHeldCameraUI.CameraSettings().gifDurationSeconds), seconds => camera.SetGifDuration(seconds));
+    }
+
+    public sealed class PhotogrammetrySizeFeature : ClipSettingFeature
+    {
+        public override string Name => "Size";
+        public override int Order => 30;
+        public override bool CanUse(BasisHandHeldCamera camera) => !camera.IsPhotogrammetryActive;
+        protected override string Describe(int width) => width switch
+        {
+            854 => "480p",
+            1280 => "720p",
+            _ => width + "px",
+        };
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { label = LabelFor(camera.PhotogrammetryWidth), labelKey = "camera.photogrammetry.resolution", spriteName = "Feature/Resolution" };
+        public override void Use(BasisHandHeldCamera camera)
+        {
+            int next = NextPreset(BasisCameraRecordingLimits.PhotogrammetryWidthPresets, camera.PhotogrammetryWidth);
+            camera.SetPhotogrammetryWidth(next > 0 ? next : BasisCameraRecordingLimits.PhotogrammetryWidthPresets[0]);
+        }
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera) => Standard("camera.photogrammetry.resolution", () => camera.PhotogrammetryWidth, new BasisHandHeldCameraUI.CameraSettings().photogrammetryWidth, value => camera.SetPhotogrammetryWidth(value));
+    }
+
+    public sealed class PhotogrammetryDistanceFeature : ClipSettingFeature
+    {
+        private static readonly int[] PresetCentimeters = { 10, 20, 30, 50, 100 };
+
+        public override string Name => "Distance";
+        public override int Order => 40;
+        public override bool CanUse(BasisHandHeldCamera camera) => !camera.IsPhotogrammetryActive;
+        protected override string Describe(int centimeters) => (centimeters / 100f).ToString("0.##", CultureInfo.InvariantCulture) + "m";
+        private static int Centimeters(BasisHandHeldCamera camera) => Mathf.RoundToInt(camera.PhotogrammetryDistanceMeters * 100f);
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { label = LabelFor(Centimeters(camera)), labelKey = "camera.photogrammetry.distance", spriteName = "Feature/Distance" };
+        public override void Use(BasisHandHeldCamera camera)
+        {
+            int next = NextPreset(PresetCentimeters, Centimeters(camera));
+            camera.SetPhotogrammetryDistance((next > 0 ? next : PresetCentimeters[0]) / 100f);
+        }
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera) => Standard("camera.photogrammetry.distance", () => Centimeters(camera), Mathf.RoundToInt(new BasisHandHeldCameraUI.CameraSettings().photogrammetryDistanceMeters * 100f), centimeters => camera.SetPhotogrammetryDistance(centimeters / 100f));
+    }
+
+    public sealed class PhotogrammetryAngleFeature : ClipSettingFeature
+    {
+        private static readonly int[] Presets = { 5, 10, 15, 30, 45 };
+
+        public override string Name => "Angle";
+        public override int Order => 50;
+        public override bool CanUse(BasisHandHeldCamera camera) => !camera.IsPhotogrammetryActive;
+        protected override string Describe(int degrees) => degrees + "\u00b0";
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { label = LabelFor(Mathf.RoundToInt(camera.PhotogrammetryAngleDegrees)), labelKey = "camera.photogrammetry.angle", spriteName = "Feature/Angle" };
+        public override void Use(BasisHandHeldCamera camera)
+        {
+            int next = NextPreset(Presets, camera.PhotogrammetryAngleDegrees);
+            camera.SetPhotogrammetryAngle(next > 0 ? next : Presets[0]);
+        }
+        public override ControlDefault DefaultFor(BasisHandHeldCamera camera) => Standard("camera.photogrammetry.angle", () => Mathf.RoundToInt(camera.PhotogrammetryAngleDegrees), Mathf.RoundToInt(new BasisHandHeldCameraUI.CameraSettings().photogrammetryAngleDegrees), degrees => camera.SetPhotogrammetryAngle(degrees));
+    }
+
+    public sealed class PhotogrammetryCaptureNowFeature : CaptureFeature
+    {
+        public override string Name => "CaptureNow";
+        public override int Order => 60;
+        public override bool CanUse(BasisHandHeldCamera camera) => camera.PhotogrammetryState == BasisCameraRecordingState.Recording && !camera.IsReplayingPhotogrammetryPath;
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "camera.photogrammetry.captureNow", spriteName = "Mode/Photo" };
+        public override void Use(BasisHandHeldCamera camera) => camera.CapturePhotogrammetryFrameNow();
     }
 }

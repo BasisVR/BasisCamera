@@ -1,19 +1,12 @@
 using UnityEngine;
 public static class BasisCameraCaptureLayers
 {
-    private static readonly string[] Managed = { "OverlayUI" };
     private static readonly string[] SubjectLayerNames = { "LocalPlayerAvatar", "RemotePlayerAvatar", "Player", "Interactable" };
-    public static int Marker => LayerMask.NameToLayer("OverlayUI");
+    public static int Marker => LayerMask.NameToLayer("HandHeldCameraUI");
     public static bool IsUserTogglable(int layer)
     {
         if (layer < 0 || layer > 31) return false;
-        string name = LayerMask.LayerToName(layer);
-        if (string.IsNullOrEmpty(name)) return false;
-        for (int Index = 0; Index < Managed.Length; Index++)
-        {
-            if (name == Managed[Index]) return false;
-        }
-        return true;
+        return !string.IsNullOrEmpty(LayerMask.LayerToName(layer));
     }
     public static int SubjectMask(int worldMask)
     {

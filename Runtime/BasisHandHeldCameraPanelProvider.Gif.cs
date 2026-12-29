@@ -36,8 +36,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _gifSection = PanelSectionToggle.CreateNewEntry(parent);
             _gifGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _gifSection, parent, BasisLocalization.Get("camera.gif"), false);
-            RectTransform content = _gifGroup.ContentParent;
+            DeferRows(_gifSection, _gifGroup, BuildGifRows);
+        }
 
+        private void BuildGifRows(RectTransform content)
+        {
             RectTransform recordRow = PanelElementDescriptor.BuildActionRow(content, "CameraGifRecordRow");
             _gifRecordButton = PanelButton.CreateNew(recordRow);
             _gifRecordButton.Descriptor.SetTitle(BasisLocalization.Get("camera.gif.record"));
@@ -254,7 +257,9 @@ namespace Basis.BasisUI.HandHeldCamera
             ref string lastButtonLabel,
             ref string lastStatusText,
             ref bool? lastInteractable,
-            bool canStart = true)
+            bool canStart = true,
+            string idleNote = null,
+            string savedNote = null)
         {
             string buttonLabel;
             string statusText;
@@ -295,10 +300,12 @@ namespace Basis.BasisUI.HandHeldCamera
                     else if (lastFileName != null)
                     {
                         statusText = BasisLocalization.Get(keyPrefix + ".status.saved", lastFileName);
+                        if (savedNote != null) statusText += "\n" + savedNote;
                     }
                     else
                     {
                         statusText = BasisLocalization.Get(keyPrefix + ".status.idle");
+                        if (idleNote != null) statusText += "\n" + idleNote;
                     }
                     break;
             }

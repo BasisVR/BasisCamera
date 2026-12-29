@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using Basis.BasisUI;
 using TMPro;
 using Basis.Scripts.Settings;
@@ -17,9 +18,7 @@ namespace Basis.HandheldCameraSystem
     public partial class HandheldCameraScreen : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
     {
         private const int ZoomTab = 0, FocusTab = 1, ExposureTab = 2;
-        private const float RingTurnsPerSecond = 1f / BasisHandHeldCamera.TimerSeconds;
-        private const float RestingAlpha = 0.25f, DimAfter = 3f, CloseDrawersAfter = 6f;
-        private const float AnnounceSeconds = 1.8f, FocusMarkSeconds = 1.5f, TooltipDelay = 0.25f, TooltipGap = 16f;
+        private const float AnnounceSeconds = 1.8f, HintSeconds = 4f, FocusMarkSeconds = 1.5f, TooltipDelay = 0.25f, TooltipGap = 16f;
         private const float IntroSeconds = 0.45f, IntroSlide = 110f, HiddenGap = 1f, SideColumn = 800f, ZoomGlide = 9f;
 
         [Header("Shutter and modes")]
@@ -71,7 +70,7 @@ namespace Basis.HandheldCameraSystem
         [SerializeField] private CanvasGroup[] _dimmed = System.Array.Empty<CanvasGroup>();
         [Tooltip("Areas a press belongs to the controls rather than to the picture, so it does not move the focus.")]
         [SerializeField] private RectTransform[] _controlAreas = System.Array.Empty<RectTransform>();
-        [Tooltip("Turned upright when the camera is held on its side.")]
+        [Tooltip("Turned upright when the camera is held on its side. What is in a drawer turns with the drawer.")]
         [SerializeField] private RectTransform[] _uprightElements = System.Array.Empty<RectTransform>();
 
         [Header("Recording light")]
@@ -95,17 +94,19 @@ namespace Basis.HandheldCameraSystem
         private float _markLeft, _markedDistance;
         private bool _wasMarking;
         private readonly PointersOver _pointers = new PointersOver();
-        private float _ringFill, _idleFor, _presence = 1f, _intro, _announceFor, _tooltipFor, _blinkAlpha, _countPop, _cursorPop;
-        private float _zoomShown = float.NaN, _exposureShown = float.NaN, _angle, _targetAngle, _lastTick;
+        private float _ringFill, _idleFor, _presence = 1f, _intro, _dockWidth, _announceFor, _tooltipFor, _blinkAlpha, _countPop, _cursorPop;
+        private float _zoomShown = float.NaN, _exposureShown = float.NaN, _lastTick;
         private StatusKind _statusKind = StatusKind.None;
         private int _shownClips;
         private bool _lightOn, _markerPlaced, _clipRunning;
+        private CameraDrawerParts _zoomParts, _focusParts, _exposureParts;
 
         private enum StatusKind { None, Announce, Recording, Saving }
 
         public void Bind(BasisHandHeldCamera camera)
         {
             _camera = camera;
+            CaptureModes.RefreshPhotogrammetry();
             _backdrop ??= new ScreenBackdrop(_shapeMaterial, _blurMaterial);
             _backdrop.Assign(this);
             _leftRest = _leftSide.anchoredPosition;
@@ -127,6 +128,8 @@ namespace Basis.HandheldCameraSystem
             _focusDistance.Bind(_sprites);
             _aperture.Bind(_sprites);
             _exposure.Bind(_sprites);
+            BindParts();
+            BindReset();
             _settingsButton.ApplyState(new FocusableButtonState { labelKey = "menu.provider.cameraSettings", spriteName = "Action/Settings" }, _sprites);
             _closeButton.ApplyState(new FocusableButtonState { labelKey = "ui.close", spriteName = "Action/Close" }, _sprites);
             BasisLocalization.OnLanguageChanged += RefreshLabels;
@@ -136,6 +139,28 @@ namespace Basis.HandheldCameraSystem
             RefreshLabels();
             _lastTick = Time.unscaledTime;
             Tick(0f);
+        }
+        private void BindParts()
+        {
+            _zoomParts = new CameraDrawerParts((RectTransform)_zoom.transform.parent);
+            _zoomParts.Add(_zoom);
+            _zoomParts.AddColumn((RectTransform)_zoomSteps[0].transform.parent);
+            for (int Index = 0; Index < _zoomSteps.Length; Index++)
+            {
+                _zoomParts.Add(_zoomSteps[Index], CameraDrawerLayout.Kind.Small);
+            }
+            _focusParts = new CameraDrawerParts((RectTransform)_focusDistance.transform.parent);
+            _focusParts.AddColumn((RectTransform)_depthOfFieldSwitch.transform.parent);
+            _focusParts.Add((RectTransform)_depthOfFieldSwitch.transform, CameraDrawerLayout.Kind.Small);
+            _focusParts.NextGroup();
+            _focusParts.Add(_focusAuto, CameraDrawerLayout.Kind.Small);
+            _focusParts.Add(_focusManual, CameraDrawerLayout.Kind.Small);
+            _focusParts.NextGroup();
+            _focusParts.Add(_focusDistance);
+            _focusParts.NextGroup();
+            _focusParts.Add(_aperture);
+            _exposureParts = new CameraDrawerParts((RectTransform)_exposure.transform.parent);
+            _exposureParts.Add(_exposure);
         }
         private void OnDestroy()
         {
@@ -159,6 +184,7 @@ namespace Basis.HandheldCameraSystem
             _shownDrawerVersion = NoDrawers;
             _tooltipButton = null;
             _statusKind = StatusKind.None;
+            _question.Close();
         }
 
         public void Tick()
@@ -180,6 +206,8 @@ namespace Basis.HandheldCameraSystem
         {
             _intro = 0f;
             _idleFor = 0f;
+            FinishTurn();
+            _question.Close();
             ForEachButton(ButtonPass.Reset, 0f);
             _shutter.ResetPointer();
             _zoom.ResetPointer();
@@ -195,15 +223,21 @@ namespace Basis.HandheldCameraSystem
             {
                 Rebuild(mode);
             }
+            // The row may get its width only after it was filled, as when the camera was not in the scene yet.
+            if (_dock.rect.width != _dockWidth && CaptureModes.All.Count > 0)
+            {
+                PlaceDock(mode);
+            }
             SyncAddedDrawers();
             _backdrop.Render(_camera.ViewfinderMaterial, _camera.IsCapturing || _shownShots != _camera.ShotsTaken);
             TickPresence(deltaTime);
-            TickRotation(deltaTime);
+            TickTurn(deltaTime);
             TickButtons(mode, deltaTime);
             TickMarker(mode, deltaTime);
             TickShutter(mode, deltaTime);
             TickSettings(deltaTime);
             TickTooltip(deltaTime);
+            TickQuestion(deltaTime);
             TickCountdown(deltaTime);
             TickPicture(deltaTime);
             TickZoomGlide(deltaTime);
@@ -215,7 +249,8 @@ namespace Basis.HandheldCameraSystem
         {
             if (_shownMode != null && _shownMode != mode)
             {
-                ShowMessage(mode.ButtonState.DisplayName);
+                string hint = mode.TakeHint(_camera);
+                ShowMessage(hint ?? mode.ButtonState.DisplayName, hint == null ? AnnounceSeconds : HintSeconds);
             }
             _shownMode = mode;
             _shownVersion = CaptureModes.Version;
@@ -226,8 +261,14 @@ namespace Basis.HandheldCameraSystem
             Fill(_modeButtons, _modeContainer, CaptureModes.All.Count, PressMode, false);
             Fill(_featureButtons, _featureContainer, mode.Features.Count, PressFeature, true);
             _featureContainer.gameObject.SetActive(mode.Features.Count > 0);
+            SetFeatureDefaults(mode);
 
             LayoutRebuilder.ForceRebuildLayoutImmediate(_dock);
+            PlaceDock(mode);
+        }
+        private void PlaceDock(CaptureMode mode)
+        {
+            _dockWidth = _dock.rect.width;
             // Centred for the mode with the most buttons, so the mode buttons stay under the pointer that pressed them.
             int most = 0;
             for (int Index = 0; Index < CaptureModes.All.Count; Index++)
@@ -235,7 +276,7 @@ namespace Basis.HandheldCameraSystem
                 most = Mathf.Max(most, CaptureModes.All[Index].Features.Count);
             }
             float slot = LayoutUtility.GetPreferredWidth((RectTransform)_modeButtons[0].transform) + _featureContainer.GetComponent<HorizontalLayoutGroup>().spacing;
-            float width = LayoutUtility.GetPreferredWidth(_dock) + slot * Mathf.Max(0, most - mode.Features.Count), scale = width > _dockMaxWidth ? _dockMaxWidth / width : 1f;
+            float width = _dockWidth + slot * Mathf.Max(0, most - mode.Features.Count), scale = width > _dockMaxWidth ? _dockMaxWidth / width : 1f;
             _dock.localScale = new Vector3(scale, scale, 1f);
             _dockRest.x = -width * scale * 0.5f;
         }
@@ -260,15 +301,17 @@ namespace Basis.HandheldCameraSystem
         private void PressMode(int index) => _camera.SetCaptureMode(CaptureModes.All[index]);
         private void PressFeature(int index) => _camera.CaptureMode.Features[index].Use(_camera);
 
+        private bool DrawersHaveRested => BasisCameraTimes.IsPast(_camera.DrawerCloseAfter, _idleFor);
         private void TickPresence(float deltaTime)
         {
             bool inUse = _pointers.Any(gameObject) || _camera.CaptureMode.IsBusy(_camera);
             _idleFor = inUse ? 0f : _idleFor + deltaTime;
-            if (_idleFor > CloseDrawersAfter && _tabs.Current != CameraTabGroup.None)
+            if (DrawersHaveRested && _tabs.Current != CameraTabGroup.None)
             {
                 _tabs.Select(CameraTabGroup.None);
             }
-            _presence = ScreenMotion.Approach(_presence, _idleFor > DimAfter ? RestingAlpha : 1f, _idleFor > DimAfter ? ScreenMotion.Slow : ScreenMotion.Fast, deltaTime);
+            bool fades = BasisCameraTimes.IsPast(_camera.ButtonFadeAfter, _idleFor);
+            _presence = ScreenMotion.Approach(_presence, fades ? _camera.ButtonFadeTo * 0.01f : 1f, fades ? ScreenMotion.Slow : ScreenMotion.Fast, deltaTime);
             _intro = Mathf.MoveTowards(_intro, 1f, deltaTime / IntroSeconds);
             float eased = 1f - (1f - _intro) * (1f - _intro) * (1f - _intro), away = IntroSlide * (1f - eased);
             for (int Index = 0; Index < _dimmed.Length; Index++)
@@ -279,48 +322,6 @@ namespace Basis.HandheldCameraSystem
             _rightSide.anchoredPosition = _rightRest + new Vector2(away, 0f);
             _dock.anchoredPosition = _dockRest + new Vector2(0f, -away);
         }
-        private void TickRotation(float deltaTime)
-        {
-            if (_angle == _targetAngle)
-            {
-                return;
-            }
-            float left = Mathf.DeltaAngle(_angle, _targetAngle), next = ScreenMotion.Approach(0f, left, ScreenMotion.Medium, deltaTime);
-            _angle = Mathf.Abs(left - next) < 0.2f ? _targetAngle : _angle + next;
-
-            Quaternion rotation = Quaternion.Euler(0f, 0f, _angle);
-            for (int Index = 0; Index < _uprightElements.Length; Index++)
-            {
-                _uprightElements[Index].localRotation = rotation;
-            }
-            for (int Index = 0; Index < _modeButtons.Count; Index++)
-            {
-                _modeButtons[Index].SetContentRotation(rotation);
-            }
-            for (int Index = 0; Index < _featureButtons.Count; Index++)
-            {
-                _featureButtons[Index].SetContentRotation(rotation);
-            }
-            for (int Index = 0; Index < _tabs.Count; Index++)
-            {
-                _tabs.ButtonAt(Index).SetContentRotation(rotation);
-            }
-            _settingsButton.SetContentRotation(rotation);
-            _closeButton.SetContentRotation(rotation);
-            for (int Index = 0; Index < _zoomSteps.Length; Index++)
-            {
-                _zoomSteps[Index].SetContentRotation(rotation);
-            }
-            _focusAuto.SetContentRotation(rotation);
-            _focusManual.SetContentRotation(rotation);
-            _shutter.SetContentRotation(rotation);
-            _zoom.SetContentRotation(rotation);
-            _focusDistance.SetContentRotation(rotation);
-            _aperture.SetContentRotation(rotation);
-            _exposure.SetContentRotation(rotation);
-            RotateAddedDrawers(rotation);
-        }
-
         private void TickButtons(CaptureMode mode, float deltaTime)
         {
             bool busy = mode.IsBusy(_camera);
@@ -402,6 +403,11 @@ namespace Basis.HandheldCameraSystem
             _focusDistance.Repaint();
             _aperture.Repaint();
             _exposure.Repaint();
+            // The first colours come while the screen is still being bound, before there is a question.
+            if (_question != null)
+            {
+                _question.Repaint();
+            }
             RefreshAddedDrawers(false);
         }
         private void TickMarker(CaptureMode mode, float deltaTime)
@@ -433,7 +439,8 @@ namespace Basis.HandheldCameraSystem
             bool running = mode.TryGetProgress(_camera, out float seconds, out float fraction), recording = running && mode.Records;
 
             // A countdown only reports whole seconds, so the ring runs down between them.
-            _ringFill = !running ? 0f : _ringFill <= 0f || mode.Records ? fraction : Mathf.MoveTowards(_ringFill, Mathf.Max(0f, fraction - RingTurnsPerSecond), RingTurnsPerSecond * deltaTime);
+            float turnsPerSecond = 1f / _camera.CountdownLength;
+            _ringFill = !running ? 0f : _ringFill <= 0f || mode.Records ? fraction : Mathf.MoveTowards(_ringFill, Mathf.Max(0f, fraction - turnsPerSecond), turnsPerSecond * deltaTime);
             _shutter.Tick(_theme, mode.Records, recording, mode.CanUsePrimary(_camera), _ringFill, deltaTime);
             if (_shownShots != _camera.ShotsTaken)
             {
@@ -446,7 +453,7 @@ namespace Basis.HandheldCameraSystem
                     _shotPreview.Play();
                 }
             }
-            bool clipRunning = _camera.IsVideoRecording || _camera.IsGifRecording;
+            bool clipRunning = _camera.IsVideoRecording || _camera.IsGifRecording || _camera.PhotogrammetryState == BasisCameraRecordingState.Recording;
             if (_clipRunning && !clipRunning)
             {
                 _backdrop.KeepPhoto();
@@ -456,6 +463,10 @@ namespace Basis.HandheldCameraSystem
             {
                 _shownClips = _camera.ClipsSaved;
                 _shotPreview.Play();
+                if (_camera.LastClipFolder != null)
+                {
+                    ShowMessage(BasisLocalization.Get("camera.gif.status.saved").Replace("{0}", Path.GetFileName(_camera.LastClipFolder)), HintSeconds);
+                }
             }
             SetLight(recording);
             TickStatus(mode, recording, seconds, deltaTime);
@@ -469,11 +480,19 @@ namespace Basis.HandheldCameraSystem
             switch (kind)
             {
                 case StatusKind.Recording:
-                    int whole = Mathf.CeilToInt(seconds);
+                    bool counts = mode.TryGetCount(_camera, out int count);
+                    int whole = counts ? count : Mathf.CeilToInt(seconds);
                     if (changed || whole != _shownSeconds)
                     {
                         _shownSeconds = whole;
-                        _status.Label.SetText("{0:00}:{1:00}", whole / 60, whole % 60);
+                        if (counts)
+                        {
+                            _status.Label.SetText("{0}", whole);
+                        }
+                        else
+                        {
+                            _status.Label.SetText("{0:00}:{1:00}", whole / 60, whole % 60);
+                        }
                         _status.Measure();
                     }
                     break;
@@ -545,6 +564,10 @@ namespace Basis.HandheldCameraSystem
             _tabs.ShowTab(ExposureTab, _exposureText, _sprites);
             TickAddedDrawers(deltaTime);
             _tabs.Tick(_theme, deltaTime);
+            if (_tabs.Current != FocusTab)
+            {
+                CloseApertureList();
+            }
 
             switch (_tabs.Current)
             {
@@ -554,10 +577,10 @@ namespace Basis.HandheldCameraSystem
                     {
                         _zoomSteps[Index].ApplyState(new FocusableButtonState { label = ZoomStepLabel(Index), isFocused = Mathf.Abs(fieldOfView - _zoomStepAngles[Index]) < 0.5f }, _sprites);
                     }
+                    _zoomParts.Place();
                     break;
                 case ExposureTab:
                     ShowSlider(_exposure, ui.ExposureIndex, stop, deltaTime);
-                    ShowExposureChoices();
                     _exposureContent.Tick(deltaTime);
                     break;
                 case FocusTab:
@@ -571,6 +594,7 @@ namespace Basis.HandheldCameraSystem
                         ShowSlider(_focusDistance, depthOfField.focusDistance.value, depthOfField.focusDistance.value, deltaTime);
                         ShowSlider(_aperture, depthOfField.aperture.value, depthOfField.aperture.value, deltaTime);
                     }
+                    TickFocusContent(deltaTime);
                     break;
             }
         }
@@ -684,12 +708,11 @@ namespace Basis.HandheldCameraSystem
         {
             RectTransform tip = (RectTransform)_tooltip.transform, source = (RectTransform)button.transform;
             Vector3 centre = transform.InverseTransformPoint(source.position);
-            bool onSide = Mathf.Abs(Mathf.DeltaAngle(0f, _targetAngle)) is > 45f and < 135f;
-            Vector2 half = onSide ? new Vector2(_tooltip.Height, _tooltip.Width) * 0.5f : new Vector2(_tooltip.Width, _tooltip.Height) * 0.5f;
+            Vector2 half = IsUpright ? new Vector2(_tooltip.Height, _tooltip.Width) * 0.5f : new Vector2(_tooltip.Width, _tooltip.Height) * 0.5f;
             Vector2 reach = source.rect.size * 0.5f + half + new Vector2(TooltipGap, TooltipGap);
             Vector2 offset = centre.x < -SideColumn ? new Vector2(reach.x, 0f) : centre.x > SideColumn ? new Vector2(-reach.x, 0f) : new Vector2(0f, reach.y);
             tip.localPosition = (Vector2)centre + offset;
-            tip.localRotation = Quaternion.Euler(0f, 0f, _targetAngle);
+            tip.localRotation = Quaternion.Euler(0f, 0f, _laidOut);
         }
 
         private void TickCountdown(float deltaTime)
@@ -763,19 +786,8 @@ namespace Basis.HandheldCameraSystem
                     return true;
                 }
             }
-            return IsOverAddedControl(screenPosition, eventCamera) || _shotPreview.IsVisible && RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_shotPreview.transform, screenPosition, eventCamera);
-        }
-
-        /// <summary>Turns icons and text upright. The controls stay where they are, as they do on a phone.</summary>
-        public void SetOrientation(BasisCameraOrientation orientation)
-        {
-            _targetAngle = orientation switch
-            {
-                BasisCameraOrientation.LandscapeFlipped => 180f,
-                BasisCameraOrientation.PortraitCW => -90f,
-                BasisCameraOrientation.PortraitCCW => 90f,
-                _ => 0f
-            };
+            // A press can come while the camera is still reading its settings, before the screen is bound.
+            return _question != null && _question.IsOpen && Covers((RectTransform)_question.transform, screenPosition, eventCamera) || IsOverAddedControl(screenPosition, eventCamera) || _shotPreview.IsVisible && RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_shotPreview.transform, screenPosition, eventCamera);
         }
     }
 }

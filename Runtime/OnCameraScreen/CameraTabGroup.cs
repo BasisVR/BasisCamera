@@ -20,9 +20,11 @@ namespace Basis.HandheldCameraSystem
         [SerializeField] private Tab[] _tabs = Array.Empty<Tab>();
 
         private bool _bound;
+        private float _laidOut, _turned, _shown = 1f;
 
         public int Current { get; private set; } = None;
         public int Count => _tabs.Length;
+        public CameraDrawer OpenDrawer => Current == None ? null : _tabs[Current].drawer;
         public FocusableButton ButtonAt(int index) => _tabs[index].button;
 
         public void Bind()
@@ -38,6 +40,22 @@ namespace Basis.HandheldCameraSystem
             }
         }
         private void Listen(Tab tab) => tab.button.onClick.AddListener(() => Toggle(tab.drawer));
+        /// <summary>The icons turn where they are, and each drawer as a whole. See <see cref="CameraDrawer.Turn"/>.</summary>
+        internal void Turn(float laidOut, float turned, float shown)
+        {
+            _laidOut = laidOut;
+            _turned = turned;
+            _shown = shown;
+            for (int Index = 0; Index < _tabs.Length; Index++)
+            {
+                Turn(_tabs[Index]);
+            }
+        }
+        private void Turn(Tab tab)
+        {
+            tab.button.SetContentRotation(Quaternion.Euler(0f, 0f, _turned));
+            tab.drawer.Turn(_laidOut, _turned, _shown);
+        }
         private void Toggle(CameraDrawer drawer)
         {
             int index = IndexOf(drawer);
@@ -60,6 +78,7 @@ namespace Basis.HandheldCameraSystem
             Tab tab = new Tab { button = button, drawer = drawer };
             Array.Resize(ref _tabs, _tabs.Length + 1);
             _tabs[_tabs.Length - 1] = tab;
+            Turn(tab);
             if (_bound)
             {
                 Listen(tab);

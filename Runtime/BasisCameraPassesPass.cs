@@ -9,7 +9,7 @@ public sealed class BasisCameraPassesPass : ScriptableRenderPass
 {
     public const int DepthShaderPass = 0, NormalsShaderPass = 1, MotionShaderPass = 2, MaskResolveShaderPass = 3;
     private static readonly int DepthRangeId = Shader.PropertyToID("_BasisPassDepthRange"), DataId = Shader.PropertyToID("_BasisPassData"), TargetSizeId = Shader.PropertyToID("_BasisPassTargetSize");
-    private static readonly int WorldToViewId = Shader.PropertyToID("_BasisPassWorldToView"), MaskTexelId = Shader.PropertyToID("_BasisPassMaskTexel");
+    private static readonly int WorldToViewId = Shader.PropertyToID("_BasisPassWorldToView"), MaskTexelId = Shader.PropertyToID("_BasisPassMaskTexel"), TurnId = Shader.PropertyToID("_BasisPassTurn");
     private static readonly ProfilingSampler Sampler = new ProfilingSampler("Basis Camera Passes");
     private static readonly string[] PassNames = { "Basis Camera Depth", "Basis Camera Normals", "Basis Camera Mask", "Basis Camera Motion" };
     private static readonly Vector4 Identity = new Vector4(1f, 1f, 0f, 0f);
@@ -23,12 +23,13 @@ public sealed class BasisCameraPassesPass : ScriptableRenderPass
     private float depthRange = BasisCameraPasses.DefaultDepthRange;
     private bool data;
     private Matrix4x4 worldToView = Matrix4x4.identity;
+    private Vector4 turn = BasisCameraUpright.DirectionTurn(0);
     public BasisCameraPassesPass()
     {
         renderPassEvent = RenderPassEvent.AfterRenderingTransparents;
         profilingSampler = Sampler;
     }
-    public BasisCameraPassSet Setup(Material material, Material maskMaterial, RenderTexture reference, RenderTexture[] targets, BasisCameraPassSet wanted, int subjectLayers, float depthRange, bool data, Quaternion cameraRotation)
+    public BasisCameraPassSet Setup(Material material, Material maskMaterial, RenderTexture reference, RenderTexture[] targets, BasisCameraPassSet wanted, int subjectLayers, float depthRange, bool data, Quaternion cameraRotation, int turns = 0)
     {
         this.material = material;
         this.maskMaterial = maskMaterial;
@@ -36,6 +37,7 @@ public sealed class BasisCameraPassesPass : ScriptableRenderPass
         this.depthRange = BasisCameraPasses.SanitizeDepthRange(depthRange);
         this.data = data;
         worldToView = BasisCameraPasses.ViewRotation(cameraRotation);
+        turn = BasisCameraUpright.DirectionTurn(turns);
 
         BasisCameraPassSet ready = BasisCameraPassSet.None;
         for (int Index = 0; Index < BasisCameraPasses.Count; Index++)
@@ -97,6 +99,7 @@ public sealed class BasisCameraPassesPass : ScriptableRenderPass
         material.SetFloat(DataId, data ? 1f : 0f);
         material.SetVector(TargetSizeId, new Vector4(sized.width, sized.height, 1f / sized.width, 1f / sized.height));
         material.SetMatrix(WorldToViewId, worldToView);
+        material.SetVector(TurnId, turn);
 
         if (Has(BasisCameraPass.Depth)) RecordBlit(renderGraph, BasisCameraPass.Depth, DepthShaderPass, resources.cameraDepthTexture, TextureHandle.nullHandle);
         if (Has(BasisCameraPass.Normals)) RecordBlit(renderGraph, BasisCameraPass.Normals, NormalsShaderPass, resources.cameraDepthTexture, resources.cameraNormalsTexture);

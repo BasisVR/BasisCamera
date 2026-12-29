@@ -32,10 +32,11 @@ namespace Basis.Cinematics
         public List<int> effects = new List<int>();
 
         public BasisCameraFollowSettings follow;
-        public BasisCameraOrbitSettings orbit;
+        public BasisCameraOrbitBefore orbit;
         public BasisCameraDollySettings dolly;
-        public BasisCameraFramingSettings framing;
+        public BasisCameraFramingBefore framing;
 
+        public BasisCameraTurnSettings turn;
         public BasisCameraLookAtSettings lookAt;
         public BasisCameraComposeSettings compose;
         public BasisCameraMatchSubjectSettings matchSubject;
@@ -65,10 +66,11 @@ namespace Basis.Cinematics
             rotationModifier = BasisCameraRotationModifier.Hold;
 
             follow = BasisCameraFollowSettings.Default;
-            orbit = BasisCameraOrbitSettings.Default;
+            orbit = BasisCameraOrbitBefore.Default;
             dolly = BasisCameraDollySettings.Default;
-            framing = BasisCameraFramingSettings.Default;
+            framing = default;
 
+            turn = BasisCameraTurnSettings.Default;
             lookAt = BasisCameraLookAtSettings.Default;
             compose = BasisCameraComposeSettings.Default;
             matchSubject = BasisCameraMatchSubjectSettings.Default;
@@ -98,8 +100,7 @@ namespace Basis.Cinematics
             BasisCameraModifiers.NeedsSubject(rotationModifier);
 
         public bool DrivesLens => HasEffect(BasisCameraEffectModifier.LensOverride) ||
-            HasEffect(BasisCameraEffectModifier.DollyZoom) ||
-            (positionModifier == BasisCameraPositionModifier.FrameSubject && framing.usesZoom);
+            HasEffect(BasisCameraEffectModifier.DollyZoom);
 
         public int EffectCount => effects?.Count ?? 0;
 
@@ -166,7 +167,8 @@ namespace Basis.Cinematics
         /// Drops values a file cannot be trusted to hold: an unknown enum, a duplicated or unknown
         /// effect, or a damp time a hand-edited file has made negative.
         /// </summary>
-        public const float MinFaceSmoothing = 0f, MaxFaceSmoothing = 5f, MinFaceDeadZone = 0f, MaxFaceDeadZone = 90f, MinFaceDelay = 0f, MaxFaceDelay = 5f;
+        public const float MinFaceSmoothing = 0f, MaxFaceSmoothing = 5f, MinFaceDeadZone = 0f, MaxFaceDeadZone = 90f, MinFaceDelay = 0f, MaxFaceDelay = 5f, MaxOrbitSpeed = 90f;
+        public const float MaxFreeDistance = 2f, MaxFreeAngle = 45f, MaxTurnSpeed = 360f;
 
         public void Sanitize()
         {
@@ -180,16 +182,41 @@ namespace Basis.Cinematics
             {
                 subject.modifier = BasisCameraSubjectModifier.FollowPlayer;
             }
-            if (!Enum.IsDefined(typeof(BasisCameraAimPoint), subject.aimPoint))
+            if (subject.aimPoint == BasisCameraAimPoint.Normal || !Enum.IsDefined(typeof(BasisCameraAimPoint), subject.aimPoint))
             {
-                subject.aimPoint = BasisCameraAimPoint.Normal;
+                subject.aimPoint = BasisCameraAimPoint.Head;
+            }
+            if (!Enum.IsDefined(typeof(BasisCameraFollowPoint), subject.followPoint))
+            {
+                subject.followPoint = BasisCameraFollowPoint.Body;
             }
             if (!Enum.IsDefined(typeof(BasisCameraFacing), subject.facing))
             {
                 subject.facing = BasisCameraFacing.Body;
             }
-            subject.framingRadius = Mathf.Max(0.05f, subject.framingRadius);
 
+            if ((int)positionModifier == FrameSubjectBefore)
+            {
+                positionModifier = BasisCameraPositionModifier.FollowSubject;
+                if (framing.directionOffset.sqrMagnitude > 0.01f)
+                {
+                    follow.positionOffset = framing.directionOffset;
+                }
+                follow.direction = framing.direction;
+                follow.bindingMode = framing.bindingMode;
+            }
+            framing = default;
+            if ((int)positionModifier == OrbitBefore)
+            {
+                positionModifier = BasisCameraPositionModifier.FollowSubject;
+                if (orbit.Offset.sqrMagnitude > 0.01f)
+                {
+                    follow.positionOffset = orbit.Offset;
+                }
+                follow.direction = BasisCameraDamping.NormalizeAngle(orbit.heading);
+                follow.bindingMode = orbit.followSubjectHeading ? BasisCameraBindingMode.SubjectYaw : BasisCameraBindingMode.WorldSpace;
+            }
+            orbit = BasisCameraOrbitBefore.Default;
             if (!Enum.IsDefined(typeof(BasisCameraPositionModifier), positionModifier))
             {
                 positionModifier = BasisCameraPositionModifier.FreeFly;
@@ -241,22 +268,19 @@ namespace Basis.Cinematics
                 follow.bindingMode = BasisCameraBindingMode.SubjectYaw;
             }
             follow.direction = ClampDirection(follow.direction);
-            framing.direction = ClampDirection(framing.direction);
+            follow.orbitSpeed = float.IsNaN(follow.orbitSpeed) ? 0f : Mathf.Clamp(follow.orbitSpeed, -MaxOrbitSpeed, MaxOrbitSpeed);
             follow.lateralTracking = Mathf.Clamp01(follow.lateralTracking);
             follow.teleportDistance = Mathf.Max(0.1f, follow.teleportDistance);
             follow.faceSmoothing = Mathf.Clamp(follow.faceSmoothing, MinFaceSmoothing, MaxFaceSmoothing);
             follow.faceDeadZone = Mathf.Clamp(follow.faceDeadZone, MinFaceDeadZone, MaxFaceDeadZone);
             follow.faceDelay = Mathf.Clamp(follow.faceDelay, MinFaceDelay, MaxFaceDelay);
-
-            framing.damping = ClampDamping(framing.damping);
-            if (!Enum.IsDefined(typeof(BasisCameraBindingMode), framing.bindingMode))
-            {
-                framing.bindingMode = BasisCameraBindingMode.SubjectYaw;
-            }
-            framing.screenFraction = Mathf.Clamp(framing.screenFraction, 0.05f, 1f);
-            framing.minDistance = Mathf.Max(0.05f, framing.minDistance);
-            framing.maxDistance = Mathf.Max(framing.minDistance, framing.maxDistance);
-            framing.teleportDistance = Mathf.Max(0.1f, framing.teleportDistance);
+            follow.distanceChange = Mathf.Clamp01(follow.distanceChange);
+            follow.moveStyle = Known(follow.moveStyle);
+            follow.freeDistance = Within(follow.freeDistance, MaxFreeDistance);
+            follow.bounce = Within(follow.bounce, 1f);
+            turn.style = Known(turn.style);
+            turn.freeAngle = Within(turn.freeAngle, MaxFreeAngle);
+            turn.maxSpeed = Within(turn.maxSpeed, MaxTurnSpeed);
 
             dolly.damping = Mathf.Max(0f, dolly.damping);
             if (!Enum.IsDefined(typeof(BasisCameraDollyMode), dolly.mode))
@@ -282,6 +306,11 @@ namespace Basis.Cinematics
             {
                 shake.profile = BasisCameraNoiseProfile.Handheld;
             }
+            if (lookAt.noPanning || !Enum.IsDefined(typeof(BasisCameraPanning), lookAt.panning))
+            {
+                lookAt.panning = lookAt.noPanning ? BasisCameraPanning.Off : BasisCameraPanning.Both;
+                lookAt.noPanning = false;
+            }
             lookAt.damping = ClampDamping(lookAt.damping);
             lookAt.softness = Mathf.Clamp01(lookAt.softness);
             matchSubject.damping = ClampDamping(matchSubject.damping);
@@ -298,10 +327,6 @@ namespace Basis.Cinematics
             lens.fov = Mathf.Clamp(lens.fov, 5f, 120f);
             lens.damping = Mathf.Max(0f, lens.damping);
 
-            orbit.headingDamping = Mathf.Max(0f, orbit.headingDamping);
-            orbit.verticalDamping = Mathf.Max(0f, orbit.verticalDamping);
-            orbit.verticalAxis = Mathf.Clamp01(orbit.verticalAxis);
-
             steady.smoothing = Mathf.Max(0f, steady.smoothing);
             steady.verticalDeadZone = Mathf.Max(0f, steady.verticalDeadZone);
 
@@ -314,6 +339,22 @@ namespace Basis.Cinematics
             rigWeight.responsiveness = Mathf.Clamp(rigWeight.responsiveness, 0.2f, 20f);
             rigWeight.bounce = Mathf.Clamp01(rigWeight.bounce);
         }
+
+        private static BasisCameraMoveStyle Known(BasisCameraMoveStyle style) => Enum.IsDefined(typeof(BasisCameraMoveStyle), style) ? style : BasisCameraMoveStyle.Simple;
+        private static float Within(float value, float most) => float.IsNaN(value) ? 0f : Mathf.Clamp(value, 0f, most);
+
+        /// <summary>The camera moved and turned like this before there was a choice.</summary>
+        public void UseSimpleStyles()
+        {
+            follow.moveStyle = BasisCameraMoveStyle.Simple;
+            follow.freeDistance = BasisCameraFollowSettings.Default.freeDistance;
+            follow.bounce = BasisCameraFollowSettings.Default.bounce;
+            turn = BasisCameraTurnSettings.Default;
+            turn.style = BasisCameraMoveStyle.Simple;
+        }
+
+        /// <summary>The aim itself swings past the mark, so the Camera Weight effect has nothing to add.</summary>
+        public bool TurnsWithWeight => turn.style == BasisCameraMoveStyle.Weighted && BasisCameraModeSmoothing.HasAim(rotationModifier);
 
         private static Vector3 ClampDamping(Vector3 damping)
             => new Vector3(Mathf.Max(0f, damping.x), Mathf.Max(0f, damping.y), Mathf.Max(0f, damping.z));
@@ -349,6 +390,7 @@ namespace Basis.Cinematics
             dolly = source.dolly;
             framing = source.framing;
 
+            turn = source.turn;
             lookAt = source.lookAt;
             compose = source.compose;
             matchSubject = source.matchSubject;
@@ -406,9 +448,8 @@ namespace Basis.Cinematics
             }
 
             return MatchesFollow(a.follow, b.follow)
-                && MatchesFraming(a.framing, b.framing)
+                && MatchesTurn(a.turn, b.turn)
                 && MatchesDolly(a.dolly, b.dolly)
-                && MatchesOrbit(a.orbit, b.orbit)
                 && MatchesLookAt(a.lookAt, b.lookAt)
                 && MatchesCompose(a.compose, b.compose)
                 && MatchesMatchSubject(a.matchSubject, b.matchSubject)
@@ -433,24 +474,8 @@ namespace Basis.Cinematics
         /// <summary>The angle the fitted position modifier stands at around its subject, in degrees.</summary>
         public float Direction
         {
-            get
-            {
-                switch (positionModifier)
-                {
-                    case BasisCameraPositionModifier.Orbit: return orbit.heading;
-                    case BasisCameraPositionModifier.FrameSubject: return framing.direction;
-                    default: return follow.direction;
-                }
-            }
-            set
-            {
-                switch (positionModifier)
-                {
-                    case BasisCameraPositionModifier.Orbit: orbit.heading = value; break;
-                    case BasisCameraPositionModifier.FrameSubject: framing.direction = value; break;
-                    default: follow.direction = value; break;
-                }
-            }
+            get => follow.direction;
+            set => follow.direction = value;
         }
 
         /// <summary>Whether the fitted position modifier stands at an angle that can be picked: Keep Current Side has none of its own.</summary>
@@ -460,8 +485,6 @@ namespace Basis.Cinematics
             {
                 switch (positionModifier)
                 {
-                    case BasisCameraPositionModifier.Orbit: return true;
-                    case BasisCameraPositionModifier.FrameSubject: return framing.bindingMode != BasisCameraBindingMode.SimpleFollow;
                     case BasisCameraPositionModifier.FollowSubject: return follow.bindingMode != BasisCameraBindingMode.SimpleFollow;
                     default: return false;
                 }
@@ -475,8 +498,6 @@ namespace Basis.Cinematics
             {
                 switch (positionModifier)
                 {
-                    case BasisCameraPositionModifier.Orbit: return orbit.followSubjectHeading;
-                    case BasisCameraPositionModifier.FrameSubject: return framing.bindingMode == BasisCameraBindingMode.SubjectYaw || framing.bindingMode == BasisCameraBindingMode.FaceSubject;
                     case BasisCameraPositionModifier.FollowSubject: return follow.bindingMode == BasisCameraBindingMode.SubjectYaw || follow.bindingMode == BasisCameraBindingMode.FaceSubject;
                     default: return false;
                 }
@@ -486,9 +507,9 @@ namespace Basis.Cinematics
         private static bool Near(Vector3 a, Vector3 b) => Near(a.x, b.x) && Near(a.y, b.y) && Near(a.z, b.z);
 
         private static bool MatchesSubject(in BasisCameraSubjectSettings a, in BasisCameraSubjectSettings b)
-            => a.modifier == b.modifier && a.aimPoint == b.aimPoint && a.facing == b.facing && a.anchorToBody == b.anchorToBody &&
+            => a.modifier == b.modifier && a.aimPoint == b.aimPoint && a.facing == b.facing && a.followPoint == b.followPoint &&
                a.groupIncludesLocal == b.groupIncludesLocal &&
-               Near(a.aimHeightOffset, b.aimHeightOffset) && Near(a.framingRadius, b.framingRadius) &&
+               Near(a.aimHeightOffset, b.aimHeightOffset) &&
                Near(a.fixedPoint, b.fixedPoint);
 
         private static bool MatchesFollow(in BasisCameraFollowSettings a, in BasisCameraFollowSettings b)
@@ -496,13 +517,12 @@ namespace Basis.Cinematics
                Near(a.damping, b.damping) && Near(a.lateralTracking, b.lateralTracking) &&
                Near(a.teleportDistance, b.teleportDistance) && Near(a.faceSmoothing, b.faceSmoothing) &&
                Near(a.faceDeadZone, b.faceDeadZone) && Near(a.faceDelay, b.faceDelay) &&
-               Near(a.direction, b.direction);
+               Near(a.distanceChange, b.distanceChange) &&
+               a.moveStyle == b.moveStyle && Near(a.freeDistance, b.freeDistance) && Near(a.bounce, b.bounce) &&
+               Near(a.direction, b.direction) && Near(a.orbitSpeed, b.orbitSpeed);
 
-        private static bool MatchesFraming(in BasisCameraFramingSettings a, in BasisCameraFramingSettings b)
-            => Near(a.directionOffset, b.directionOffset) && Near(a.direction, b.direction) && a.bindingMode == b.bindingMode &&
-               Near(a.damping, b.damping) && Near(a.screenFraction, b.screenFraction) &&
-               Near(a.minDistance, b.minDistance) && Near(a.maxDistance, b.maxDistance) &&
-               a.usesZoom == b.usesZoom && Near(a.teleportDistance, b.teleportDistance);
+        private static bool MatchesTurn(in BasisCameraTurnSettings a, in BasisCameraTurnSettings b)
+            => a.style == b.style && Near(a.freeAngle, b.freeAngle) && Near(a.maxSpeed, b.maxSpeed);
 
         private static bool MatchesDolly(in BasisCameraDollySettings a, in BasisCameraDollySettings b)
             => Near(a.position, b.position) && a.mode == b.mode && a.playing == b.playing &&
@@ -512,16 +532,8 @@ namespace Basis.Cinematics
                a.easeIn == b.easeIn && a.easeOut == b.easeOut &&
                Near(a.easeInPortion, b.easeInPortion) && Near(a.easeOutPortion, b.easeOutPortion);
 
-        private static bool MatchesOrbit(in BasisCameraOrbitSettings a, in BasisCameraOrbitSettings b)
-            => Near(a.top.height, b.top.height) && Near(a.top.radius, b.top.radius) &&
-               Near(a.middle.height, b.middle.height) && Near(a.middle.radius, b.middle.radius) &&
-               Near(a.bottom.height, b.bottom.height) && Near(a.bottom.radius, b.bottom.radius) &&
-               Near(a.verticalAxis, b.verticalAxis) && Near(a.heading, b.heading) &&
-               Near(a.headingDamping, b.headingDamping) && Near(a.verticalDamping, b.verticalDamping) &&
-               a.followSubjectHeading == b.followSubjectHeading;
-
         private static bool MatchesLookAt(in BasisCameraLookAtSettings a, in BasisCameraLookAtSettings b)
-            => Near(a.rotationOffset, b.rotationOffset) && Near(a.damping, b.damping) && Near(a.softness, b.softness);
+            => Near(a.rotationOffset, b.rotationOffset) && Near(a.damping, b.damping) && Near(a.softness, b.softness) && a.panning == b.panning;
 
         private static bool MatchesCompose(in BasisCameraComposeSettings a, in BasisCameraComposeSettings b)
             => Near(a.composer.screenX, b.composer.screenX) && Near(a.composer.screenY, b.composer.screenY) &&
@@ -537,7 +549,19 @@ namespace Basis.Cinematics
         /// <summary>What the rotation slot held for the soft look at in files saved before it became a setting of Look At Subject.</summary>
         private const int SoftLookAtBeforeSoftness = 2;
 
+        /// <summary>What the position slot held for Hold Subject Size, before it was taken out. It is Follow Subject from the same side now.</summary>
+        private const int FrameSubjectBefore = 4;
+
+        /// <summary>The same for Orbit: Follow Subject, standing where it stood.</summary>
+        private const int OrbitBefore = 2;
+
         /// <summary>Whether the aim lets its subject drift: Look At Subject with any softness.</summary>
+        /// <summary>Some of the aim, or all of it, cannot be turned away by hand.</summary>
+        public bool HoldsAim => lookAt.panning != BasisCameraPanning.Both && LooksAtSomething;
+        public bool PansAcross => !HoldsAim || lookAt.panning == BasisCameraPanning.Horizontal;
+        public bool PansUpAndDown => !HoldsAim || lookAt.panning == BasisCameraPanning.Vertical;
+        public bool LooksAtSomething => rotationModifier == BasisCameraRotationModifier.LookAtSubject || rotationModifier == BasisCameraRotationModifier.LookAtAnchor;
+
         public bool AimsSoftly => rotationModifier == BasisCameraRotationModifier.LookAtSubject && lookAt.softness > 0f;
 
         /// <summary>

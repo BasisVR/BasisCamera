@@ -35,8 +35,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _photogrammetryPathSection = PanelSectionToggle.CreateNewEntry(parent);
             _photogrammetryPathGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _photogrammetryPathSection, parent, BasisLocalization.Get("camera.photogrammetryPath"), false);
-            RectTransform content = _photogrammetryPathGroup.ContentParent;
+            DeferRows(_photogrammetryPathSection, _photogrammetryPathGroup, BuildPhotogrammetryPathRows);
+        }
 
+        private void BuildPhotogrammetryPathRows(RectTransform content)
+        {
             RectTransform recordRow = PanelElementDescriptor.BuildActionRow(content, "CameraPhotogrammetryPathRecordRow");
             _photogrammetryPathRecordButton = PanelButton.CreateNew(recordRow);
             _photogrammetryPathRecordButton.Descriptor.SetTitle(BasisLocalization.Get("camera.photogrammetryPath.record"));
@@ -46,6 +49,7 @@ namespace Basis.BasisUI.HandHeldCamera
 
             RectTransform clearRow = PanelElementDescriptor.BuildActionRow(content, "CameraPhotogrammetryPathClearRow");
             _photogrammetryPathClearButton = PanelButton.CreateNew(clearRow);
+            Basis.Scripts.UI.BasisExactClick.Mark(_photogrammetryPathClearButton);
             _photogrammetryPathClearButton.Descriptor.SetTitle(BasisLocalization.Get("camera.photogrammetryPath.clear"));
             _photogrammetryPathClearButton.OnClicked += OnPhotogrammetryPathClearClicked;
 

@@ -106,9 +106,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelElementDescriptor _grainGroup;
         private PanelElementDescriptor _lensEffectsGroup;
         private PanelElementDescriptor _motionBlurGroup;
-#if Basis_VOLUMETRIC_SUPPORTED
         private PanelElementDescriptor _fogGroup;
-#endif
         private PanelElementDescriptor _outputGroup;
         private PanelElementDescriptor _actionGroup;
         private PanelElementDescriptor _handlingGroup;
@@ -125,9 +123,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelSectionToggle _grainSection;
         private PanelSectionToggle _lensEffectsSection;
         private PanelSectionToggle _motionBlurSection;
-#if Basis_VOLUMETRIC_SUPPORTED
         private PanelSectionToggle _fogSection;
-#endif
         private PanelSectionToggle _outputSection;
         private PanelSectionToggle _followSection;
         private PanelSectionToggle _actionSection;
@@ -136,7 +132,9 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelElementDescriptor _layersGroup;
         private PanelSectionToggle _layersSection;
         private readonly Dictionary<int, PanelToggle> _layerToggles = new Dictionary<int, PanelToggle>();
+        private PanelToggle _namePlatesToggle;
         private int _lastLayers;
+        private bool _lastNamePlates;
         private bool? _lastAutoBrightness;
         private float _lastAutoBrightnessTarget = float.NaN;
         private int _lastAutoBrightnessMetering = -1;
@@ -178,6 +176,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelToggle _dofEnabledToggle;
         private PanelDropdown _dofModeDropdown;
         private PanelSlider _apertureSlider;
+        private PanelDropdown _apertureModeDropdown;
         private PanelSlider _focusSlider;
         private PanelSlider _dofFocalLengthSlider;
         private PanelSlider _dofBladeCountSlider;
@@ -232,6 +231,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelElementDescriptor _followGroup;
         private PanelDropdown _followMarkerDropdown;
         private PanelDropdown _puckSharingDropdown;
+        private PanelSlider _grabSmoothingSlider;
         private PanelSlider _markerScaleSlider;
         private PanelToggle _puckPreviewToggle;
         private PanelDropdown _followTargetDropdown;
@@ -246,17 +246,20 @@ namespace Basis.BasisUI.HandHeldCamera
 
         /// <summary>Whether the target dropdown has ever been given its entries. See RefreshFollowTargets.</summary>
         private bool _followTargetsBuilt;
+        private BasisCameraFollowRoster _followRoster;
+        private int _followRosterVersion;
         private PanelDropdown _focusModeDropdown;
-        private PanelToggle _followPlayspaceToggle;
+        private PanelDropdown _followPointDropdown;
         private PanelDropdown _aimPointDropdown;
         private PanelSlider _followLookAtHeightSlider;
-        private PanelSlider _subjectRadiusSlider;
         private PanelToggle _targetGroupToggle;
 
         private PanelDropdown _resolutionDropdown;
         private PanelDropdown _formatDropdown;
         private PanelToggle _flyToggle;
         private PanelToggle _flyOnMenuToggle;
+        private PanelToggle _showPhotogrammetryToggle;
+        private PanelToggle _showSceneCaptureToggle;
         private PanelSlider _flySpeedSlider;
         private PanelSlider _flyClimbSpeedSlider;
         private PanelSlider _flyFastMultiplierSlider;
@@ -331,6 +334,8 @@ namespace Basis.BasisUI.HandHeldCamera
         private bool? _lastDirectToScreen;
         private string _lastDirectToScreenDescription;
         private PanelDropdown _directToScreenFitDropdown;
+        private PanelDropdown _directToScreenResolutionDropdown;
+        private string _lastDirectToScreenResolutionKey;
         private PanelDropdown _directToScreenDisplayDropdown;
         private int _directToScreenDisplayEntryCount;
         private int? _lastDirectToScreenDisplay;
@@ -354,6 +359,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private float _lastVignette = float.NaN;
         private float _lastFilmGrain = float.NaN;
         private float _lastAperture = float.NaN;
+        private int _lastApertureMode = -1;
         private float _lastFocus = float.NaN;
         private bool? _lastDofEnabled;
         private bool? _lastSelfie;
@@ -460,6 +466,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _pageContents.Clear();
             _searches.Clear();
             _searchTabKeys.Clear();
+            _tabs.Clear();
 
             BuildNavigationColumn(_navColumn);
 
@@ -480,6 +487,9 @@ namespace Basis.BasisUI.HandHeldCamera
             {
                 _bodyPageContent = content;
                 BuildBodySection(content);
+
+                BuildEffectsSection(content);
+                PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_effectsSection, _effectsGroup, false, OnSectionExpanded);
 
                 BuildLensGroup(content);
                 PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_lensSection, _lensGroup, true, OnSectionExpanded);
@@ -514,14 +524,6 @@ namespace Basis.BasisUI.HandHeldCamera
                 BuildLensEffectsGroup(content);
                 PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_lensEffectsSection, _lensEffectsGroup, false, OnSectionExpanded);
 
-                BuildMotionBlurGroup(content);
-                PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_motionBlurSection, _motionBlurGroup, false, OnSectionExpanded);
-
-#if Basis_VOLUMETRIC_SUPPORTED
-                BuildFogGroup(content);
-                PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_fogSection, _fogGroup, false, OnSectionExpanded);
-#endif
-
                 BuildLayersGroup(content);
                 PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_layersSection, _layersGroup, false, OnSectionExpanded);
 
@@ -531,7 +533,16 @@ namespace Basis.BasisUI.HandHeldCamera
                 BuildRenderPassesGroup(content);
                 PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_passesSection, _passesGroup, false, OnSectionExpanded);
 
+                BuildMotionBlurGroup(content);
+                PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_motionBlurSection, _motionBlurGroup, false, OnSectionExpanded);
+
+                BuildFogGroup(content);
+                PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_fogSection, _fogGroup, false, OnSectionExpanded);
+
 #if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
+                BuildReflectionsGroup(content);
+                PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_reflectionsSection, _reflectionsGroup, false, OnSectionExpanded);
+
                 BuildGlobalIlluminationGroup(content);
                 PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_giSection, _giGroup, false, OnSectionExpanded);
 #endif
@@ -588,14 +599,23 @@ namespace Basis.BasisUI.HandHeldCamera
             AddTab("camera.tab.effects", BuildEffectSections);
             BuildAddedTabs();
 
-            MakeSlidersLive((RectTransform)_tabGroup.transform);
-            AssignSliderResetDefaults();
-
-            RebuildSelector();
-
-            if (_lastTabIndex > 0 && _lastTabIndex < _tabGroup.SelectionButtons.Count)
+            HoldLayout();
+            try
             {
-                _tabGroup.SelectionButtons[_lastTabIndex]?.OnClicked?.Invoke();
+                if (_lastTabIndex > 0 && _lastTabIndex < _tabGroup.SelectionButtons.Count)
+                {
+                    _tabGroup.SelectionButtons[_lastTabIndex]?.OnClicked?.Invoke();
+                }
+                else
+                {
+                    OnTabShown(0);
+                }
+                BuildTabsWithAddedSections();
+                RebuildSelector();
+            }
+            finally
+            {
+                ReleaseLayout();
             }
 
             BasisDeviceManagement.OnBootModeChanged -= OnBootModeChanged;
@@ -662,9 +682,8 @@ namespace Basis.BasisUI.HandHeldCamera
         }
 
         /// <summary>
-        /// Builds one tab and files it under the left-hand navigation. The page is populated before
-        /// it is handed to the group, so every row is instantiated while the page is still active and
-        /// its deferred Awake cannot come back later and overwrite the titles set here.
+        /// Files one tab under the left-hand navigation. Its page starts empty and gets its rows from
+        /// <see cref="EnsureTabBuilt"/> the first time it is shown or searched.
         /// </summary>
         private void AddTab(string tabKey, Action<RectTransform> build)
         {
@@ -677,18 +696,8 @@ namespace Basis.BasisUI.HandHeldCamera
             ClampScrollViewport(content);
             string scope = "camera/" + tabKey;
 
-            BasisMenuStateMemory.BeginScope(scope);
-            try
-            {
-                build(content);
-                BuildAddedSections(tabKey, content);
-            }
-            finally
-            {
-                BasisMenuStateMemory.EndScope();
-            }
-
             int index = _tabGroup.Pages.Count;
+            _tabs.Add(new CameraTab(tabKey, scope, build));
             _pageContents.Add(content);
 
             // Headless: this page is searched from the panel header's Search button, so it keeps its
@@ -696,7 +705,6 @@ namespace Basis.BasisUI.HandHeldCamera
             _searches.Add(BasisPanelSearch.AttachHeadless(content, page));
             _searchTabKeys.Add(tabKey);
 
-            PanelScrollMemory.Attach(content, scope);
             _tabGroup.AddTab(CameraText.Of(tabKey), () => OnTabShown(index), page);
         }
 
@@ -736,10 +744,11 @@ namespace Basis.BasisUI.HandHeldCamera
         /// </summary>
         private void CollectSearchResults(string query, List<BasisPanelSearchResult> results)
         {
+            StartBuildingRemainingRows(query);
             for (int Index = 0; Index < _searches.Count; Index++)
             {
                 BasisPanelSearch search = _searches[Index];
-                if (search == null) continue;
+                if (search == null || !_tabs[Index].FullyBuilt) continue;
 
                 search.Prepare();
                 search.CollectHits(query, _searchHits);
@@ -770,7 +779,11 @@ namespace Basis.BasisUI.HandHeldCamera
         /// </summary>
         private void OpenSearchResult(int tabIndex, PanelSectionToggle section, string title)
         {
-            if (_tabGroup != null) _tabGroup.SetValue(tabIndex);
+            if (_tabGroup != null)
+            {
+                PrepareTabForShow(tabIndex);
+                _tabGroup.SetValue(tabIndex);
+            }
             if (section != null) section.SetExpanded(true);
 
             if (tabIndex >= 0 && tabIndex < _searches.Count) _searches[tabIndex]?.ScrollTo(title);
@@ -779,6 +792,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private void OnTabShown(int index)
         {
             _lastTabIndex = index;
+            PrepareTabForShow(index);
         }
 
         private BasisPanelSearch ActiveSearch()
@@ -810,7 +824,7 @@ namespace Basis.BasisUI.HandHeldCamera
         /// SetValueWithoutNotify, so it cannot feed back into this listener.
         /// </para>
         /// </summary>
-        private static void MakeSlidersLive(RectTransform page)
+        private void MakeSlidersLive(RectTransform page)
         {
             if (page == null) return;
 
@@ -818,7 +832,7 @@ namespace Basis.BasisUI.HandHeldCamera
             for (int Index = 0; Index < sliders.Length; Index++)
             {
                 PanelSlider slider = sliders[Index];
-                if (slider == null || slider.SliderComponent == null) continue;
+                if (slider == null || slider.SliderComponent == null || !_liveSliders.Add(slider)) continue;
                 // Read the callback at invoke time, not now — the Build methods assign
                 // OnValueChanged after the slider is created.
                 slider.SliderComponent.onValueChanged.AddListener(value => slider.OnValueChanged?.Invoke(value));
@@ -854,6 +868,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _zoomStabMinSlider?.SetResetDefault(defaults.zoomStabilizationMinScale);
             _zoomStabMaxSlider?.SetResetDefault(defaults.zoomStabilizationMaxScale);
             _apertureSlider?.SetResetDefault(defaults.depthAperture);
+            _apertureModeDropdown?.SetResetDefault(BasisCameraAperture.ModeKeys[defaults.apertureMode]);
             _focusSlider?.SetResetDefault(defaults.depthFocusDistance);
             _dofFocalLengthSlider?.SetResetDefault(defaults.dofFocalLength);
             _dofBladeCountSlider?.SetResetDefault(defaults.dofBladeCount);
@@ -878,7 +893,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _vignetteSmoothnessSlider?.SetResetDefault(defaults.vignetteSmoothness * 100f);
             _paniniSlider?.SetResetDefault(defaults.paniniDistance * 100f);
             _paniniCropSlider?.SetResetDefault(defaults.paniniCropToFit * 100f);
-            _motionBlurSlider?.SetResetDefault(defaults.motionBlurIntensity * 100f);
+            _motionBlurSlider?.SetResetDefault(_activeCamera != null ? _activeCamera.MotionBlurStandard : 50f);
             _motionBlurClampSlider?.SetResetDefault(defaults.motionBlurClamp * 100f);
 #if Basis_VOLUMETRIC_SUPPORTED
             _fogSlider?.SetResetDefault(defaults.VolumetricFogVolumedensity);
@@ -923,7 +938,6 @@ namespace Basis.BasisUI.HandHeldCamera
             _aimPitchSlider?.SetResetDefault(defaults.modifiers.lookAt.rotationOffset.x);
             _markerScaleSlider?.SetResetDefault(defaults.detachedMarkerScale * 100f);
             _followLookAtHeightSlider?.SetResetDefault(defaults.modifiers.subject.aimHeightOffset);
-            _subjectRadiusSlider?.SetResetDefault(defaults.modifiers.subject.framingRadius);
             _followLateralSlider?.SetResetDefault(defaults.modifiers.follow.lateralTracking);
             _steadySmoothingSlider?.SetResetDefault(defaults.modifiers.steady.smoothing);
             _steadyDeadZoneSlider?.SetResetDefault(defaults.modifiers.steady.verticalDeadZone);
@@ -956,6 +970,9 @@ namespace Basis.BasisUI.HandHeldCamera
                     camera.HandHeld.ResetSettings();
                     BasisSettingsDefaults.LimitHandHeldCameraRate.ResetToDefault();
                     BasisSettingsDefaults.HandHeldCameraRenderHz.ResetToDefault();
+                    BasisSettingsDefaults.GrabbedCameraSmoothing.ResetToDefault();
+                    BasisSettingsDefaults.ShowPhotogrammetryButton.ResetToDefault();
+                    BasisSettingsDefaults.ShowSceneCaptureButton.ResetToDefault();
                     BasisMainMenu.Close();
                     BasisMainMenu.OpenWithProvider(StaticTitle);
                 });
@@ -991,6 +1008,7 @@ namespace Basis.BasisUI.HandHeldCamera
             ClearPhotogrammetryPathReferences();
             ClearRenderPassReferences();
             ClearAddedSections();
+            ClearBuildState();
             _panel = null;
             _tabGroup = null;
             _navColumn = null;
@@ -1016,9 +1034,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _grainGroup = null;
             _lensEffectsGroup = null;
             _motionBlurGroup = null;
-#if Basis_VOLUMETRIC_SUPPORTED
             _fogGroup = null;
-#endif
             _outputGroup = null;
             _handlingGroup = null;
             _streamGroup = null;
@@ -1038,6 +1054,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _contrastSlider = null;
             _saturationSlider = null;
             _apertureSlider = null;
+            _apertureModeDropdown = null;
             _focusSlider = null;
             _dofEnabledToggle = null;
             _dofModeDropdown = null;
@@ -1147,9 +1164,9 @@ namespace Basis.BasisUI.HandHeldCamera
             _grainSection = null;
             _lensEffectsSection = null;
             _motionBlurSection = null;
-#if Basis_VOLUMETRIC_SUPPORTED
             _fogSection = null;
-#endif
+            ForgetEffectUseRows();
+            ClearEffectsReferences();
 #if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
             _giSection = null;
             _giGroup = null;
@@ -1181,19 +1198,21 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastRenderRateHz = float.NaN;
             _followMarkerDropdown = null;
             _puckSharingDropdown = null;
+            _grabSmoothingSlider = null;
             _markerScaleSlider = null;
             _lastMarkerScale = float.NaN;
             _puckPreviewToggle = null;
             _lastPuckPreview = null;
-            _followPlayspaceToggle = null;
+            _followPointDropdown = null;
             _aimPointDropdown = null;
             _followLookAtHeightSlider = null;
-            _subjectRadiusSlider = null;
             _targetGroupToggle = null;
             _resolutionDropdown = null;
             _formatDropdown = null;
             _flyToggle = null;
             _flyOnMenuToggle = null;
+            _showPhotogrammetryToggle = null;
+            _showSceneCaptureToggle = null;
             _flySpeedSlider = null;
             _flyClimbSpeedSlider = null;
             _flyFastMultiplierSlider = null;
@@ -1271,6 +1290,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastVignette = float.NaN;
             _lastFilmGrain = float.NaN;
             _lastAperture = float.NaN;
+            _lastApertureMode = -1;
             _lastFocus = float.NaN;
             _lastDofEnabled = null;
             _capture360Toggle = null;
@@ -1281,6 +1301,9 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastRevealPhotoInteractable = null;
             _audioListenerToggle = null;
             _selfieToggle = null;
+            ForgetRotateRow();
+            ForgetUprightRows();
+            ForgetTimeRows();
             _hideCameraToggle = null;
             _closeHidesToggle = null;
             _videoOutputToggle = null;
@@ -1303,6 +1326,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastDirectToScreen = null;
             _lastDirectToScreenDescription = null;
             _lastDirectToScreenFitKey = null;
+            _lastDirectToScreenResolutionKey = null;
             _lastDirectToScreenFitShown = null;
             _directToScreenDisplayEntryCount = 0;
             _lastDirectToScreenDisplay = null;
@@ -1520,8 +1544,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _dofSection = PanelSectionToggle.CreateNewEntry(parent);
             _dofGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _dofSection, parent, BasisLocalization.Get("camera.depthOfField"), false);
-            RectTransform content = _dofGroup.ContentParent;
+            DeferRows(_dofSection, _dofGroup, BuildDofRows);
+        }
 
+        private void BuildDofRows(RectTransform content)
+        {
             // The same switch the camera prop carries on its own HUD, and the master for
             // everything under it: with the effect off, none of the controls below do anything.
             _dofEnabledToggle = PanelToggle.CreateNewEntry(content);
@@ -1568,6 +1595,19 @@ namespace Basis.BasisUI.HandHeldCamera
                 BasisLocalization.Get("camera.aperture"), BasisHandHeldCameraUI.MinAperture, BasisHandHeldCameraUI.MaxAperture, false, 2, ValueDisplayMode.Raw));
             _apertureSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.aperture.description"));
             _apertureSlider.OnValueChanged = v => _activeCamera?.HandHeld.ChangeAperture(v);
+
+            _apertureModeDropdown = PanelDropdown.CreateNewEntry(content);
+            _apertureModeDropdown.Descriptor.SetTitle(BasisLocalization.Get(BasisCameraAperture.TitleKey));
+            _apertureModeDropdown.Descriptor.SetTooltip(BasisLocalization.Get(BasisCameraAperture.TitleKey + ".description"));
+            _apertureModeDropdown.AssignLocalizedEntries(new List<string>(BasisCameraAperture.ModeKeys), new List<string>(BasisCameraAperture.ModeKeys));
+            _apertureModeDropdown.OnValueChanged = _ =>
+            {
+                if (_activeCamera == null || _apertureModeDropdown == null || _apertureModeDropdown.Index < 0)
+                {
+                    return;
+                }
+                _activeCamera.SetApertureMode((BasisCameraApertureMode)_apertureModeDropdown.Index);
+            };
 
             _dofFocalLengthSlider = PanelSlider.CreateNew(content);
             _dofFocalLengthSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
@@ -1702,8 +1742,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _exposureSection = PanelSectionToggle.CreateNewEntry(parent);
             _exposureGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _exposureSection, parent, BasisLocalization.Get("camera.exposure"), false);
-            RectTransform content = _exposureGroup.ContentParent;
+            DeferRows(_exposureSection, _exposureGroup, BuildExposureRows);
+        }
 
+        private void BuildExposureRows(RectTransform content)
+        {
             _exposureSlider = PanelSlider.CreateNew(content);
             _exposureSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.exposure"), 0f, BasisHandHeldCameraUI.ExposureStopCount - 1, true, 0, ValueDisplayMode.Raw));
@@ -1739,8 +1782,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _colorSection = PanelSectionToggle.CreateNewEntry(parent);
             _colorGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _colorSection, parent, BasisLocalization.Get("camera.colour"), false);
-            RectTransform content = _colorGroup.ContentParent;
+            DeferRows(_colorSection, _colorGroup, BuildColorRows);
+        }
 
+        private void BuildColorRows(RectTransform content)
+        {
             _contrastSlider = PanelSlider.CreateNew(content);
             _contrastSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.contrast"), -100f, 100f, false, 1, ValueDisplayMode.Raw));
@@ -1771,8 +1817,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _filmLookSection = PanelSectionToggle.CreateNewEntry(parent);
             _filmLookGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _filmLookSection, parent, BasisLocalization.Get("camera.filmLook"), false);
-            RectTransform content = _filmLookGroup.ContentParent;
+            DeferRows(_filmLookSection, _filmLookGroup, BuildFilmLookRows);
+        }
 
+        private void BuildFilmLookRows(RectTransform content)
+        {
             BuildFilmColourControls(content);
         }
 
@@ -1782,8 +1831,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _bloomSection = PanelSectionToggle.CreateNewEntry(parent);
             _bloomGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _bloomSection, parent, BasisLocalization.Get("camera.section.bloom"), false);
-            RectTransform content = _bloomGroup.ContentParent;
+            DeferRows(_bloomSection, _bloomGroup, BuildBloomRows);
+        }
 
+        private void BuildBloomRows(RectTransform content)
+        {
             _bloomIntensitySlider = PanelSlider.CreateNew(content);
             _bloomIntensitySlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.bloomIntensity"), 0f, 5f, false, 2, ValueDisplayMode.Raw));
@@ -1808,8 +1860,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _vignetteSection = PanelSectionToggle.CreateNewEntry(parent);
             _vignetteGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _vignetteSection, parent, BasisLocalization.Get("camera.section.vignette"), false);
-            RectTransform content = _vignetteGroup.ContentParent;
+            DeferRows(_vignetteSection, _vignetteGroup, BuildVignetteRows);
+        }
 
+        private void BuildVignetteRows(RectTransform content)
+        {
             _vignetteSlider = PanelSlider.CreateNew(content);
             _vignetteSlider.SetSliderSettings(PanelSlider.SliderSettings.Percentage(BasisLocalization.Get("camera.vignette")));
             _vignetteSlider.OnValueChanged = v => _activeCamera?.HandHeld.ChangeVignette(v / 100f);
@@ -1830,8 +1885,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _grainSection = PanelSectionToggle.CreateNewEntry(parent);
             _grainGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _grainSection, parent, BasisLocalization.Get("camera.section.filmGrain"), false);
-            RectTransform content = _grainGroup.ContentParent;
+            DeferRows(_grainSection, _grainGroup, BuildGrainRows);
+        }
 
+        private void BuildGrainRows(RectTransform content)
+        {
             _filmGrainSlider = PanelSlider.CreateNew(content);
             _filmGrainSlider.SetSliderSettings(PanelSlider.SliderSettings.Percentage(BasisLocalization.Get("camera.filmGrain")));
             _filmGrainSlider.OnValueChanged = v => _activeCamera?.HandHeld.ChangeFilmGrain(v / 100f);
@@ -1844,8 +1902,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _lensEffectsSection = PanelSectionToggle.CreateNewEntry(parent);
             _lensEffectsGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _lensEffectsSection, parent, BasisLocalization.Get("camera.section.lensEffects"), false);
-            RectTransform content = _lensEffectsGroup.ContentParent;
+            DeferRows(_lensEffectsSection, _lensEffectsGroup, BuildLensEffectsRows);
+        }
 
+        private void BuildLensEffectsRows(RectTransform content)
+        {
             _chromaticSlider = PanelSlider.CreateNew(content);
             _chromaticSlider.SetSliderSettings(PanelSlider.SliderSettings.Percentage(BasisLocalization.Get("camera.chromaticAberration")));
             _chromaticSlider.OnValueChanged = v => _activeCamera?.HandHeld.ChangeChromaticAberration(v / 100f);
@@ -1884,15 +1945,23 @@ namespace Basis.BasisUI.HandHeldCamera
             _motionBlurSection = PanelSectionToggle.CreateNewEntry(parent);
             _motionBlurGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _motionBlurSection, parent, BasisLocalization.Get("camera.section.motionBlur"), false);
-            RectTransform content = _motionBlurGroup.ContentParent;
+            DeferRows(_motionBlurSection, _motionBlurGroup, BuildMotionBlurRows);
+        }
 
+        private void BuildMotionBlurRows(RectTransform content)
+        {
+            BuildMotionBlurUseRow(content);
             _motionBlurSlider = PanelSlider.CreateNew(content);
             _motionBlurSlider.SetSliderSettings(PanelSlider.SliderSettings.Percentage(BasisLocalization.Get("camera.motionBlur")));
             _motionBlurSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.motionBlur.description"));
             _motionBlurSlider.OnValueChanged = v =>
             {
-                _activeCamera?.HandHeld.ChangeMotionBlur(v / 100f);
-                RefreshMotionBlurVisibility();
+                if (_activeCamera != null && _activeCamera.HasMotionBlur)
+                {
+                    // Off is the choice above; at 0 the slider would vanish while it is held.
+                    _activeCamera.HandHeld.ChangeMotionBlur(Mathf.Max(v, 1f) / 100f);
+                    _lastMotionBlur = _activeCamera.MotionBlurAmount;
+                }
             };
 
             // The shape controls only mean anything once there is blur to shape, so they follow the
@@ -1929,19 +1998,18 @@ namespace Basis.BasisUI.HandHeldCamera
         }
 
 #if Basis_VOLUMETRIC_SUPPORTED
-        private void BuildFogGroup(RectTransform parent)
+        private void BuildOwnFogRows(RectTransform content)
         {
-            _fogSection = PanelSectionToggle.CreateNewEntry(parent);
-            _fogGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
-                _fogSection, parent, BasisLocalization.Get("camera.section.fog"), false);
-            RectTransform content = _fogGroup.ContentParent;
-
             _fogOverrideToggle = PanelToggle.CreateNewEntry(content);
             _fogOverrideToggle.Descriptor.SetTitle(BasisLocalization.Get("settings.graphics.fog.override"));
             _fogOverrideToggle.Descriptor.SetTooltip(BasisLocalization.Get("settings.graphics.fog.override.description"));
             _fogOverrideToggle.OnValueChanged = v =>
             {
                 _activeCamera?.SetOverrideVolumetricFog(v);
+                if (v)
+                {
+                    _activeCamera?.SetFogOff(false);
+                }
                 RefreshVolumetricFogVisibility();
             };
 
@@ -1959,8 +2027,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _gridSection = PanelSectionToggle.CreateNewEntry(parent);
             _gridGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _gridSection, parent, BasisLocalization.Get("camera.grid"), false);
-            RectTransform content = _gridGroup.ContentParent;
+            DeferRows(_gridSection, _gridGroup, BuildGridRows);
+        }
 
+        private void BuildGridRows(RectTransform content)
+        {
             BuildViewfinderGridControls(content);
         }
 
@@ -1969,8 +2040,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _peakingSection = PanelSectionToggle.CreateNewEntry(parent);
             _peakingGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _peakingSection, parent, BasisLocalization.Get("camera.focusPeaking"), false);
-            RectTransform content = _peakingGroup.ContentParent;
+            DeferRows(_peakingSection, _peakingGroup, BuildFocusPeakingRows);
+        }
 
+        private void BuildFocusPeakingRows(RectTransform content)
+        {
             BuildFocusPeakingControls(content);
         }
 
@@ -1989,8 +2063,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _outputSection = PanelSectionToggle.CreateNewEntry(parent);
             _outputGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _outputSection, parent, BasisLocalization.Get("camera.whileStreaming"), false);
-            RectTransform content = _outputGroup.ContentParent;
+            DeferRows(_outputSection, _outputGroup, BuildOutputRows, hasDefaults: false);
+        }
 
+        private void BuildOutputRows(RectTransform content)
+        {
             _hideCameraToggle = Favouritable(PanelToggle.CreateNewEntry(content), "camera.hideCamera");
             _hideCameraToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.hideCamera"));
             _hideCameraToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.hideCamera.description"));
@@ -2116,6 +2193,21 @@ namespace Basis.BasisUI.HandHeldCamera
                     RefreshDirectToScreenState();
                 };
 
+                _directToScreenResolutionDropdown = PanelDropdown.CreateNewEntry(parent);
+                _directToScreenResolutionDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.directToScreen.resolution"));
+                _directToScreenResolutionDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.directToScreen.resolution.description"));
+                _directToScreenResolutionDropdown.AssignLocalizedEntries(
+                    new List<string>(BasisCameraDirectToScreen.ResolutionKeys), new List<string>(BasisCameraDirectToScreen.ResolutionKeys));
+                _directToScreenResolutionDropdown.OnValueChanged = _ =>
+                {
+                    if (_activeCamera == null || _directToScreenResolutionDropdown == null) return;
+                    int index = _directToScreenResolutionDropdown.Index;
+                    if (index < 0) return;
+                    _activeCamera.SetDirectToScreenResolution((BasisCameraDirectToScreenResolution)index);
+                    _lastDirectToScreenResolutionKey = null;
+                    RefreshDirectToScreenState();
+                };
+
                 _directToScreenHorizontalSlider = PanelSlider.CreateNew(parent);
                 _directToScreenHorizontalSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                     BasisLocalization.Get("camera.directToScreen.horizontal"), 0f, 100f, true, 0, ValueDisplayMode.Percentage));
@@ -2188,6 +2280,8 @@ namespace Basis.BasisUI.HandHeldCamera
                 _activeCamera.SetVideoOutputResolution(VideoResolutionWidths[index], VideoResolutionHeights[index]);
             };
 
+            BuildStreamFitRow(content);
+
             _videoFrameRateSlider = PanelSlider.CreateNew(content);
             _videoFrameRateSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.streamFrameRate"), 15f, 120f, true, 0, ValueDisplayMode.Hz));
@@ -2244,8 +2338,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _followSection = PanelSectionToggle.CreateNewEntry(parent);
             _followGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _followSection, parent, BasisLocalization.Get("camera.subject"), false);
-            RectTransform content = _followGroup.ContentParent;
+            DeferRowsInParts(_followSection, _followGroup, true, BuildSubjectChoiceRows, BuildMarkerRows, BuildSubjectAimRows);
+        }
 
+        private void BuildSubjectChoiceRows(RectTransform content)
+        {
             _subjectDropdown = PanelDropdown.CreateNewEntry(content);
             _subjectDropdown.Descriptor.SetTitle(BasisLocalization.Get(BasisCameraModifiers.SubjectSlotKey));
             _subjectDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.modifier.subject.description"));
@@ -2267,7 +2364,10 @@ namespace Basis.BasisUI.HandHeldCamera
             teleportButton.Descriptor.SetTitle(BasisLocalization.Get("camera.teleportToMe"));
             teleportButton.Descriptor.SetTooltip(BasisLocalization.Get("camera.teleportToMe.description"));
             teleportButton.OnClicked += () => _activeCamera?.TeleportInFrontOfPlayer();
+        }
 
+        private void BuildMarkerRows(RectTransform content)
+        {
             _followMarkerDropdown = PanelDropdown.CreateNewEntry(content);
             _followMarkerDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.detachedMarker"));
             _followMarkerDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.detachedMarker.description"));
@@ -2326,14 +2426,21 @@ namespace Basis.BasisUI.HandHeldCamera
                 }
             };
 
-            _followPlayspaceToggle = PanelToggle.CreateNewEntry(content);
-            _followPlayspaceToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.followPlayspace"));
-            _followPlayspaceToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.followPlayspace.description"));
-            _followPlayspaceToggle.OnValueChanged = v =>
+            _followPointDropdown = PanelDropdown.CreateNewEntry(content);
+            _followPointDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.followPoint"));
+            _followPointDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.followPoint.description"));
+            _followPointDropdown.AssignLocalizedEntries(new List<string>(FollowPointKeys), new List<string>(FollowPointKeys));
+            _followPointDropdown.OnValueChanged = _ =>
             {
-                if (_activeCamera != null) _activeCamera.subjectSettings.anchorToBody = v;
+                if (_activeCamera == null || _followPointDropdown == null) return;
+                int index = _followPointDropdown.Index;
+                if (index < 0 || index >= BasisCameraModifiers.FollowPoints.Length) return;
+                _activeCamera.subjectSettings.followPoint = BasisCameraModifiers.FollowPoints[index];
             };
+        }
 
+        private void BuildSubjectAimRows(RectTransform content)
+        {
             _aimPointDropdown = PanelDropdown.CreateNewEntry(content);
             _aimPointDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.aimPoint"));
             _aimPointDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.aimPoint.description"));
@@ -2356,15 +2463,6 @@ namespace Basis.BasisUI.HandHeldCamera
                 if (_activeCamera != null) _activeCamera.subjectSettings.aimHeightOffset = v;
             };
 
-            _subjectRadiusSlider = PanelSlider.CreateNew(content);
-            _subjectRadiusSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.subjectRadius"), 0.1f, 2f, false, 2, ValueDisplayMode.Meters));
-            _subjectRadiusSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.subjectRadius.description"));
-            _subjectRadiusSlider.OnValueChanged = v =>
-            {
-                if (_activeCamera != null) _activeCamera.subjectSettings.framingRadius = v;
-            };
-
             _targetGroupToggle = PanelToggle.CreateNewEntry(content);
             _targetGroupToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.groupIncludesMe"));
             _targetGroupToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.groupIncludesMe.description"));
@@ -2382,6 +2480,7 @@ namespace Basis.BasisUI.HandHeldCamera
             fillGroup.OnClicked += () => _activeCamera?.RebuildTargetGroup();
 
             PanelButton clearGroup = PanelButton.CreateNew(_groupRefreshRow);
+            Basis.Scripts.UI.BasisExactClick.Mark(clearGroup);
             clearGroup.Descriptor.SetTitle(BasisLocalization.Get("camera.groupClear"));
             clearGroup.OnClicked += () => _activeCamera?.TargetGroup.Clear();
 
@@ -2419,8 +2518,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _handlingSection = PanelSectionToggle.CreateNewEntry(parent);
             _handlingGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _handlingSection, parent, BasisLocalization.Get("camera.tab.handling"), false);
-            RectTransform content = _handlingGroup.ContentParent;
+            DeferRowsInParts(_handlingSection, _handlingGroup, true, BuildFlyRows, BuildHandFlyRows, BuildSteadyingRows, BuildSmoothDragRows, BuildScreenRestRows);
+        }
 
+        private void BuildFlyRows(RectTransform content)
+        {
             _puckSharingDropdown = PanelDropdown.CreateNewEntry(content);
             _puckSharingDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.puckSharing"));
             _puckSharingDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.puckSharing.description"));
@@ -2439,6 +2541,16 @@ namespace Basis.BasisUI.HandHeldCamera
                 }
             };
 
+            // Each person's own: for a camera they take from another player, and for theirs in another's hand.
+            _grabSmoothingSlider = PanelSlider.CreateEntryAndBind(
+                content,
+                new PanelSlider.SliderSettings(
+                    BasisLocalization.Get("camera.grabSmoothing"),
+                    string.Empty,
+                    0f, BasisGrabbedCameraSmoothing.Longest, false, 2, ValueDisplayMode.Raw),
+                BasisSettingsDefaults.GrabbedCameraSmoothing);
+            _grabSmoothingSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.grabSmoothing.description"));
+
             // Sits with Auto Level and VR Stabilization because those two only do anything while
             // the camera is flying, and this is the switch that puts it there. Until now flight
             // was reachable only by holding middle click or clicking the VR thumbstick, neither of
@@ -2454,6 +2566,17 @@ namespace Basis.BasisUI.HandHeldCamera
             _flyOnMenuToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.flyOnMenu"));
             _flyOnMenuToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.flyOnMenu.description"));
             _flyOnMenuToggle.OnValueChanged = v => _activeCamera?.SetShowFlyOnMainMenu(v);
+
+            // Which extra modes the bar on the camera's own screen offers, for every camera of this person's.
+            _showPhotogrammetryToggle = PanelToggle.CreateNewEntry(content);
+            _showPhotogrammetryToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.showPhotogrammetryButton"));
+            _showPhotogrammetryToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.showPhotogrammetryButton.description"));
+            _showPhotogrammetryToggle.AssignBinding(BasisSettingsDefaults.ShowPhotogrammetryButton);
+
+            _showSceneCaptureToggle = PanelToggle.CreateNewEntry(content);
+            _showSceneCaptureToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.showSceneCaptureButton"));
+            _showSceneCaptureToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.showSceneCaptureButton.description"));
+            _showSceneCaptureToggle.AssignBinding(BasisSettingsDefaults.ShowSceneCaptureButton);
 
             _flySpeedSlider = PanelSlider.CreateNew(content);
             _flySpeedSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
@@ -2500,6 +2623,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _flyMouseSensitivitySlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.flyMouseSensitivity.description"));
             _flyMouseSensitivitySlider.OnValueChanged = v => _activeCamera?.SetFlyMouseSensitivity(v);
 
+            RefreshPlatformVisibility();
+        }
+
+        private void BuildHandFlyRows(RectTransform content)
+        {
             _flyMomentumToggle = Favouritable(PanelToggle.CreateNewEntry(content), "camera.flyMomentum");
             _flyMomentumToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.flyMomentum"));
             _flyMomentumToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.flyMomentum.description"));
@@ -2614,6 +2742,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _handFlyTurnSensitivitySlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.handFlyTurnSensitivity.description"));
             _handFlyTurnSensitivitySlider.OnValueChanged = v => _activeCamera?.SetHandFlyTurnSensitivity(v);
 
+            RefreshPlatformVisibility();
+        }
+
+        private void BuildSteadyingRows(RectTransform content)
+        {
             _autoLevelToggle = Favouritable(PanelToggle.CreateNewEntry(content), "camera.autoLevel");
             _autoLevelToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.autoLevel"));
             _autoLevelToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.autoLevel.description"));
@@ -2705,6 +2838,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _zoomStabMaxSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.zoomStabilization.max.description"));
             _zoomStabMaxSlider.OnValueChanged = v => _activeCamera?.SetZoomStabilizationMaxScale(v);
 
+            RefreshPlatformVisibility();
+        }
+
+        private void BuildSmoothDragRows(RectTransform content)
+        {
             _smoothDragToggle = PanelToggle.CreateNewEntry(content);
             _smoothDragToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.smoothDrag"));
             _smoothDragToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.smoothDrag.description"));
@@ -2797,6 +2935,10 @@ namespace Basis.BasisUI.HandHeldCamera
                 if (_activeCamera == null) return;
                 if (_activeCamera.HandHeld.IsSelfieMode != v) _activeCamera.HandHeld.ToggleSelfie();
             };
+
+            BuildRotateRow(content);
+            BuildUprightPicturesRow(content);
+            BuildCountdownRow(content);
 
             // Desktop only: there is a real file browser to open, and the shot lands in a
             // browsable Pictures folder rather than the app's sandboxed data path.
@@ -2971,19 +3113,31 @@ namespace Basis.BasisUI.HandHeldCamera
 
         /// <summary>
         /// One toggle per named, user-togglable layer, controlling whether the capture camera
-        /// draws it. Built once from the project's layers; the camera refuses the ones it
-        /// manages itself (OverlayUI, its own world markers), so those never appear here. The
-        /// UI layer (players' nameplates) and HandHeldCameraUI (the prop's HUD) are exposed
-        /// here as their own toggles.
+        /// draws it. Built once from the project's layers. OverlayUI (the menus), UI (world
+        /// panels) and HandHeldCameraUI (the prop's HUD and the camera's own world markers)
+        /// each have their own toggle and start off, and so do the nameplates, which have no layer of
+        /// their own.
         /// </summary>
         private void BuildLayersGroup(RectTransform parent)
         {
             _layersSection = PanelSectionToggle.CreateNewEntry(parent);
             _layersGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _layersSection, parent, BasisLocalization.Get("camera.renderLayers"), false);
-            RectTransform content = _layersGroup.ContentParent;
+            DeferRows(_layersSection, _layersGroup, BuildLayersRows, hasDefaults: false);
+        }
 
+        private void BuildLayersRows(RectTransform content)
+        {
             _layerToggles.Clear();
+            _namePlatesToggle = PanelToggle.CreateNewEntry(content);
+            _namePlatesToggle.Descriptor.SetTitle(BasisLocalization.Get("settings.tab.nameplates"));
+            _namePlatesToggle.OnValueChanged = v =>
+            {
+                if (_activeCamera != null)
+                {
+                    _activeCamera.ShowNamePlates = v;
+                }
+            };
             for (int Layer = 0; Layer < 32; Layer++)
             {
                 if (!BasisCameraCaptureLayers.IsUserTogglable(Layer)) continue;
@@ -3007,8 +3161,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _performanceSection = PanelSectionToggle.CreateNewEntry(parent);
             _performanceGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _performanceSection, parent, BasisLocalization.Get("camera.performance"), false);
-            RectTransform content = _performanceGroup.ContentParent;
+            DeferRows(_performanceSection, _performanceGroup, BuildPerformanceRows);
+        }
 
+        private void BuildPerformanceRows(RectTransform content)
+        {
             _renderRateLockNotice = BuildRecordingStatusCard(content, "camera.rateLocked", null);
             _renderRateLockNotice.SetTooltip(BasisLocalization.Get("camera.rateLocked.description"));
             _renderRateLockNotice.gameObject.SetActive(false);
@@ -3046,9 +3203,12 @@ namespace Basis.BasisUI.HandHeldCamera
             _photoMetadataSection = PanelSectionToggle.CreateNewEntry(parent);
             _photoMetadataGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _photoMetadataSection, parent, BasisLocalization.Get("camera.photoMetadata"), false);
-            RectTransform content = _photoMetadataGroup.ContentParent;
             _photoMetadataSection.Descriptor.SetTooltip(BasisLocalization.Get("camera.photoMetadata.description"));
+            DeferRows(_photoMetadataSection, _photoMetadataGroup, BuildPhotoMetadataRows);
+        }
 
+        private void BuildPhotoMetadataRows(RectTransform content)
+        {
             PanelDropdown tagging = PanelDropdown.CreateNewEntry(content);
             tagging.Descriptor.SetTitle(BasisLocalization.Get("settings.chat.camera.photoMetadata"));
             tagging.Descriptor.SetTooltip(BasisLocalization.Get("settings.chat.camera.photoMetadata.description"));
@@ -3082,9 +3242,12 @@ namespace Basis.BasisUI.HandHeldCamera
             _gizmoSection = PanelSectionToggle.CreateNewEntry(parent);
             _gizmoGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _gizmoSection, parent, BasisLocalization.Get("camera.debugGizmos"), false);
-            RectTransform content = _gizmoGroup.ContentParent;
             _gizmoSection.Descriptor.SetTooltip(BasisLocalization.Get("camera.debugGizmos.description"));
+            DeferRows(_gizmoSection, _gizmoGroup, BuildGizmoRows, hasDefaults: false);
+        }
 
+        private void BuildGizmoRows(RectTransform content)
+        {
             _gizmoToggles.Clear();
 
             AddGizmoToggle(content, BasisCameraGizmoLayers.Frustum, "camera.debugGizmos.frustum");
@@ -3118,6 +3281,8 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             if (_activeCamera == null) return;
             _lastLayers = _activeCamera.WorldCullingMask;
+            _lastNamePlates = _activeCamera.ShowNamePlates;
+            _namePlatesToggle?.SetValueWithoutNotify(_lastNamePlates);
             foreach (KeyValuePair<int, PanelToggle> entry in _layerToggles)
             {
                 entry.Value?.SetValueWithoutNotify(_activeCamera.IsCaptureLayerEnabled(entry.Key));
@@ -3207,6 +3372,7 @@ namespace Basis.BasisUI.HandHeldCamera
             HoldHeight(_timerButton);
 
             _resetTopButton = PanelButton.CreateNew(_topActionRow);
+            Basis.Scripts.UI.BasisExactClick.Mark(_resetTopButton);
             _resetTopButton.Descriptor.SetTitle(BasisLocalization.Get("ui.reset"));
             _resetTopButton.OnClicked += PromptResetSettings;
             _topButtons.Add(_resetTopButton);
@@ -3280,7 +3446,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _selector.SetValueWithoutNotify(labels[selected]);
 
             ApplyActiveCameraToControls();
-            ForceLayoutRebuild(null);
+            ForcePageLayoutRebuild();
         }
 
         private void OnSelectionChanged()
@@ -3323,9 +3489,7 @@ namespace Basis.BasisUI.HandHeldCamera
             SetSectionActive(_grainSection, _grainGroup, active);
             SetSectionActive(_lensEffectsSection, _lensEffectsGroup, active);
             SetSectionActive(_motionBlurSection, _motionBlurGroup, active);
-#if Basis_VOLUMETRIC_SUPPORTED
             SetSectionActive(_fogSection, _fogGroup, active);
-#endif
             SetSectionActive(_outputSection, _outputGroup, active);
             SetSectionActive(_streamSection, _streamGroup, active);
             SetSectionActive(_followSection, _followGroup, active);
@@ -3342,6 +3506,7 @@ namespace Basis.BasisUI.HandHeldCamera
             SetSectionActive(_performanceSection, _performanceGroup, active);
             SetSectionActive(_gizmoSection, _gizmoGroup, active);
 #if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
+            SetSectionActive(_reflectionsSection, _reflectionsGroup, active);
             SetSectionActive(_giSection, _giGroup, active);
 #endif
 #if BASIS_HAS_RTAO && !UNITY_ANDROID && !UNITY_WEBGL
@@ -3349,7 +3514,7 @@ namespace Basis.BasisUI.HandHeldCamera
 #endif
 
             if (active) RefreshSearch();
-            ForceLayoutRebuild(null);
+            ForcePageLayoutRebuild();
         }
 
         /// <summary>
@@ -3364,6 +3529,21 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             if (_activeCamera == null) return;
 
+            HoldLayout();
+            try
+            {
+                BuildFittedEffects();
+                SeedControlsFromCamera();
+                RefreshBodyControls(force: true);
+            }
+            finally
+            {
+                ReleaseLayout();
+            }
+        }
+
+        private void SeedControlsFromCamera()
+        {
             _lastWaypointCount = -1;
             _lastEffectSignature = -1;
 
@@ -3415,6 +3595,7 @@ namespace Basis.BasisUI.HandHeldCamera
             if (metaData.depthOfField != null)
             {
                 _apertureSlider?.SetValueWithoutNotify(metaData.depthOfField.aperture.value);
+                SyncApertureMode();
                 _focusSlider?.SetValueWithoutNotify(metaData.depthOfField.focusDistance.value);
                 _dofFocalLengthSlider?.SetValueWithoutNotify(metaData.depthOfField.focalLength.value);
                 _dofBladeCountSlider?.SetValueWithoutNotify(metaData.depthOfField.bladeCount.value);
@@ -3469,6 +3650,7 @@ namespace Basis.BasisUI.HandHeldCamera
             if (metaData.filmGrain != null)
                 _filmGrainSlider?.SetValueWithoutNotify(metaData.filmGrain.intensity.value * 100f);
             SeedFilmControls(metaData);
+            SeedEffectsRows();
             if (metaData.whiteBalance != null)
             {
                 _whiteBalanceTempSlider?.SetValueWithoutNotify(metaData.whiteBalance.temperature.value);
@@ -3481,7 +3663,7 @@ namespace Basis.BasisUI.HandHeldCamera
             }
             if (metaData.motionBlur != null)
             {
-                _motionBlurSlider?.SetValueWithoutNotify(metaData.motionBlur.intensity.value * 100f);
+                SyncMotionBlur();
                 _motionBlurClampSlider?.SetValueWithoutNotify(metaData.motionBlur.clamp.value * 100f);
                 int quality = Mathf.Clamp(_activeCamera.HandHeld.MotionBlurQuality, 0, MotionBlurQualityLabels.Length - 1);
                 _motionBlurQualityDropdown?.SetValueWithoutNotify(MotionBlurQualityLabels[quality]);
@@ -3499,7 +3681,7 @@ namespace Basis.BasisUI.HandHeldCamera
 #if Basis_VOLUMETRIC_SUPPORTED
             if (metaData.VolumetricFogVolume != null)
             {
-                _fogOverrideToggle?.SetValueWithoutNotify(_activeCamera.OverrideVolumetricFog);
+                _fogOverrideToggle?.SetValueWithoutNotify(HasOwnFog);
                 _fogSlider?.SetValueWithoutNotify(metaData.VolumetricFogVolume.density.value);
             }
             RefreshVolumetricFogVisibility();
@@ -3530,6 +3712,8 @@ namespace Basis.BasisUI.HandHeldCamera
             SyncToggle(_hideCameraToggle, _activeCamera.IsCameraHidden, ref _lastCameraHidden);
             SyncToggle(_audioListenerToggle, BasisHandHeldCameraAudioListener.IsHeldBy(_activeCamera), ref _lastAudioListener);
             SyncToggle(_selfieToggle, _activeCamera.HandHeld.IsSelfieMode, ref _lastSelfie);
+            SyncRotateRow();
+            SyncCountdownRow();
             SyncToggle(_closeHidesToggle, _activeCamera.HandHeld.CloseHidesCamera, ref _lastCloseHides);
             SyncToggle(_flyToggle, _activeCamera.IsFlyModeEnabled, ref _lastFly);
             SyncToggle(_flyOnMenuToggle, _activeCamera.showFlyOnMainMenu, ref _lastFlyOnMenu);
@@ -3598,6 +3782,8 @@ namespace Basis.BasisUI.HandHeldCamera
             RefreshSmoothDragVisibility();
             _capture360Toggle?.SetValueWithoutNotify(_activeCamera.capture360Enabled);
             _printPhotoToggle?.SetValueWithoutNotify(_activeCamera.printPhotoEnabled);
+            SeedUprightRows();
+            SeedTimeRows();
             _formatDropdown?.SetValueWithoutNotify(
                 _activeCamera.HandHeld.FormatIndex == BasisHandHeldCameraUI.FORMAT_EXR ? "EXR" : "PNG");
 
@@ -3622,10 +3808,9 @@ namespace Basis.BasisUI.HandHeldCamera
             _followTargetsBuilt = false;
             RefreshFollowTargets();
 
-            _followPlayspaceToggle?.SetValueWithoutNotify(_activeCamera.subjectSettings.anchorToBody);
+            _followPointDropdown?.SetValueWithoutNotify(BasisCameraModifiers.NameKey(_activeCamera.subjectSettings.followPoint));
             _aimPointDropdown?.SetValueWithoutNotify(AimPointKeys[Mathf.Max(0, System.Array.IndexOf(BasisCameraModifiers.AimPoints, _activeCamera.subjectSettings.aimPoint))]);
             _followLookAtHeightSlider?.SetValueWithoutNotify(_activeCamera.subjectSettings.aimHeightOffset);
-            _subjectRadiusSlider?.SetValueWithoutNotify(_activeCamera.subjectSettings.framingRadius);
             _targetGroupToggle?.SetValueWithoutNotify(_activeCamera.subjectSettings.groupIncludesLocal);
             SeedModifierControls();
 
@@ -3689,27 +3874,18 @@ namespace Basis.BasisUI.HandHeldCamera
         /// gap and a newly shown one is laid out with no height at all — it is present and
         /// interactive but invisible, which reads as the control simply not existing.
         /// </summary>
-        private void OnSectionExpanded(bool _) => ForceLayoutRebuild(null);
+        private void OnSectionExpanded(bool _) => ForcePageLayoutRebuild();
 
         private void ForceLayoutRebuild(PanelElementDescriptor group)
         {
-            RectTransform page = ActivePageContent();
+            if (DeferLayout(group)) return;
 
-            if (group != null)
-            {
-                // Out from the rows that changed: the group's own root is measured by its parent
-                // before its content has resized, so rebuilding that alone leaves the page holding
-                // the stale height. The page root carries no layout controller, so the chain stops
-                // at the scroll content, which is the rect the rows actually sit in.
-                PanelElementDescriptor.RebuildLayoutChain(group.ContentParent, page);
-            }
-            else
-            {
-                if (page != null) LayoutRebuilder.ForceRebuildLayoutImmediate(page);
-                _panel?.Descriptor?.ForceRebuild();
-            }
-
-            if (_navColumn != null) LayoutRebuilder.ForceRebuildLayoutImmediate(_navColumn);
+            // Out from the rows that changed: the group's own root is measured by its parent
+            // before its content has resized, so rebuilding that alone leaves the page holding
+            // the stale height. The page root carries no layout controller, so the chain stops
+            // at the scroll content, which is the rect the rows actually sit in.
+            PanelElementDescriptor.RebuildLayoutChain(group.ContentParent, PageOf(group));
+            RebuildNavigationLayout();
         }
 
         /// <summary>
@@ -3774,10 +3950,11 @@ namespace Basis.BasisUI.HandHeldCamera
                 _lastDirectToScreenFitShown = on;
                 _lastDirectToScreenAlignmentShown = aligned;
                 _directToScreenFitDropdown.gameObject.SetActive(on);
+                _directToScreenResolutionDropdown?.gameObject.SetActive(on);
                 _directToScreenHorizontalSlider?.gameObject.SetActive(aligned);
                 _directToScreenVerticalSlider?.gameObject.SetActive(aligned);
                 RefreshSearch();
-                ForceLayoutRebuild(null);
+                ForcePageLayoutRebuild();
             }
             RefreshDirectToScreenDisplay(on);
 
@@ -3787,6 +3964,14 @@ namespace Basis.BasisUI.HandHeldCamera
             {
                 _lastDirectToScreenFitKey = key;
                 _directToScreenFitDropdown.SetValueWithoutNotify(key);
+            }
+
+            string resolution = BasisCameraDirectToScreen.ResolutionKeys[(int)_activeCamera.DirectToScreenResolution];
+            if (_directToScreenResolutionDropdown != null && _lastDirectToScreenResolutionKey != resolution
+                && !(_directToScreenResolutionDropdown.DropdownComponent != null && _directToScreenResolutionDropdown.DropdownComponent.IsExpanded))
+            {
+                _lastDirectToScreenResolutionKey = resolution;
+                _directToScreenResolutionDropdown.SetValueWithoutNotify(resolution);
             }
 
             Vector2 alignment = _activeCamera.DirectToScreenAlignment;
@@ -3810,7 +3995,7 @@ namespace Basis.BasisUI.HandHeldCamera
                 _lastDirectToScreenDisplayShown = shown;
                 _directToScreenDisplayDropdown.gameObject.SetActive(shown);
                 RefreshSearch();
-                ForceLayoutRebuild(null);
+                ForcePageLayoutRebuild();
             }
             if (!shown) return;
 
@@ -3962,6 +4147,8 @@ namespace Basis.BasisUI.HandHeldCamera
 
         private void OnPanelTick()
         {
+            BuildUnfinishedRows();
+
             if (_activeCamera == null) return;
 
             RefreshPreviewTexture();
@@ -3970,8 +4157,9 @@ namespace Basis.BasisUI.HandHeldCamera
             // IsVideoOutputActive the two could never agree while the web transport was the one
             // running, so this fired a full refresh — and the layout rebuild inside it — every
             // frame for as long as the stream was up.
-            if (_activeCamera.IsAnyVideoOutputActive != _lastVideoOutputActive ||
-                _activeCamera.IsWebStreamActive != _lastWebStreamActive)
+            if (_videoOutputToggle != null &&
+                (_activeCamera.IsAnyVideoOutputActive != _lastVideoOutputActive ||
+                 _activeCamera.IsWebStreamActive != _lastWebStreamActive))
             {
                 RefreshVideoOutputState();
             }
@@ -4010,8 +4198,10 @@ namespace Basis.BasisUI.HandHeldCamera
 
             SyncSlider(_exposureSlider, _activeCamera.HandHeld.ExposureIndex, ref _lastExposure);
             SyncLook(_activeCamera.MetaData);
+            SyncEffectUses();
+            SyncEffectsRows();
             SyncAutoBrightness();
-            if (_lastLayers != _activeCamera.WorldCullingMask)
+            if (_lastLayers != _activeCamera.WorldCullingMask || _lastNamePlates != _activeCamera.ShowNamePlates)
             {
                 RefreshLayerToggles();
             }
@@ -4019,6 +4209,7 @@ namespace Basis.BasisUI.HandHeldCamera
             if (_activeCamera.MetaData.depthOfField != null)
             {
                 SyncSlider(_apertureSlider, _activeCamera.MetaData.depthOfField.aperture.value, ref _lastAperture);
+                SyncApertureMode();
                 SyncSlider(_focusSlider, _activeCamera.MetaData.depthOfField.focusDistance.value, ref _lastFocus);
 
                 // The prop carries the same switch, and the mode presets and a settings load write
@@ -4037,6 +4228,8 @@ namespace Basis.BasisUI.HandHeldCamera
 
 
             SyncToggle(_selfieToggle, _activeCamera.HandHeld.IsSelfieMode, ref _lastSelfie);
+            SyncRotateRow();
+            SyncCountdownRow();
             // Fly is still reachable from middle click and the VR thumbstick, and auto-follow and
             // the mode presets switch it off from underneath — so the toggle has to follow the
             // camera rather than assume it is the only writer.
@@ -4048,7 +4241,7 @@ namespace Basis.BasisUI.HandHeldCamera
             SyncSlider(_flyTurnSpeedSlider, _activeCamera.vrFlyTurnSpeed, ref _lastFlyTurnSpeed);
             SyncSlider(_flyMouseSensitivitySlider, _activeCamera.mouseSensitivity, ref _lastFlyMouseSensitivity);
             SyncToggle(_flyMomentumToggle, _activeCamera.useMomentum, ref _lastFlyMomentum);
-            bool flyReturnChanged = _lastFlyReturn != _activeCamera.flyReturns;
+            bool flyReturnChanged = _flyReturnToggle != null && _lastFlyReturn != _activeCamera.flyReturns;
             SyncToggle(_flyReturnToggle, _activeCamera.flyReturns, ref _lastFlyReturn);
             if (flyReturnChanged)
             {
@@ -4059,8 +4252,8 @@ namespace Basis.BasisUI.HandHeldCamera
             // Left Hand Fly / Right Hand Rotate carry six sliders on and off screen between them, so
             // the change is captured before SyncToggle overwrites the cache, the same shape as the
             // vrStab/zoomStab edge-gate just below.
-            bool leftHandFlyChanged = _lastLeftHandFly != _activeCamera.vrLeftHandFlyEnabled;
-            bool rightHandFlyRotateChanged = _lastRightHandFlyRotate != _activeCamera.vrRightHandFlyRotateEnabled;
+            bool leftHandFlyChanged = _leftHandFlyToggle != null && _lastLeftHandFly != _activeCamera.vrLeftHandFlyEnabled;
+            bool rightHandFlyRotateChanged = _rightHandFlyRotateToggle != null && _lastRightHandFlyRotate != _activeCamera.vrRightHandFlyRotateEnabled;
             SyncToggle(_leftHandFlyToggle, _activeCamera.vrLeftHandFlyEnabled, ref _lastLeftHandFly);
             SyncToggle(_rightHandFlyRotateToggle, _activeCamera.vrRightHandFlyRotateEnabled, ref _lastRightHandFlyRotate);
             if (leftHandFlyChanged || rightHandFlyRotateChanged)
@@ -4129,10 +4322,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _activeCamera.HandHeld.SyncPropControlsFromState();
         }
 
-        // The instance's roster changes without any panel event, so the target list is rebuilt on
-        // the tick — but only when the roster actually moves, to avoid rebuilding a dropdown (and
-        // fighting an open one) every frame. A same-tick join+leave holds the count still, so the
-        // listed ids are checked as well as the count.
+        // Rebuilt only when the camera's roster or the props moved, to avoid fighting an open list every frame.
         private void RefreshFollowTargets()
         {
             if (_followTargetDropdown == null || _activeCamera == null) return;
@@ -4144,15 +4334,14 @@ namespace Basis.BasisUI.HandHeldCamera
             if (_followTargetDropdown.DropdownComponent != null &&
                 _followTargetDropdown.DropdownComponent.IsExpanded) return;
 
-            var remotes = Basis.Scripts.Networking.BasisNetworkPlayers.RemotePlayers;
-
-            // The first build is never optional. An empty roster and an empty list agree, so the
-            // change check answers "nothing moved" and the dropdown would keep the placeholder
-            // options its prefab shipped with — which is what an instance with nobody else in it
-            // looks like, and the rows stand for no player at all.
-            if (_followTargetsBuilt && _followPropsVersion == _propsVersion && !FollowTargetRosterChanged(remotes)) return;
+            // The first build is never optional: the dropdown shows the placeholder options its prefab shipped with until then.
+            BasisCameraFollowRoster roster = _activeCamera.FollowRoster;
+            int version = roster != null ? roster.Version : 0;
+            if (_followTargetsBuilt && _followPropsVersion == _propsVersion && _followRoster == roster && _followRosterVersion == version) return;
             _followTargetsBuilt = true;
             _followPropsVersion = _propsVersion;
+            _followRoster = roster;
+            _followRosterVersion = version;
 
             _followTargetIds.Clear();
             // Entries are the net ids, not the names: PanelDropdown resolves its selection by
@@ -4162,24 +4351,11 @@ namespace Basis.BasisUI.HandHeldCamera
             var keys = new List<string> { "local" };
             var labels = new List<string> { BasisLocalization.Get("camera.anchorTarget.local") };
 
-            foreach (var pair in remotes)
+            for (int index = 0; roster != null && index < roster.Players.Count; index++)
             {
-                if (pair.Value == null) continue;
-                _followTargetIds.Add(pair.Key);
-            }
-
-            // A ConcurrentDictionary enumerates in bucket order, which reshuffles as players come
-            // and go — so the same roster could list in a different order on every rebuild and
-            // move a name out from under the cursor. Net id is stable and is join order.
-            _followTargetIds.Sort();
-
-            for (int index = 0; index < _followTargetIds.Count; index++)
-            {
-                ushort id = _followTargetIds[index];
-                keys.Add(id.ToString());
-                labels.Add(remotes.TryGetValue(id, out var remote) && !string.IsNullOrEmpty(remote.SafeDisplayName)
-                    ? remote.SafeDisplayName
-                    : BasisLocalization.Get("camera.anchorTarget.player", id));
+                _followTargetIds.Add(roster.Players[index].Id);
+                keys.Add(roster.Players[index].Id.ToString());
+                labels.Add(roster.Players[index].Name);
             }
 
             BasisCameraPropTargets.Collect(_followTargetProps);
@@ -4204,29 +4380,6 @@ namespace Basis.BasisUI.HandHeldCamera
             }
             _followTargetDropdown.SetValueWithoutNotify(keys[selected]);
             ForceLayoutRebuild(_followGroup);
-        }
-
-        private bool FollowTargetRosterChanged(
-            System.Collections.Concurrent.ConcurrentDictionary<ushort, Basis.Scripts.BasisSdk.Players.BasisRemotePlayer> remotes)
-        {
-            // Counted the way the rebuild lists them. The rebuild skips null values — a player
-            // part-way through teardown — so counting the raw dictionary reported a change on
-            // every tick for as long as one sat in the map, rebuilding the dropdown and forcing a
-            // layout pass every frame, which is also what made an open list impossible to click.
-            int live = 0;
-            foreach (var pair in remotes)
-            {
-                if (pair.Value != null) live++;
-            }
-
-            if (live != _followTargetIds.Count) return true;
-
-            for (int index = 0; index < _followTargetIds.Count; index++)
-            {
-                if (!remotes.TryGetValue(_followTargetIds[index], out var remote) || remote == null) return true;
-            }
-
-            return false;
         }
 
         private void RefreshTimerLabel()
@@ -4316,6 +4469,7 @@ namespace Basis.BasisUI.HandHeldCamera
             // the slider is the only way to focus, so it has to stay reachable.
             _focusSlider?.gameObject.SetActive(anyBlur && !_activeCamera.HandHeld.AutoFocusIsDriving);
             _apertureSlider?.gameObject.SetActive(bokeh);
+            _apertureModeDropdown?.gameObject.SetActive(bokeh);
             _dofFocalLengthSlider?.gameObject.SetActive(bokeh);
             _dofBladeCountSlider?.gameObject.SetActive(bokeh);
             RefreshFocusSubjectNotice(false);
@@ -4375,7 +4529,7 @@ namespace Basis.BasisUI.HandHeldCamera
         }
 
         /// <summary>
-        /// The clamp, quality and mode only describe blur that is already happening — at zero
+        /// The amount, clamp, quality and mode only describe blur that is already happening — at zero
         /// strength URP does not run the pass at all, so leaving them on screen offers three
         /// controls that visibly do nothing.
         /// </summary>
@@ -4383,9 +4537,9 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             if (_activeCamera == null) return;
 
-            bool blurring = _activeCamera.MetaData.motionBlur != null
-                && _activeCamera.MetaData.motionBlur.intensity.value > 0f;
+            bool blurring = _activeCamera.HasMotionBlur;
 
+            _motionBlurSlider?.gameObject.SetActive(blurring);
             _motionBlurClampSlider?.gameObject.SetActive(blurring);
             _motionBlurQualityDropdown?.gameObject.SetActive(blurring);
             _motionBlurModeDropdown?.gameObject.SetActive(blurring);
@@ -4396,7 +4550,7 @@ namespace Basis.BasisUI.HandHeldCamera
 #if Basis_VOLUMETRIC_SUPPORTED
         private void RefreshVolumetricFogVisibility()
         {
-            bool overriding = _activeCamera != null && _activeCamera.OverrideVolumetricFog;
+            bool overriding = HasOwnFog;
             _fogSlider?.gameObject.SetActive(overriding);
             RefreshSearch();
             ForceLayoutRebuild(_fogGroup);
@@ -4466,7 +4620,7 @@ namespace Basis.BasisUI.HandHeldCamera
         }
         private void SyncAutoBrightness()
         {
-            if (_lastAutoBrightness != _activeCamera.autoBrightnessEnabled)
+            if (_autoBrightnessToggle != null && _lastAutoBrightness != _activeCamera.autoBrightnessEnabled)
             {
                 SyncToggle(_autoBrightnessToggle, _activeCamera.autoBrightnessEnabled, ref _lastAutoBrightness);
                 RefreshAutoBrightnessVisibility();
@@ -4477,6 +4631,16 @@ namespace Basis.BasisUI.HandHeldCamera
                 _lastAutoBrightnessMetering = _activeCamera.autoBrightnessMetering;
                 _autoBrightnessMeteringDropdown.SetValueWithoutNotify(MeteringKeys[Mathf.Clamp(_lastAutoBrightnessMetering, 0, MeteringKeys.Length - 1)]);
             }
+        }
+        private void SyncApertureMode()
+        {
+            int mode = (int)_activeCamera.ApertureMode;
+            if (_apertureModeDropdown == null || _lastApertureMode == mode)
+            {
+                return;
+            }
+            _lastApertureMode = mode;
+            _apertureModeDropdown.SetValueWithoutNotify(BasisCameraAperture.ModeKeys[mode]);
         }
         private static void SyncSlider(PanelSlider slider, float value, ref float cached)
         {
@@ -4508,10 +4672,12 @@ namespace Basis.BasisUI.HandHeldCamera
                 all.AddRange(PuckSharingKeys);
                 all.Add(AnchorTargetNoneKey);
                 all.AddRange(SubjectLabelKeys);
+                all.AddRange(FollowPointKeys);
                 all.AddRange(AimPointKeys);
                 all.AddRange(PositionLabelKeys);
                 all.AddRange(RotationLabelKeys);
                 all.AddRange(BindingModeKeys);
+                all.AddRange(BasisCameraFollowSliders.StyleKeys);
                 all.AddRange(FacingKeys);
                 all.AddRange(NoiseProfileKeys);
                 all.AddRange(DollyModeKeys);
@@ -4523,8 +4689,10 @@ namespace Basis.BasisUI.HandHeldCamera
                 all.AddRange(BasisCameraFocusPeaking.ColourKeys);
                 all.AddRange(BasisCameraGrid.PatternKeys);
                 all.AddRange(BasisCameraDirectToScreen.FitKeys);
+                all.AddRange(BasisCameraDirectToScreen.ResolutionKeys);
                 all.AddRange(BasisCameraPasses.OutputKeys);
                 all.AddRange(MeteringKeys);
+                all.AddRange(BasisCameraAperture.ModeKeys);
                 all.AddRange(GrainTypeKeys);
                 all.AddRange(BasisCameraStreamPresets.OptionKeys);
                 for (int Index = 0; Index < BasisCameraModifiers.Effects.Length; Index++)

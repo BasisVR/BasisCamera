@@ -3,8 +3,6 @@ using UnityEngine;
 
 public static class BasisCameraSubjectAim
 {
-    public const float MinimumRadius = 0.05f;
-
     public static Vector3 LookPoint(BasisCameraAimPoint aim, Vector3 normalPoint, Vector3 headPoint, Vector3? bodyPart, float aimHeightOffset)
     {
         Vector3 point;
@@ -23,7 +21,22 @@ public static class BasisCameraSubjectAim
         return point + Vector3.up * aimHeightOffset;
     }
 
-    public static bool IsBodyPart(BasisCameraAimPoint aim) => aim != BasisCameraAimPoint.Normal && aim != BasisCameraAimPoint.Head;
+    /// <summary>
+    /// Your eyes as they are in this frame, with the body they belong to. In first person the camera driver still
+    /// holds the head as the last frame drew it, which is behind by however long that frame took.
+    /// </summary>
+    public static Pose EyesNow(bool thirdPerson, bool eyeTracked, Pose eye, Pose cameraDriverHead) => eyeTracked && !thirdPerson ? eye : cameraDriverHead;
 
-    public static float FramingRadius(float framingRadius) => Mathf.Max(MinimumRadius, framingRadius);
+    /// <summary>From the bone to the outside of the body there, in metres on an avatar of usual size, facing forward.</summary>
+    public static Vector3 FromBone(BasisCameraAimPoint aim)
+    {
+        switch (aim)
+        {
+            case BasisCameraAimPoint.Chest: return new Vector3(0f, 0.05f, 0.12f);
+            case BasisCameraAimPoint.LowerBack: return new Vector3(0f, -0.05f, -0.12f);
+            default: return Vector3.zero;
+        }
+    }
+
+    public static bool IsBodyPart(BasisCameraAimPoint aim) => aim != BasisCameraAimPoint.Normal && aim != BasisCameraAimPoint.Head;
 }

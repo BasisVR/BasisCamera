@@ -4,7 +4,8 @@ Shader "Hidden/Basis/Camera/TransparentVideoOutput"
     {
         _MainTex("Source", 2D) = "black" {}
         _MaskTex("Mask", 2D) = "black" {}
-        _ScaleOffset("Scale Offset", Vector) = (1, 1, 0, 0)
+        _UprightU("Across", Vector) = (1, 0, 0, 0)
+        _UprightV("Up", Vector) = (0, 1, 0, 0)
     }
 
     SubShader
@@ -20,7 +21,8 @@ Shader "Hidden/Basis/Camera/TransparentVideoOutput"
 
             sampler2D _MainTex;
             sampler2D _MaskTex;
-            float4 _ScaleOffset;
+            float4 _UprightU;
+            float4 _UprightV;
 
             struct appdata
             {
@@ -38,14 +40,16 @@ Shader "Hidden/Basis/Camera/TransparentVideoOutput"
             {
                 v2f output;
                 output.vertex = UnityObjectToClipPos(input.vertex);
-                output.uv = input.uv * _ScaleOffset.xy + _ScaleOffset.zw;
+                float3 place = float3(input.uv, 1.0);
+                output.uv = float2(dot(_UprightU.xyz, place), dot(_UprightV.xyz, place));
                 return output;
             }
 
             fixed4 frag(v2f input) : SV_Target
             {
                 half4 source = tex2D(_MainTex, input.uv);
-                half alpha = tex2D(_MaskTex, input.uv).a;
+                float2 inside = step(0.0, input.uv) * step(input.uv, 1.0);
+                half alpha = tex2D(_MaskTex, input.uv).a * inside.x * inside.y;
 
                 // Keep straight-alpha RGB for every visible subject pixel. The mask render uses the
                 // subject layers only, so excluded world/default layers cannot contribute either

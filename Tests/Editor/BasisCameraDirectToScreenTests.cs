@@ -447,6 +447,82 @@ namespace Basis.Tests.Camera
             Assert.That(height, Is.EqualTo(1080));
         }
 
+        [TestCase(BasisCameraDirectToScreenFit.Fit, 2560, 1440, false, 2560, 1440)]
+        [TestCase(BasisCameraDirectToScreenFit.Fit, 3440, 1440, false, 2560, 1440)]
+        [TestCase(BasisCameraDirectToScreenFit.Fit, 1000, 1000, false, 1000, 562)]
+        [TestCase(BasisCameraDirectToScreenFit.Fill, 3440, 1440, false, 3440, 1934)]
+        [TestCase(BasisCameraDirectToScreenFit.Stretch, 3440, 1440, false, 3440, 1934)]
+        [TestCase(BasisCameraDirectToScreenFit.MatchWindow, 3440, 1440, false, 3440, 1440)]
+        [TestCase(BasisCameraDirectToScreenFit.Fit, 7680, 4320, false, 4096, 2304)]
+        [TestCase(BasisCameraDirectToScreenFit.MatchWindow, 8192, 2048, false, 4096, 1024)]
+        [TestCase(BasisCameraDirectToScreenFit.Fit, 2560, 1440, true, 1440, 810)]
+        [TestCase(BasisCameraDirectToScreenFit.Stretch, 2560, 1440, true, 1440, 810)]
+        [TestCase(BasisCameraDirectToScreenFit.Fill, 1440, 2560, true, 2560, 1440)]
+        [TestCase(BasisCameraDirectToScreenFit.MatchWindow, 1920, 1080, true, 1080, 608)]
+        public void SameAsScreen_GivesThePictureOnePixelForEachItCovers(BasisCameraDirectToScreenFit fit, int windowWidth, int windowHeight, bool onItsSide, int width, int height)
+        {
+            BasisCameraDirectToScreen.FeedSize(BasisCameraDirectToScreenResolution.SameAsScreen, fit, 1920, 1080, windowWidth, windowHeight, onItsSide, out int w, out int h);
+            Assert.That(new Vector2Int(w, h), Is.EqualTo(new Vector2Int(width, height)));
+        }
+
+        [Test]
+        public void TheFeed_IsAsLargeAsTheLargestNeedInItsOwnShape()
+        {
+            var needs = new BasisCameraFeedNeeds();
+            Vector2Int preview = new Vector2Int(1920, 1080);
+            Assert.That(needs.Raise(preview), Is.EqualTo(preview));
+            needs.Set(BasisCameraFeedUser.Gif, 480, 270);
+            Assert.That(needs.CoveredBy(preview), Is.True, "A smaller picture is made out of the feed as it is.");
+            needs.Set(BasisCameraFeedUser.Video, 3840, 2160);
+            Assert.That(needs.Raise(preview), Is.EqualTo(new Vector2Int(3840, 2160)));
+            needs.Set(BasisCameraFeedUser.Video, 1080, 1920);
+            Assert.That(needs.Raise(preview), Is.EqualTo(new Vector2Int(3412, 1920)), "An upright clip is the middle of a wide feed.");
+            needs.Set(BasisCameraFeedUser.Video, 7680, 4320);
+            Assert.That(needs.Raise(preview), Is.EqualTo(new Vector2Int(4096, 2304)));
+            Assert.That(needs.CoveredBy(new Vector2Int(4096, 2304)), Is.True, "At the cap there is nothing to change to.");
+            Assert.That(needs.Set(BasisCameraFeedUser.Video, 0, 0), Is.True);
+            Assert.That(needs.Set(BasisCameraFeedUser.Gif, 0, 0), Is.True);
+            Assert.That(needs.Any, Is.False);
+        }
+
+        [Test]
+        public void ARecording_KeepsTheFeedUntilItEnds()
+        {
+            Assume.That(_rig.Camera.PreviewTexture != null, "The rig has no feed here.");
+            _rig.Camera.PreviewCaptureWidth = 1280;
+            _rig.Camera.PreviewCaptureHeight = 720;
+            _rig.Camera.RequestFeedSizeForTest(BasisCameraFeedUser.Video, 1920, 1080);
+            Assert.That(_rig.Camera.PreviewFeedSizeForTest, Is.EqualTo(new Vector2Int(1920, 1080)));
+            _rig.Camera.PreviewCaptureWidth = 2560;
+            _rig.Camera.PreviewCaptureHeight = 1440;
+            Assert.That(_rig.Camera.PreviewFeedSizeForTest, Is.EqualTo(new Vector2Int(1920, 1080)));
+            _rig.Camera.RequestFeedSizeForTest(BasisCameraFeedUser.Video, 0, 0);
+            Assert.That(_rig.Camera.PreviewFeedSizeForTest, Is.EqualTo(new Vector2Int(2560, 1440)));
+        }
+
+        [Test]
+        public void AFixedResolution_IgnoresTheWindowsSizeAndOnlyMatchWindowItsShape()
+        {
+            BasisCameraDirectToScreen.FeedSize(BasisCameraDirectToScreenResolution.P1080, BasisCameraDirectToScreenFit.Fill, 1920, 1080, 3440, 1440, false, out int w, out int h);
+            Assert.That(new Vector2Int(w, h), Is.EqualTo(new Vector2Int(1920, 1080)));
+            BasisCameraDirectToScreen.FeedSize(BasisCameraDirectToScreenResolution.P2160, BasisCameraDirectToScreenFit.Fit, 1920, 1080, 800, 600, false, out w, out h);
+            Assert.That(new Vector2Int(w, h), Is.EqualTo(new Vector2Int(3840, 2160)));
+            BasisCameraDirectToScreen.FeedSize(BasisCameraDirectToScreenResolution.P1080, BasisCameraDirectToScreenFit.MatchWindow, 1920, 1080, 2560, 1080, false, out w, out h);
+            BasisCameraDirectToScreen.MatchWindowFeedSize(1920, 1080, 2560, 1080, out int matchedWidth, out int matchedHeight);
+            Assert.That(new Vector2Int(w, h), Is.EqualTo(new Vector2Int(matchedWidth, matchedHeight)));
+            Assert.That(BasisCameraDirectToScreen.SanitizeResolution(99), Is.EqualTo(BasisCameraDirectToScreenResolution.SameAsScreen));
+            Assert.That(BasisCameraDirectToScreen.ResolutionKeys.Length, Is.EqualTo(System.Enum.GetValues(typeof(BasisCameraDirectToScreenResolution)).Length));
+        }
+
+        [Test]
+        public void TheFeed_IsThePreviewsSizeUntilItIsOnTheScreen()
+        {
+            _rig.Camera.SetDirectToScreenResolution(BasisCameraDirectToScreenResolution.P1440);
+            RenderTexture feed = _rig.Camera.PreviewTexture;
+            Assume.That(feed != null, "The rig has no feed here.");
+            Assert.That(new Vector2Int(feed.width, feed.height), Is.EqualTo(new Vector2Int(_rig.Camera.PreviewCaptureWidth, _rig.Camera.PreviewCaptureHeight)));
+        }
+
         [Test]
         public void AnOlderFile_LoadsCentred()
         {
@@ -495,6 +571,33 @@ namespace Basis.Tests.Camera
             _rig.Camera.SetDirectToScreenFit(BasisCameraDirectToScreenFit.Stretch);
             output.TryGetFeed(out _, out _);
             Assert.That(output.Fit, Is.EqualTo(BasisCameraDirectToScreenFit.Stretch), "A change while presenting is on the window next frame, not next toggle.");
+        }
+
+        [Test]
+        public void TheCameraOffersItInVrOnly()
+        {
+            try
+            {
+                foreach (bool vr in new[] { true, false, true, false })
+                {
+                    BasisCameraDirectToScreen.VRModeOverrideForTest = vr;
+                    Basis.HandheldCameraSystem.CaptureModes.RefreshDirectToScreen();
+                    foreach (Basis.HandheldCameraSystem.CaptureMode mode in Basis.HandheldCameraSystem.CaptureModes.All)
+                    {
+                        int found = 0;
+                        foreach (Basis.HandheldCameraSystem.CaptureFeature feature in mode.Features)
+                        {
+                            found += feature.Name == "DirectToScreen" ? 1 : 0;
+                        }
+                        Assert.That(found, Is.EqualTo(vr ? 1 : 0), mode.Name);
+                    }
+                }
+            }
+            finally
+            {
+                BasisCameraDirectToScreen.VRModeOverrideForTest = false;
+                Basis.HandheldCameraSystem.CaptureModes.RefreshDirectToScreen();
+            }
         }
     }
 }

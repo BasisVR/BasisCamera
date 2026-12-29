@@ -1,53 +1,27 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
 using Basis.BasisUI;
+using Basis.Cinematics;
+using Basis.Scripts.Device_Management;
 using UnityEngine;
 
 namespace Basis.HandheldCameraSystem
 {
-    /// <summary>The presets from the settings panel. Each sets up the whole camera, not only the picture.</summary>
-    internal sealed class PresetsDrawer : CameraDrawerPage
-    {
-        private const int PerColumn = 4;
-
-        public override string Name => "Presets";
-        public override int Order => -30;
-        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "camera.modePreset", spriteName = "Setting/Presets" };
-        public override void Build(CameraDrawerContent content)
-        {
-            BasisHandHeldCamera camera = content.Camera;
-            int added = 0;
-            foreach (BasisCameraMode mode in BasisCameraModes.Ordered)
-            {
-                // Custom is what the camera is called once it matches no preset, so there is nothing to apply.
-                if (mode == BasisCameraMode.Custom)
-                {
-                    continue;
-                }
-                if (added % PerColumn == 0)
-                {
-                    content.AddColumn();
-                }
-                added++;
-                string title = BasisLocalization.Get(BasisCameraModes.Get(mode).TitleKey);
-                content.AddWideButton(() => new FocusableButtonState { label = title, isFocused = camera.CameraMode == mode && camera.MatchesCameraMode(mode) }, () =>
-                {
-                    camera.ApplyCameraMode(mode);
-                    content.Screen.ShowMessage(title);
-                }, () => !camera.CaptureMode.IsBusy(camera));
-            }
-        }
-    }
-
     /// <summary>What the camera can see. The same list as Render Layers in the settings panel.</summary>
     internal sealed class LayersDrawer : CameraDrawerPage
     {
         private const int LayerCount = 32;
 
         public override string Name => "Layers";
-        public override int Order => -5;
+        public override int Order => -6;
         public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "camera.renderLayers", spriteName = "Setting/Layers" };
         public override void Build(CameraDrawerContent content)
         {
             BasisHandHeldCamera camera = content.Camera;
+            string names = BasisLocalization.Get("settings.tab.nameplates");
+            content.AddWideButton(() => new FocusableButtonState { label = names, isFocused = camera.ShowNamePlates }, () => camera.ShowNamePlates = !camera.ShowNamePlates,
+                standard: ControlDefault.Switch(names, () => camera.ShowNamePlates, false, on => camera.ShowNamePlates = on));
             for (int Index = 0; Index < LayerCount; Index++)
             {
                 if (!BasisCameraCaptureLayers.IsUserTogglable(Index))
@@ -56,65 +30,355 @@ namespace Basis.HandheldCameraSystem
                 }
                 int layer = Index;
                 string title = BasisLocalization.GetLayerName(layer);
-                content.AddWideButton(() => new FocusableButtonState { label = title, isFocused = camera.IsCaptureLayerEnabled(layer) }, () => camera.SetCaptureLayerEnabled(layer, !camera.IsCaptureLayerEnabled(layer)));
+                content.AddWideButton(() => new FocusableButtonState { label = title, isFocused = camera.IsCaptureLayerEnabled(layer) }, () => camera.SetCaptureLayerEnabled(layer, !camera.IsCaptureLayerEnabled(layer)),
+                    standard: ControlDefault.Switch(title, () => camera.IsCaptureLayerEnabled(layer), (content.Screen.UsualLayers & (1 << layer)) != 0, on => camera.SetCaptureLayerEnabled(layer, on)));
             }
         }
     }
 
-    /// <summary>The grading controls people reach for while framing. The settings panel has the rest.</summary>
-    internal sealed class ColourDrawer : CameraDrawerPage
+    /// <summary>What the camera's place does. The same choices as Camera Position in the Movement tab.</summary>
+    internal sealed class PositionDrawer : CameraDrawerPage
     {
-        private const float Range = 100f, Step = 5f;
+        private const string Title = "camera.position";
 
-        private readonly BasisHandHeldCameraUI.CameraSettings _defaults = new BasisHandHeldCameraUI.CameraSettings();
-
-        public override string Name => "Colour";
-        public override int Order => -20;
-        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "camera.colour", spriteName = "Setting/Colour" };
-        public override bool IsAvailable(BasisHandHeldCamera camera) => camera.MetaData.colorAdjustments != null;
+        public override string Name => "Position";
+        public override int Order => -5;
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = Title, spriteName = "Setting/Position" };
         public override void Build(CameraDrawerContent content)
         {
             BasisHandHeldCamera camera = content.Camera;
-            content.AddSlider("camera.contrast", -Range, Range, Step, () => Contrast(camera), value => camera.HandHeld.ChangeContrast(value), true);
-            content.AddSlider("camera.saturation", -Range, Range, Step, () => Saturation(camera), value => camera.HandHeld.ChangeSaturation(value), true);
-            content.AddSlider("camera.warmth", -Range, Range, Step, () => Warmth(camera), value => camera.HandHeld.ChangeWhiteBalanceTemperature(value), true);
-            content.AddReset(() => Contrast(camera) != _defaults.contrast || Saturation(camera) != _defaults.saturation || Warmth(camera) != _defaults.whiteBalanceTemperature, () =>
+            IReadOnlyList<BasisCameraFollowMode> modes = BasisCameraFollowModes.Ordered;
+            string[] names = new string[modes.Count];
+            for (int Index = 0; Index < names.Length; Index++)
             {
-                camera.HandHeld.ChangeContrast(_defaults.contrast);
-                camera.HandHeld.ChangeSaturation(_defaults.saturation);
-                camera.HandHeld.ChangeWhiteBalanceTemperature(_defaults.whiteBalanceTemperature);
-            });
+                names[Index] = BasisLocalization.Get(BasisCameraFollowModes.NameKey(modes[Index]));
+            }
+            string custom = BasisLocalization.Get(BasisCameraModifiers.NameKey(BasisCameraPositionModifier.Custom));
+            content.UseRows();
+            content.AddChoice(Title, () => names.Length, at => at < 0 ? custom : names[at], () => IndexOf(modes, camera.FollowMode),
+                at => camera.SetFollowMode(modes[at]), standard: () => 0);
+            AnchorChoice.Add(content, () => camera.FollowMode == BasisCameraFollowMode.Anchor);
+            FollowControls.AddChoices(content, BasisCameraFollowSliders.Position);
+            string track = BasisLocalization.Get("camera.placeWaypointHere"), play = BasisLocalization.Get("camera.dollyPlay"), restart = BasisLocalization.Get("camera.dollyRestart");
+            bool OnTrack(bool withPoints) => camera.FollowMode == BasisCameraFollowMode.Dolly && camera.DollyWaypointCount > 0 == withPoints;
+            content.AddWideButton(() => new FocusableButtonState { label = track }, () => camera.SpawnWaypointAtCamera(), null, () => OnTrack(false));
+            content.AddWideButton(() => new FocusableButtonState { label = play, isFocused = camera.IsDollyPlaying }, () => camera.SetDollyPlaying(!camera.IsDollyPlaying), null, () => OnTrack(true) && camera.Modifiers.dolly.mode == BasisCameraDollyMode.Play);
+            content.AddWideButton(() => new FocusableButtonState { label = restart }, camera.RestartDolly, null, () => OnTrack(true) && camera.Modifiers.dolly.mode == BasisCameraDollyMode.Play);
+            FollowControls.AddSliders(content, BasisCameraFollowSliders.Position);
         }
-        private static float Contrast(BasisHandHeldCamera camera) => camera.MetaData.colorAdjustments != null ? camera.MetaData.colorAdjustments.contrast.value : 0f;
-        private static float Saturation(BasisHandHeldCamera camera) => camera.MetaData.colorAdjustments != null ? camera.MetaData.colorAdjustments.saturation.value : 0f;
-        private static float Warmth(BasisHandHeldCamera camera) => camera.MetaData.whiteBalance != null ? camera.MetaData.whiteBalance.temperature.value : 0f;
+        private static int IndexOf(IReadOnlyList<BasisCameraFollowMode> modes, BasisCameraFollowMode? mode)
+        {
+            for (int Index = 0; Index < modes.Count; Index++)
+            {
+                if (modes[Index] == mode)
+                {
+                    return Index;
+                }
+            }
+            return -1;
+        }
     }
 
-    internal sealed class EffectsDrawer : CameraDrawerPage
+    /// <summary>What the camera points at. The same choices as Camera Rotation in the Movement tab.</summary>
+    internal sealed class RotationDrawer : CameraDrawerPage
     {
-        private const float MostBloom = 5f, BloomStep = 0.1f, Percent = 100f, PercentStep = 5f;
+        private const string Title = "camera.rotation";
+        private static readonly BasisCameraRotationModifier[] Aims =
+        {
+            BasisCameraRotationModifier.Hold, BasisCameraRotationModifier.LookAtSubject, BasisCameraRotationModifier.MatchSubject, BasisCameraRotationModifier.LookAtAnchor, BasisCameraRotationModifier.AimAlongTrack,
+        };
 
-        private readonly float _defaultBloom = new BasisHandHeldCameraUI.CameraSettings().bloomIntensity;
-
-        public override string Name => "Effects";
-        public override int Order => -10;
-        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "settings.perf.group.effects", spriteName = "Setting/Effects" };
-        public override bool IsAvailable(BasisHandHeldCamera camera) => camera.MetaData.bloom != null;
+        public override string Name => "Rotation";
+        public override int Order => -4;
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = Title, spriteName = "Setting/Rotation" };
         public override void Build(CameraDrawerContent content)
         {
             BasisHandHeldCamera camera = content.Camera;
-            content.AddSlider("camera.section.bloom", 0f, MostBloom, BloomStep, () => Bloom(camera), value => camera.HandHeld.ChangeBloomIntensity(value));
-            content.AddSlider("camera.section.vignette", 0f, Percent, PercentStep, () => Vignette(camera), value => camera.HandHeld.ChangeVignette(value / Percent), true);
-            content.AddSlider("camera.section.filmGrain", 0f, Percent, PercentStep, () => Grain(camera), value => camera.HandHeld.ChangeFilmGrain(value / Percent), true);
-            content.AddReset(() => Bloom(camera) != _defaultBloom || Vignette(camera) != 0f || Grain(camera) != 0f, () =>
+            string[] names = Array.ConvertAll(Aims, aim => BasisLocalization.Get(BasisCameraModifiers.NameKey(aim)));
+            string custom = BasisLocalization.Get(BasisCameraModifiers.NameKey(BasisCameraRotationModifier.Custom)), point = BasisLocalization.Get(BasisCameraModifiers.NameKey(BasisCameraSubjectModifier.FixedPoint));
+            content.UseRows();
+            content.AddChoice(Title, () => Aims.Length, at => at < 0 ? custom : names[at], () => Array.IndexOf(Aims, camera.Modifiers.rotationModifier), at => camera.SetAim(Aims[at]), standard: () => 0,
+                missing: at => camera.CanUse(Aims[at]) ? null : point);
+            AnchorChoice.Add(content, () => camera.Modifiers.rotationModifier == BasisCameraRotationModifier.LookAtAnchor);
+            FollowControls.AddChoices(content, BasisCameraFollowSliders.Rotation);
+            FollowControls.AddSliders(content, BasisCameraFollowSliders.Rotation);
+        }
+    }
+
+    /// <summary>What the camera rides or looks at: nothing, or anything somebody has spawned.</summary>
+    internal sealed class AnchorChoice
+    {
+        private readonly List<BasisCameraPropTargets.Entry> _props = new List<BasisCameraPropTargets.Entry>();
+        private readonly BasisHandHeldCamera _camera;
+        private readonly string _nothing = BasisLocalization.Get("camera.anchorTarget.none");
+        private string _named, _name;
+
+        private AnchorChoice(BasisHandHeldCamera camera) => _camera = camera;
+
+        public static void Add(CameraDrawerContent content, Func<bool> shown)
+        {
+            AnchorChoice choice = new AnchorChoice(content.Camera);
+            content.AddChoice("camera.anchorTarget", () => choice._props.Count + 1, choice.NameOf, choice.Now, choice.Pick, shown, () => 0, opening: () => BasisCameraPropTargets.Collect(choice._props));
+        }
+        private int Now()
+        {
+            string id = _camera.AnchorPropId;
+            if (id == null)
             {
-                camera.HandHeld.ChangeBloomIntensity(_defaultBloom);
-                camera.HandHeld.ChangeVignette(0f);
-                camera.HandHeld.ChangeFilmGrain(0f);
+                return 0;
+            }
+            for (int Index = 0; Index < _props.Count; Index++)
+            {
+                if (_props[Index].Id == id)
+                {
+                    return Index + 1;
+                }
+            }
+            return -1;
+        }
+        private string NameOf(int at)
+        {
+            if (at > 0)
+            {
+                return _props[at - 1].Label;
+            }
+            if (at == 0)
+            {
+                return _nothing;
+            }
+            // Attached before the list was ever gathered. Finding a prop walks all of it.
+            if (_named != _camera.AnchorPropId)
+            {
+                _named = _camera.AnchorPropId;
+                _name = BasisCameraPropTargets.TryResolve(_named, out _, out string label) ? label : _nothing;
+            }
+            return _name;
+        }
+        private void Pick(int at)
+        {
+            if (at == 0)
+            {
+                _camera.ClearAnchorTarget();
+            }
+            else
+            {
+                _camera.SetAnchorToProp(_props[at - 1].Id);
+            }
+            _camera.SettleAnchorFrame();
+        }
+    }
+
+    /// <summary>The lists, switches and sliders of a drawer that has a table of them.</summary>
+    internal sealed class FollowControls
+    {
+        private const string PageKey = "camera.sliders";
+        private static readonly string[] PageKeys =
+        {
+            "camera.sliders.main", "camera.sliders.easing", "camera.sliders.offset", "camera.sliders.turning", "camera.sliders.lag", "camera.sliders.picture", "camera.sliders.freeArea",
+            "camera.sliders.limits", "camera.sliders.room", "camera.sliders.style", "camera.modifier.rigWeight", "camera.modifier.lookAhead", "camera.modifier.steadySubject",
+        };
+
+        private readonly BasisHandHeldCamera _camera;
+        private readonly IReadOnlyList<BasisCameraFollowSlider> _sliders;
+        private readonly bool[] _shown;
+        private readonly List<BasisCameraSliderPage> _pages = new List<BasisCameraSliderPage>();
+        private readonly string[] _names = Array.ConvertAll(PageKeys, BasisLocalization.Get);
+        private BasisCameraSliderPage _wanted, _page;
+
+        private FollowControls(BasisHandHeldCamera camera, IReadOnlyList<BasisCameraFollowSlider> sliders)
+        {
+            _camera = camera;
+            _sliders = sliders;
+            _shown = new bool[sliders.Count];
+        }
+
+        public static void AddChoices(CameraDrawerContent content, BasisCameraFollowSliders.Table table)
+        {
+            BasisHandHeldCamera camera = content.Camera;
+            foreach (BasisCameraFollowChoice choice in table.Choices)
+            {
+                bool Shown() => choice.IsFor(camera.Modifiers);
+                if (choice.IsSwitch)
+                {
+                    string title = BasisLocalization.Get(choice.LabelKey);
+                    content.AddWideButton(() => new FocusableButtonState { label = title, isFocused = choice.Get(camera.Modifiers) != 0 }, () => camera.SetFollowChoice(choice, 1 - choice.Get(camera.Modifiers)), null, Shown,
+                        ControlDefault.Switch(title, () => choice.Get(camera.Modifiers) != 0, choice.Get(new BasisCameraModifierStack()) != 0, on => camera.SetFollowChoice(choice, on ? 1 : 0)));
+                    continue;
+                }
+                string[] names = new string[choice.OptionKeys.Count];
+                for (int Index = 0; Index < names.Length; Index++)
+                {
+                    names[Index] = BasisLocalization.Get(choice.OptionKeys[Index]);
+                }
+                content.AddChoice(choice.LabelKey, () => names.Length, at => names[at], () => choice.Get(camera.Modifiers), at => camera.SetFollowChoice(choice, at), Shown, () => camera.FollowChoiceStandard(choice));
+            }
+        }
+        /// <summary>The sliders a few at a time, with a list of which, and the reset of the whole drawer.</summary>
+        public static void AddSliders(CameraDrawerContent content, BasisCameraFollowSliders.Table table)
+        {
+            BasisHandHeldCamera camera = content.Camera;
+            FollowControls controls = new FollowControls(camera, table.Sliders);
+            // Asked first, so that what it finds is there for the sliders after it.
+            content.AddChoice(PageKey, () => controls._pages.Count, at => controls._names[at < 0 ? 0 : (int)controls._pages[at]], () => controls._pages.IndexOf(controls._page), at => controls._wanted = controls._pages[at], () => controls.Look() > 1);
+            for (int Index = 0; Index < table.Sliders.Count; Index++)
+            {
+                int at = Index;
+                BasisCameraFollowSlider slider = table.Sliders[Index];
+                content.AddSlider(slider.LabelKey, slider.Min * slider.Scale, slider.Max * slider.Scale, slider.Step * slider.Scale, () => camera.FollowValue(slider),
+                    value => camera.SetFollowValue(slider, value), slider.Scale != 1f, () => controls._shown[at] && slider.Page == controls._page, () => camera.FollowStandard(table, slider));
+            }
+            content.AddReset(() => camera.FollowValuesChanged(table), () => camera.ResetFollowValues(table));
+        }
+        private int Look()
+        {
+            _pages.Clear();
+            BasisCameraModifierStack stack = _camera.Modifiers;
+            for (int Index = 0; Index < _shown.Length; Index++)
+            {
+                _shown[Index] = _sliders[Index].IsShown(stack);
+                if (_shown[Index] && !_pages.Contains(_sliders[Index].Page))
+                {
+                    _pages.Add(_sliders[Index].Page);
+                }
+            }
+            _page = _pages.Count == 0 || _pages.Contains(_wanted) ? _wanted : _pages[0];
+            return _pages.Count;
+        }
+    }
+
+    /// <summary>Who the camera follows and faces: you, or anyone in the instance.</summary>
+    internal sealed class WhoDrawer : CameraDrawerPage
+    {
+        private const int Buttons = 2 * CameraDrawerContent.WideButtonsPerColumn;
+
+        public override string Name => "Who";
+        public override int Order => -3;
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "camera.followWho", label = camera.FollowTargetName, spriteName = "Setting/Who" };
+        public override bool IsAvailable(BasisHandHeldCamera camera) => camera.UsesFollowTarget && camera.HasFollowChoice;
+        public override void Build(CameraDrawerContent content)
+        {
+            BasisHandHeldCamera camera = content.Camera;
+            string you = BasisLocalization.Get("camera.anchorTarget.local");
+            ControlDefault usual = new ControlDefault("camera.followWho", () => camera.FollowsYou ? you : camera.FollowTargetName, () => you, camera.FollowYou);
+            content.AddWideButton(() => new FocusableButtonState { label = you, isFocused = camera.FollowsYou }, camera.FollowYou, standard: usual);
+            Pager pager = new Pager(camera);
+            for (int Index = 0; Index < Buttons - 1; Index++)
+            {
+                int slot = Index;
+                content.AddWideButton(() => pager.StateOf(slot), () => pager.Press(slot, content.Screen), null, () => pager.IsShown(slot), usual);
+            }
+        }
+
+        /// <summary>The players on one camera's buttons: all of them beside you, or, when they are too many, a page with buttons to the one before and the next.</summary>
+        private sealed class Pager
+        {
+            private readonly BasisHandHeldCamera _camera;
+            private int _page, _namedPage, _namedPages, _lastFrame = int.MinValue;
+            private string _more;
+
+            public Pager(BasisHandHeldCamera camera) => _camera = camera;
+
+            private IReadOnlyList<BasisCameraFollowRoster.Entry> Players => _camera.FollowRoster != null ? _camera.FollowRoster.Players : Array.Empty<BasisCameraFollowRoster.Entry>();
+            private int PerPage => Players.Count < Buttons ? Buttons - 1 : Buttons - 3;
+            private int Pages => Mathf.Max(1, (Players.Count + PerPage - 1) / PerPage);
+
+            private bool TryGet(int slot, out BasisCameraFollowRoster.Entry player)
+            {
+                IReadOnlyList<BasisCameraFollowRoster.Entry> players = Players;
+                _page = Mathf.Min(_page, Pages - 1);
+                int index = _page * PerPage + slot;
+                bool found = slot < PerPage && index < players.Count;
+                player = found ? players[index] : default;
+                return found;
+            }
+
+            private bool TurnsPage(int slot) => slot >= Buttons - 3 && Pages > 1;
+            private static bool GoesBack(int slot) => slot == Buttons - 3;
+            public bool IsShown(int slot)
+            {
+                if (slot == 0)
+                {
+                    OpenAtFollowed();
+                }
+                return TryGet(slot, out _) || TurnsPage(slot);
+            }
+            /// <summary>Only asked while the drawer is open, so a gap means that it has just been opened.</summary>
+            private void OpenAtFollowed()
+            {
+                if (Time.frameCount - _lastFrame > 1)
+                {
+                    _page = 0;
+                    IReadOnlyList<BasisCameraFollowRoster.Entry> players = Players;
+                    for (int Index = 0; Index < players.Count; Index++)
+                    {
+                        if (_camera.Follows(players[Index].Id))
+                        {
+                            _page = Index / PerPage;
+                            break;
+                        }
+                    }
+                }
+                _lastFrame = Time.frameCount;
+            }
+
+            public FocusableButtonState StateOf(int slot)
+            {
+                if (TryGet(slot, out BasisCameraFollowRoster.Entry player))
+                {
+                    return new FocusableButtonState { label = player.Name, name = player.Name, isFocused = _camera.Follows(player.Id) };
+                }
+                if (GoesBack(slot))
+                {
+                    return new FocusableButtonState { label = CameraText.Of("camera.followWho.back") };
+                }
+                if (_more == null || _namedPage != _page + 1 || _namedPages != Pages)
+                {
+                    _namedPage = _page + 1;
+                    _namedPages = Pages;
+                    _more = string.Format(CultureInfo.InvariantCulture, BasisLocalization.Get("camera.followWho.more"), _namedPage, _namedPages);
+                }
+                return new FocusableButtonState { label = _more };
+            }
+
+            public void Press(int slot, HandheldCameraScreen screen)
+            {
+                if (TryGet(slot, out BasisCameraFollowRoster.Entry player))
+                {
+                    _camera.FollowPlayer(player.Id);
+                    screen.ShowMessage(player.Name);
+                }
+                else if (TurnsPage(slot))
+                {
+                    _page = (_page + (GoesBack(slot) ? Pages - 1 : 1)) % Pages;
+                }
+            }
+        }
+    }
+
+    /// <summary>How fast the camera flies, there while it is flying.</summary>
+    internal sealed class FlySpeedDrawer : CameraDrawerPage
+    {
+        private readonly float _standard = new BasisHandHeldCameraUI.CameraSettings().flySpeed;
+        private readonly float _climbStandard = new BasisHandHeldCameraUI.CameraSettings().flyClimbSpeed;
+
+        public override string Name => "FlySpeed";
+        public override int Order => 100;
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "camera.flySpeed", spriteName = "Feature/Flight" };
+        public override bool IsAvailable(BasisHandHeldCamera camera) => camera.IsFlyModeEnabled;
+        public override void Build(CameraDrawerContent content)
+        {
+            BasisHandHeldCamera camera = content.Camera;
+            content.AddSlider("camera.flySpeed", BasisHandHeldCameraInteractable.MinFlySpeed, BasisHandHeldCameraInteractable.MaxFlySpeed, 0.25f, () => camera.flySpeed, camera.SetFlySpeed, standard: () => _standard);
+            // Climbing at the desk goes by Fly Speed.
+            content.AddSlider("camera.flyClimbSpeed", BasisHandHeldCameraInteractable.MinFlyClimbSpeed, BasisHandHeldCameraInteractable.MaxFlyClimbSpeed, 0.25f, () => camera.vrFlyElevationSpeed, camera.SetFlyClimbSpeed, shown: () => !BasisDeviceManagement.IsUserInDesktop(), standard: () => _climbStandard);
+            content.AddReset(() => camera.flySpeed != _standard || (camera.vrFlyElevationSpeed != _climbStandard && !BasisDeviceManagement.IsUserInDesktop()), () =>
+            {
+                camera.SetFlySpeed(_standard);
+                if (!BasisDeviceManagement.IsUserInDesktop())
+                {
+                    camera.SetFlyClimbSpeed(_climbStandard);
+                }
             });
         }
-        private float Bloom(BasisHandHeldCamera camera) => camera.MetaData.bloom != null ? camera.MetaData.bloom.intensity.value : _defaultBloom;
-        private static float Vignette(BasisHandHeldCamera camera) => camera.MetaData.vignette != null ? Mathf.Round(camera.MetaData.vignette.intensity.value * Percent) : 0f;
-        private static float Grain(BasisHandHeldCamera camera) => camera.MetaData.filmGrain != null ? Mathf.Round(camera.MetaData.filmGrain.intensity.value * Percent) : 0f;
     }
 }

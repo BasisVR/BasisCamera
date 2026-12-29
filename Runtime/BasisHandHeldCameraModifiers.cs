@@ -22,13 +22,13 @@ public abstract partial class BasisHandHeldCameraInteractable
     /// <summary>Networked players framed by a group shot. The local player is carried by <see cref="targetGroupIncludesLocal"/>.</summary>
     public readonly List<ushort> TargetGroup = new List<ushort>();
 
-    private const float SubjectVelocitySmoothing = 6f;
-
     private readonly BasisCameraModifierState modifierState = new BasisCameraModifierState();
 
-    private Vector3 smoothedSubjectVelocity;
-    private Vector3 lastSolveAnchor;
-    private bool hasLastSolveAnchor;
+    private readonly BasisCameraSubjectMotion subjectMotion = new BasisCameraSubjectMotion();
+    private bool localPlayerTeleported;
+    private int lastGroupCount;
+
+    private void OnLocalPlayerTeleported() => localPlayerTeleported = true;
 
     private int occlusionMask = ~0;
     private bool occlusionMaskBuilt;
@@ -64,6 +64,7 @@ public abstract partial class BasisHandHeldCameraInteractable
         DollyTrack ??= new BasisCameraDollyTrack();
         occlusionProbe ??= ProbeOcclusion;
         sweepProbe ??= ProbeSweep;
+        OpenFollowRoster();
     }
 
     /// <summary>
@@ -100,6 +101,7 @@ public abstract partial class BasisHandHeldCameraInteractable
 
     internal void DisposeModifiers()
     {
+        CloseFollowRoster();
         // Withdrawn before it is destroyed, or it stands on every other screen with nothing left
         // to update it.
         if (DollyTrack != null)
@@ -140,7 +142,7 @@ public abstract partial class BasisHandHeldCameraInteractable
         }
         modifiers.positionModifier = modifier;
         placePosition = false;
-        OnModifiersChanged();
+        OnModifiersChanged(intoHand: modifier == BasisCameraPositionModifier.FreeFly);
     }
 
     public void SetRotationModifier(BasisCameraRotationModifier modifier)
@@ -233,7 +235,7 @@ public abstract partial class BasisHandHeldCameraInteractable
         // A camera just taken out stands in front of you: the world position it last had may be in another world.
         placePosition = !takenOut || stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor;
         placeRotation = true;
-        OnModifiersChanged(seedFromCamera);
+        OnModifiersChanged(seedFromCamera, intoHand: true);
     }
 
     private bool placePosition;
@@ -283,15 +285,19 @@ public abstract partial class BasisHandHeldCameraInteractable
     /// Settles the camera around a change of stack. The state is seeded from where the camera
     /// actually is, so fitting a modifier eases from the live pose rather than cutting to wherever
     /// the solve last left off.
+    ///
+    /// <para>Once nothing drives the camera any more it goes back to where the modifiers found it: into the hand, or it stands where it
+    /// was left standing. <paramref name="intoHand"/> is for a choice that asks for the hand.</para>
     /// </summary>
-    private void OnModifiersChanged(bool seedFromCamera = true)
+    private void OnModifiersChanged(bool seedFromCamera = true, bool intoHand = false)
     {
         InitializeModifiers();
         modifiers.Sanitize();
+        ForgetStoppedFollow();
 
         if (seedFromCamera && HHC != null && HHC.captureCamera != null)
         {
-            HHC.captureCamera.transform.GetPositionAndRotation(out Vector3 livePosition, out Quaternion liveRotation);
+            ReadLensPose(HHC.captureCamera.transform, out Vector3 livePosition, out Quaternion liveRotation);
             SeedPose(livePosition, liveRotation);
         }
         else
@@ -302,14 +308,21 @@ public abstract partial class BasisHandHeldCameraInteractable
         SettleAnchorFrame();
         if (modifiers.DrivesAnything)
         {
+            takenFromHand = PinSpace == CameraPinSpace.HandHeld || (takenFromHand && !intoHand);
             DetachFromHand();
-            hasLastSolveAnchor = false;
+            subjectMotion.Forget();
         }
-        else
+        else if (intoHand || takenFromHand)
         {
             ReturnToHand();
         }
     }
+
+    /// <summary>The modifiers took the camera out of the hand, and nobody has put it anywhere since.</summary>
+    private bool takenFromHand;
+
+    /// <summary>It was put where it is by hand, and stands there until the hand is asked for.</summary>
+    internal void LeaveStanding() => takenFromHand = false;
 
     /// <summary>Back into the hand, unless the stack, flight or an anchor carries the camera.</summary>
     protected void ReturnToHand()
@@ -322,6 +335,7 @@ public abstract partial class BasisHandHeldCameraInteractable
         if (PinSpace == CameraPinSpace.WorldSpace && !IsFlying && !modifiers.DrivesAnything)
         {
             PinSpace = CameraPinSpace.HandHeld;
+            takenFromHand = false;
         }
     }
 
@@ -332,7 +346,7 @@ public abstract partial class BasisHandHeldCameraInteractable
         modifiers.positionModifier = BasisCameraPositionModifier.FreeFly;
         modifiers.rotationModifier = BasisCameraRotationModifier.Hold;
         modifiers.ClearEffects();
-        OnModifiersChanged();
+        OnModifiersChanged(intoHand: true);
     }
 
     // ---- Per-frame solve --------------------------------------------------------------------
@@ -341,7 +355,7 @@ public abstract partial class BasisHandHeldCameraInteractable
     /// One modifier step. Writes the same <c>smoothedPosition</c>/<c>smoothedRotation</c> the pin
     /// constraint consumes, so nothing downstream needs to know what produced the pose.
     /// </summary>
-    private void MoveCameraModifiers(float deltaTime, Vector3 operatorMove, float operatorYaw, float operatorPitch)
+    private void MoveCameraModifiers(float deltaTime, Vector3 operatorMove, float operatorYaw, float operatorPitch, Vector3? heldAt = null, Quaternion heldRotation = default)
     {
         InitializeModifiers();
 
@@ -361,33 +375,30 @@ public abstract partial class BasisHandHeldCameraInteractable
             lastFollowAnchorProp = FollowTargetPropId;
             modifierState.ResetSubjectHistory();
             modifierState.ResetSubjectSmoothing();
-            smoothedSubjectVelocity = Vector3.zero;
-            hasLastSolveAnchor = false;
+            modifierState.ResetSubjectLag();
+            subjectMotion.Reset();
         }
 
-        BasisCameraSubject subject = ResolveSolveSubject(deltaTime);
+        if (localPlayerTeleported && !bound && !group && FollowTargetPropId == null)
+        {
+            subjectMotion.MarkTeleport();
+        }
+        localPlayerTeleported = false;
+
+        BasisCameraSubject subject = ResolveSolveSubject();
 
         float scale = subject.Valid && subject.Scale > 1e-4f ? subject.Scale : 1f;
-        float teleportDistance = modifiers.positionModifier == BasisCameraPositionModifier.FrameSubject
-            ? modifiers.framing.teleportDistance
-            : modifiers.follow.teleportDistance;
-
         if (subject.Valid)
         {
-            if (hasLastSolveAnchor && Vector3.Distance(subject.AnchorPos, lastSolveAnchor) > teleportDistance * scale)
+            if (subjectMotion.Follow(subject.AnchorPos, modifiers.follow.teleportDistance * scale, scale, deltaTime))
             {
                 modifierState.Reseed();
-                // The jump registers as a velocity in the hundreds of metres per second. Left in
-                // the filter it keeps look-ahead throwing the aim for a second after the landing.
-                smoothedSubjectVelocity = Vector3.zero;
-                subject.Velocity = Vector3.zero;
             }
-            lastSolveAnchor = subject.AnchorPos;
-            hasLastSolveAnchor = true;
+            subject.Velocity = subjectMotion.Velocity;
         }
         else
         {
-            hasLastSolveAnchor = false;
+            subjectMotion.Reset();
         }
 
         BasisCameraSolveContext context = new BasisCameraSolveContext
@@ -395,6 +406,7 @@ public abstract partial class BasisHandHeldCameraInteractable
             Subject = subject,
             Fov = GetCaptureFov(),
             Aspect = GetCaptureAspect(),
+            OnItsSide = IsOnItsSide,
             DeltaTime = deltaTime,
             Time = Time.time,
             DollyPoints = DollyTrack?.Points,
@@ -407,6 +419,9 @@ public abstract partial class BasisHandHeldCameraInteractable
             OperatorYaw = operatorYaw,
             OperatorPitch = operatorPitch,
             OperatorReturnDelay = flyReturns ? flyReturnDelay : float.PositiveInfinity,
+            IsHeld = heldAt.HasValue,
+            HeldPosition = heldAt.GetValueOrDefault(),
+            HeldRotation = heldRotation,
             OcclusionProbe = occlusionProbe,
             SweepProbe = sweepProbe,
         };
@@ -443,28 +458,32 @@ public abstract partial class BasisHandHeldCameraInteractable
 
         if (modifiers.DrivesLens && HHC != null && HHC.captureCamera != null)
         {
-            HHC.captureCamera.fieldOfView = Mathf.Clamp(pose.Fov, 1f, 179f);
+            HHC.captureCamera.fieldOfView = Mathf.Clamp(IsOnItsSide ? BasisCameraFraming.FovAcross(pose.Fov, context.Aspect) : pose.Fov, 1f, 179f);
         }
 
         CaptureModifierGizmoSample(subject, pose);
+
+        if (followTargetLost)
+        {
+            StopFollowing();
+        }
     }
 
+    /// <summary>From the bottom to the top of the picture as it is held.</summary>
     private float GetCaptureFov()
     {
         if (HHC != null && HHC.captureCamera != null)
         {
-            return HHC.captureCamera.fieldOfView;
+            float fieldOfView = HHC.captureCamera.fieldOfView;
+            return IsOnItsSide ? BasisCameraFraming.FovAcross(fieldOfView, 1f / GetCaptureAspect()) : fieldOfView;
         }
         return 40f;
     }
 
     private float GetCaptureAspect()
     {
-        if (HHC != null && HHC.captureCamera != null && HHC.captureCamera.aspect > 0f)
-        {
-            return HHC.captureCamera.aspect;
-        }
-        return 16f / 9f;
+        float aspect = HHC != null && HHC.captureCamera != null && HHC.captureCamera.aspect > 0f ? HHC.captureCamera.aspect : 16f / 9f;
+        return IsOnItsSide ? 1f / aspect : aspect;
     }
 
     /// <summary>Billboards the waypoint numbers at whichever camera the operator is actually looking through.</summary>
@@ -481,7 +500,7 @@ public abstract partial class BasisHandHeldCameraInteractable
     /// Resolves whoever is being filmed into the solver's own subject type, collapsing a group into
     /// a single bounded subject when group framing is on.
     /// </summary>
-    private BasisCameraSubject ResolveSolveSubject(float deltaTime)
+    private BasisCameraSubject ResolveSolveSubject()
     {
         BasisCameraSubject subject;
 
@@ -514,6 +533,8 @@ public abstract partial class BasisHandHeldCameraInteractable
                 {
                     subject = ToSolveSubject(ResolveFollowSubject());
                 }
+                subject.Shifted = groupSubjects.Count != lastGroupCount;
+                lastGroupCount = groupSubjects.Count;
                 break;
             }
 
@@ -522,20 +543,6 @@ public abstract partial class BasisHandHeldCameraInteractable
                 break;
         }
 
-        if (!subject.Valid)
-        {
-            smoothedSubjectVelocity = Vector3.zero;
-            return subject;
-        }
-
-        if (hasLastSolveAnchor && deltaTime > 1e-5f)
-        {
-            Vector3 instantaneous = (subject.AnchorPos - lastSolveAnchor) / deltaTime;
-            smoothedSubjectVelocity = Vector3.Lerp(smoothedSubjectVelocity, instantaneous,
-                1f - Mathf.Exp(-SubjectVelocitySmoothing * deltaTime));
-        }
-
-        subject.Velocity = smoothedSubjectVelocity;
         return subject;
     }
 
@@ -571,7 +578,7 @@ public abstract partial class BasisHandHeldCameraInteractable
             GroundPos = point,
             Yaw = Quaternion.identity,
             Scale = scale > 1e-4f ? scale : 1f,
-            Radius = Mathf.Max(0.05f, subjectSettings.framingRadius),
+            Shifted = true,
         };
     }
 
@@ -641,7 +648,6 @@ public abstract partial class BasisHandHeldCameraInteractable
             GroundPos = source.GroundPos,
             Yaw = source.Yaw,
             Scale = source.Scale > 1e-4f ? source.Scale : 1f,
-            Radius = BasisCameraSubjectAim.FramingRadius(subjectSettings.framingRadius),
         };
 
     /// <summary>
@@ -757,7 +763,7 @@ public abstract partial class BasisHandHeldCameraInteractable
         Quaternion rotation;
         if (HHC != null && HHC.captureCamera != null)
         {
-            HHC.captureCamera.transform.GetPositionAndRotation(out position, out rotation);
+            ReadLensPose(HHC.captureCamera.transform, out position, out rotation);
         }
         else
         {

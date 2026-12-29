@@ -16,7 +16,7 @@ public enum BasisCameraPresetField
     VrStabilisation,
     Capture360,
     AutoFocusSubject,
-    AnchorToBody,
+    FollowPoint,
     FollowOffset,
     FieldOfView,
     DepthOfField,
@@ -46,6 +46,8 @@ public enum BasisCameraPresetField
     LensDistortion,
     LensDistortionScale,
     Tonemapping,
+    Stamp,
+    PrintBorder,
 }
 
 /// <summary>

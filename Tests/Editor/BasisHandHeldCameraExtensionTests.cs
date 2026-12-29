@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Basis.BasisUI;
 using Basis.HandheldCameraSystem;
 using NUnit.Framework;
 using UnityEditor;
@@ -146,9 +147,8 @@ namespace Basis.Tests.Camera
             _screen.Tick(0.1f);
             Assert.That(Tabs.Count, Is.EqualTo(before + 1));
 
-            Tabs.ButtonAt(before).onClick.Invoke();
-            _screen.Tick(0.1f);
-            Assert.That(Tabs.Current, Is.EqualTo(before));
+            int added = OpenDrawerOf(page.Slider);
+            Assert.That(Tabs.Current, Is.EqualTo(added));
             Assert.That(page.Slider.gameObject.activeInHierarchy, Is.True);
             Assert.That(page.Slider.slider.value, Is.EqualTo(3f));
             page.Slider.slider.value = 7f;
@@ -166,8 +166,64 @@ namespace Basis.Tests.Camera
             Assert.That(Tabs.transform.childCount, Is.EqualTo(children));
         }
 
+        /// <summary>Presses the tab buttons in turn until the drawer with <paramref name="slider"/> in it is open.</summary>
+        private int OpenDrawerOf(SliderField slider)
+        {
+            for (int Index = 0; Index < Tabs.Count; Index++)
+            {
+                if (!Tabs.ButtonAt(Index).gameObject.activeSelf)
+                {
+                    continue;
+                }
+                Tabs.ButtonAt(Index).onClick.Invoke();
+                _screen.Tick(0.1f);
+                if (slider.gameObject.activeInHierarchy)
+                {
+                    return Index;
+                }
+            }
+            return CameraTabGroup.None;
+        }
+
         [Test]
-        public void ColourAndEffects_DriveTheSameSettingsAsThePanel()
+        public void FlySpeed_IsThereWhileTheCameraFliesAndSetsTheSavedSpeed()
+        {
+            _screen.Tick(0.1f);
+            FocusableButton tab = Tabs.ButtonAt(Tabs.Count - 1);
+            Assert.That(tab.gameObject.activeSelf, Is.False, "on the ground");
+            _camera.SetFlyModeEnabled(true);
+            try
+            {
+                _screen.Tick(0.1f);
+                Assert.That(tab.gameObject.activeSelf, Is.True, "in the air");
+                tab.onClick.Invoke();
+                _screen.Tick(0.1f);
+                Assert.That(Tabs.Current, Is.EqualTo(Tabs.Count - 1));
+
+                SliderField speed = System.Array.Find(_screen.GetComponentsInChildren<SliderField>(), field => field.label.text == BasisLocalization.Get("camera.flySpeed"));
+                Assert.That((speed.slider.minValue, speed.slider.maxValue), Is.EqualTo((BasisHandHeldCameraInteractable.MinFlySpeed, BasisHandHeldCameraInteractable.MaxFlySpeed)));
+                foreach (float value in new[] { 0.25f, 0.5f, 20f })
+                {
+                    speed.slider.value = value;
+                    Assert.That(_camera.flySpeed, Is.EqualTo(value));
+                    Assert.That(_camera.HandHeld.CreateCurrentCameraSettingsForTest().flySpeed, Is.EqualTo(value), "what the settings file gets");
+                }
+                // The settings panel moves it too.
+                _camera.SetFlySpeed(3f);
+                _screen.Tick(0.1f);
+                Assert.That(speed.slider.value, Is.EqualTo(3f));
+            }
+            finally
+            {
+                _camera.SetFlyModeEnabled(false);
+            }
+            _screen.Tick(0.1f);
+            Assert.That(tab.gameObject.activeSelf, Is.False, "landed");
+            Assert.That(Tabs.Current, Is.EqualTo(CameraTabGroup.None));
+        }
+
+        [Test]
+        public void Effects_DriveTheSameSettingsAsThePanel()
         {
             BasisHandHeldCameraMetaData meta = _camera.MetaData;
             meta.Profile.TryGet(out meta.colorAdjustments);
@@ -175,26 +231,14 @@ namespace Basis.Tests.Camera
             meta.whiteBalance = ScriptableObject.CreateInstance<UnityEngine.Rendering.Universal.WhiteBalance>();
             meta.vignette = ScriptableObject.CreateInstance<UnityEngine.Rendering.Universal.Vignette>();
             meta.filmGrain = ScriptableObject.CreateInstance<UnityEngine.Rendering.Universal.FilmGrain>();
-            BasisHandHeldCameraUI.CameraSettings shipped = new BasisHandHeldCameraUI.CameraSettings();
             float contrast = meta.colorAdjustments.contrast.value, saturation = meta.colorAdjustments.saturation.value, bloom = meta.bloom.intensity.value;
             try
             {
                 _screen.Tick(0.1f);
-                SliderField[] colour = Open("camera.colour", out FocusableButton resetColour);
-                colour[0].slider.value = 30f;
-                colour[1].slider.value = -40f;
-                colour[2].slider.value = 20f;
-                Assert.That((meta.colorAdjustments.contrast.value, meta.colorAdjustments.saturation.value, meta.whiteBalance.temperature.value), Is.EqualTo((30f, -40f, 20f)));
-                Assert.That(meta.whiteBalance.active, Is.True);
-                resetColour.onClick.Invoke();
-                _screen.Tick(0.1f);
-                Assert.That((meta.colorAdjustments.contrast.value, meta.colorAdjustments.saturation.value, meta.whiteBalance.temperature.value), Is.EqualTo((shipped.contrast, shipped.saturation, shipped.whiteBalanceTemperature)));
-                Assert.That(resetColour.GetComponentInChildren<UnityEngine.UI.Button>(true).interactable, Is.False);
-
                 SliderField[] effects = Open("settings.perf.group.effects", out FocusableButton resetEffects);
-                effects[0].slider.value = 2f;
+                effects[2].slider.value = 2f;
                 effects[1].slider.value = 35f;
-                effects[2].slider.value = 60f;
+                effects[0].slider.value = 60f;
                 Assert.That((meta.bloom.intensity.value, meta.vignette.intensity.value, meta.filmGrain.intensity.value), Is.EqualTo((2f, 0.35f, 0.6f)));
                 Assert.That(meta.vignette.active && meta.filmGrain.active, Is.True);
                 _camera.HandHeld.ChangeVignette(0.8f);
@@ -271,12 +315,16 @@ namespace Basis.Tests.Camera
                 expected += BasisCameraCaptureLayers.IsUserTogglable(Layer) ? 1 : 0;
             }
             FocusableButton[] layers = OpenDrawer("camera.renderLayers").GetComponentsInChildren<FocusableButton>();
-            Assert.That(layers.Length, Is.EqualTo(expected));
+            Assert.That(layers.Length, Is.EqualTo(expected + 1), "every layer and the nameplates");
             int before = _camera.captureCamera.cullingMask;
-            layers[0].onClick.Invoke();
+            layers[1].onClick.Invoke();
             Assert.That(_camera.captureCamera.cullingMask, Is.EqualTo(before ^ 1), "Default is the first layer");
-            layers[0].onClick.Invoke();
+            layers[1].onClick.Invoke();
             Assert.That(_camera.captureCamera.cullingMask, Is.EqualTo(before));
+            Assert.That(_camera.ShowNamePlates, Is.False);
+            layers[0].onClick.Invoke();
+            Assert.That(_camera.ShowNamePlates, Is.True);
+            Assert.That(_camera.captureCamera.cullingMask, Is.EqualTo(before), "the nameplates need no layer");
         }
 
         [Test]

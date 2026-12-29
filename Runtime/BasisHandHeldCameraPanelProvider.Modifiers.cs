@@ -1,6 +1,7 @@
 using Unity.Scripting.LifecycleManagement;
 using System.Collections.Generic;
 using Basis.Cinematics;
+using Basis.Scripts.Device_Management;
 using Basis.Scripts.Networking;
 using UnityEngine;
 
@@ -78,33 +79,33 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelElementDescriptor _positionAdvancedGroup;
         private PanelDropdown _positionDropdown;
         private PanelDropdown _bindingModeDropdown;
+        private BasisCameraBindingMode _lastFollowBinding;
         private PanelSlider _placeOffsetXSlider;
         private PanelSlider _placeOffsetYSlider;
         private PanelSlider _placeOffsetZSlider;
         private PanelSlider _placeDampXSlider;
         private PanelSlider _placeDampYSlider;
         private PanelSlider _placeDampZSlider;
+        private PanelSlider _distanceChangeSlider;
+        private PanelDropdown _moveStyleDropdown;
+        private PanelSlider _freeDistanceSlider;
+        private PanelSlider _moveBounceSlider;
         private PanelSlider _placeTeleportSlider;
         private PanelSlider _followLateralSlider;
         private PanelSlider _faceSmoothingSlider;
+        private PanelSlider _modeSmoothingSlider;
+        private string _lastModeSmoothingKey;
+        private float _lastModeSmoothing = float.NaN;
+        private PanelSlider _aimSmoothingSlider;
+        private string _lastAimSmoothingKey;
+        private float _lastAimSmoothing = float.NaN;
+        private int _followEditsSeen;
         private PanelSlider _faceDeadZoneSlider;
         private PanelSlider _faceDelaySlider;
-        private PanelSlider _framingSizeSlider;
-        private PanelToggle _framingZoomToggle;
-        private PanelSlider _framingMinSlider;
-        private PanelSlider _framingMaxSlider;
-        private PanelToggle _orbitFollowHeadingToggle;
         private PanelSlider _directionSlider;
+        private PanelSlider _orbitSpeedSlider;
         private PanelDropdown _positionFacingDropdown;
         private PanelDropdown _rotationFacingDropdown;
-        private PanelSlider _orbitVerticalSlider;
-        private PanelSlider _orbitHeadingDampSlider;
-        private PanelSlider _orbitTopHeightSlider;
-        private PanelSlider _orbitTopRadiusSlider;
-        private PanelSlider _orbitMidHeightSlider;
-        private PanelSlider _orbitMidRadiusSlider;
-        private PanelSlider _orbitBottomHeightSlider;
-        private PanelSlider _orbitBottomRadiusSlider;
         private PanelDropdown _dollyModeDropdown;
         private RectTransform _dollyTransportRow;
         private PanelButton _dollyPlayButton;
@@ -128,7 +129,12 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelSlider _aimPitchSlider;
         private PanelSlider _aimYawSlider;
         private PanelSlider _softnessSlider;
+        private PanelDropdown _allowPanningDropdown;
         private PanelSlider _aimDampSlider;
+        private PanelDropdown _turnStyleDropdown;
+        private PanelSlider _freeAngleSlider;
+        private PanelSlider _turnBounceSlider;
+        private PanelSlider _maxTurnSpeedSlider;
         private PanelSlider _screenXSlider;
         private PanelSlider _screenYSlider;
         private PanelSlider _deadZoneWidthSlider;
@@ -221,6 +227,7 @@ namespace Basis.BasisUI.HandHeldCamera
         [NoAutoStaticsCleanup] private static readonly string[] PositionLabelKeys = BuildPositionLabelKeys();
         [NoAutoStaticsCleanup] private static readonly string[] RotationLabelKeys = BuildRotationLabelKeys();
         [NoAutoStaticsCleanup] private static readonly string[] AimPointKeys = BuildAimPointKeys();
+        [NoAutoStaticsCleanup] private static readonly string[] FollowPointKeys = System.Array.ConvertAll(BasisCameraModifiers.FollowPoints, BasisCameraModifiers.NameKey);
 
         private static string[] BuildSubjectLabelKeys()
         {
@@ -334,6 +341,191 @@ namespace Basis.BasisUI.HandHeldCamera
 
         // ---- Position slot ---------------------------------------------------------------------
 
+        /// <summary>One smoothing slider for what the camera's place does, named after it. It writes the values the mode's advanced rows show.</summary>
+        private void BuildModeSmoothing(RectTransform content)
+        {
+            _modeSmoothingSlider = PanelSlider.CreateNew(content);
+            _modeSmoothingSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
+                BasisLocalization.Get("camera.modeSmoothing"), 0f, BasisCameraModeSmoothing.Longest, false, 2, ValueDisplayMode.Raw));
+            _modeSmoothingSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.modeSmoothing.description"));
+            _modeSmoothingSlider.OnValueChanged = v =>
+            {
+                BasisCameraModifierStack stack = Stack;
+                if (_activeCamera == null || stack == null) return;
+
+                bool inVr = !BasisDeviceManagement.IsUserInDesktop();
+                BasisCameraModeSmoothing.Set(stack, _activeCamera, inVr, v);
+                // Kept as read, so a value the mode clamps does not pull the handle from under the pointer.
+                _lastModeSmoothing = BasisCameraModeSmoothing.Get(stack, _activeCamera, inVr);
+                Vector3 damping = stack.follow.damping;
+                _placeDampXSlider?.SetValueWithoutNotify(damping.x);
+                _placeDampYSlider?.SetValueWithoutNotify(damping.y);
+                _placeDampZSlider?.SetValueWithoutNotify(damping.z);
+                _faceSmoothingSlider?.SetValueWithoutNotify(stack.follow.faceSmoothing);
+                _dollyDampSlider?.SetValueWithoutNotify(stack.dolly.damping);
+            };
+            _lastModeSmoothingKey = null;
+            _lastModeSmoothing = float.NaN;
+            _modeSmoothingSlider.gameObject.SetActive(false);
+            TickModeSmoothing();
+        }
+
+        /// <summary>The same for what the camera points at.</summary>
+        private void BuildAimSmoothing(RectTransform content)
+        {
+            _aimSmoothingSlider = PanelSlider.CreateNew(content);
+            _aimSmoothingSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
+                BasisLocalization.Get("camera.modeSmoothing"), 0f, BasisCameraModeSmoothing.Longest, false, 2, ValueDisplayMode.Raw));
+            _aimSmoothingSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.modeSmoothing.description"));
+            _aimSmoothingSlider.OnValueChanged = v =>
+            {
+                BasisCameraModifierStack stack = Stack;
+                if (stack == null) return;
+
+                BasisCameraModeSmoothing.SetAim(stack, v);
+                _lastAimSmoothing = BasisCameraModeSmoothing.GetAim(stack);
+                _aimDampSlider?.SetValueWithoutNotify(v);
+                _composerDampHSlider?.SetValueWithoutNotify(stack.compose.composer.horizontalDamping);
+                _composerDampVSlider?.SetValueWithoutNotify(stack.compose.composer.verticalDamping);
+            };
+            _lastAimSmoothingKey = null;
+            _lastAimSmoothing = float.NaN;
+            _aimSmoothingSlider.gameObject.SetActive(false);
+            TickAimSmoothing();
+        }
+
+        /// <summary>How the camera gets to its place, below how long it takes.</summary>
+        private void BuildMoveStyle(RectTransform content)
+        {
+            _moveStyleDropdown = PanelDropdown.CreateNewEntry(content);
+            _moveStyleDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.moveStyle"));
+            _moveStyleDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.moveStyle.description"));
+            _moveStyleDropdown.AssignLocalizedEntries(new List<string>(BasisCameraFollowSliders.StyleKeys), new List<string>(BasisCameraFollowSliders.StyleKeys), DescriptionKeys(BasisCameraFollowSliders.StyleKeys));
+            _moveStyleDropdown.OnValueChanged = _ =>
+            {
+                int index = _moveStyleDropdown.Index;
+                if (Stack == null || index < 0 || index >= BasisCameraFollowSliders.Styles.Length)
+                {
+                    return;
+                }
+                Stack.follow.moveStyle = BasisCameraFollowSliders.Styles[index];
+                RefreshModifierVisibility();
+            };
+            _freeDistanceSlider = PanelSlider.CreateNew(content);
+            _freeDistanceSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(BasisLocalization.Get("camera.freeDistance"), 0f, BasisCameraModifierStack.MaxFreeDistance, false, 2, ValueDisplayMode.Meters));
+            _freeDistanceSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.freeDistance.description"));
+            _freeDistanceSlider.OnValueChanged = v =>
+            {
+                if (Stack != null)
+                {
+                    Stack.follow.freeDistance = v;
+                }
+            };
+            _moveBounceSlider = PanelSlider.CreateNew(content);
+            _moveBounceSlider.SetSliderSettings(PanelSlider.SliderSettings.Percentage(BasisLocalization.Get("camera.rigWeightBounce")));
+            _moveBounceSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.rigWeightBounce.description"));
+            _moveBounceSlider.OnValueChanged = v =>
+            {
+                if (Stack != null)
+                {
+                    Stack.follow.bounce = v / 100f;
+                }
+            };
+        }
+
+        /// <summary>The same for how it turns.</summary>
+        private void BuildTurnStyle(RectTransform content)
+        {
+            _turnStyleDropdown = PanelDropdown.CreateNewEntry(content);
+            _turnStyleDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.turnStyle"));
+            _turnStyleDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.turnStyle.description"));
+            _turnStyleDropdown.AssignLocalizedEntries(new List<string>(BasisCameraFollowSliders.StyleKeys), new List<string>(BasisCameraFollowSliders.StyleKeys), DescriptionKeys(BasisCameraFollowSliders.StyleKeys));
+            _turnStyleDropdown.OnValueChanged = _ =>
+            {
+                int index = _turnStyleDropdown.Index;
+                if (Stack == null || index < 0 || index >= BasisCameraFollowSliders.Styles.Length)
+                {
+                    return;
+                }
+                Stack.turn.style = BasisCameraFollowSliders.Styles[index];
+                RefreshModifierVisibility();
+            };
+            _freeAngleSlider = PanelSlider.CreateNew(content);
+            _freeAngleSlider.SetSliderSettings(PanelSlider.SliderSettings.Degrees(BasisLocalization.Get("camera.freeAngle"), 0f, BasisCameraModifierStack.MaxFreeAngle, false, 0));
+            _freeAngleSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.freeAngle.description"));
+            _freeAngleSlider.OnValueChanged = v =>
+            {
+                if (Stack != null)
+                {
+                    Stack.turn.freeAngle = v;
+                }
+            };
+            _turnBounceSlider = PanelSlider.CreateNew(content);
+            _turnBounceSlider.SetSliderSettings(PanelSlider.SliderSettings.Percentage(BasisLocalization.Get("camera.rigWeightBounce")));
+            _turnBounceSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.rigWeightBounce.description"));
+            _turnBounceSlider.OnValueChanged = v =>
+            {
+                if (Stack != null)
+                {
+                    Stack.rigWeight.bounce = v / 100f;
+                    _rigWeightBounceSlider?.SetValueWithoutNotify(v);
+                }
+            };
+            _maxTurnSpeedSlider = PanelSlider.CreateNew(content);
+            _maxTurnSpeedSlider.SetSliderSettings(PanelSlider.SliderSettings.Degrees(BasisLocalization.Get("camera.maxTurnSpeed"), 0f, BasisCameraModifierStack.MaxTurnSpeed, false, 0));
+            _maxTurnSpeedSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.maxTurnSpeed.description"));
+            _maxTurnSpeedSlider.OnValueChanged = v =>
+            {
+                if (Stack != null)
+                {
+                    Stack.turn.maxSpeed = v;
+                }
+            };
+        }
+
+        private void TickAimSmoothing()
+        {
+            BasisCameraModifierStack stack = Stack;
+            if (_aimSmoothingSlider == null || stack == null) return;
+
+            string key = BasisCameraModeSmoothing.AimNameKey(stack);
+            if (key != _lastAimSmoothingKey)
+            {
+                _lastAimSmoothingKey = key;
+                _aimSmoothingSlider.gameObject.SetActive(key != null);
+                if (key != null)
+                {
+                    _aimSmoothingSlider.Descriptor.SetTitle(BasisLocalization.Get("camera.modeSmoothing", BasisLocalization.Get(key)));
+                }
+            }
+            if (key != null)
+            {
+                SyncSlider(_aimSmoothingSlider, BasisCameraModeSmoothing.GetAim(stack), ref _lastAimSmoothing);
+            }
+        }
+
+        /// <summary>The mode, the flight and the advanced rows all change under an open panel, some of them from the camera's own screen.</summary>
+        private void TickModeSmoothing()
+        {
+            BasisCameraModifierStack stack = Stack;
+            if (_modeSmoothingSlider == null || _activeCamera == null || stack == null) return;
+
+            string key = BasisCameraModeSmoothing.NameKey(stack, _activeCamera.IsFlying);
+            if (key != _lastModeSmoothingKey)
+            {
+                _lastModeSmoothingKey = key;
+                _modeSmoothingSlider.gameObject.SetActive(key != null);
+                if (key != null)
+                {
+                    _modeSmoothingSlider.Descriptor.SetTitle(BasisLocalization.Get("camera.modeSmoothing", BasisLocalization.Get(key)));
+                }
+            }
+            if (key != null)
+            {
+                SyncSlider(_modeSmoothingSlider, BasisCameraModeSmoothing.Get(stack, _activeCamera, !BasisDeviceManagement.IsUserInDesktop()), ref _lastModeSmoothing);
+            }
+        }
+
         private void BuildPositionGroup(RectTransform parent)
         {
             _positionSection = PanelSectionToggle.CreateNewEntry(parent);
@@ -357,6 +549,8 @@ namespace Basis.BasisUI.HandHeldCamera
                 RefreshModifierVisibility();
             };
 
+            BuildModeSmoothing(content);
+            BuildMoveStyle(content);
             BuildAnchorRows(content);
             BuildCustomPositionRows(content);
 
@@ -370,30 +564,10 @@ namespace Basis.BasisUI.HandHeldCamera
                 int index = _bindingModeDropdown != null ? _bindingModeDropdown.Index : -1;
                 if (index < 0 || Stack == null) return;
 
-                if (Stack.positionModifier == BasisCameraPositionModifier.FrameSubject)
-                {
-                    Stack.framing.bindingMode = (BasisCameraBindingMode)index;
-                }
-                else
-                {
-                    BasisCameraBindingMode mode = (BasisCameraBindingMode)index;
-                    if (mode == BasisCameraBindingMode.FaceSubject && Stack.follow.bindingMode != mode)
-                    {
-                        Stack.follow.positionOffset.x = 0f;
-                        _placeOffsetXSlider?.SetValueWithoutNotify(0f);
-                    }
-                    Stack.follow.bindingMode = mode;
-                }
-                RefreshModifierVisibility();
-            };
-
-            _orbitFollowHeadingToggle = PanelToggle.CreateNewEntry(content);
-            _orbitFollowHeadingToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.orbitFollowHeading"));
-            _orbitFollowHeadingToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.orbitFollowHeading.description"));
-            _orbitFollowHeadingToggle.OnValueChanged = v =>
-            {
-                if (Stack == null) return;
-                Stack.orbit.followSubjectHeading = v;
+                BasisCameraBindingMode mode = (BasisCameraBindingMode)index;
+                _activeCamera.SetBindingMode(mode);
+                _placeOffsetXSlider?.SetValueWithoutNotify(Stack.follow.positionOffset.x);
+                _lastFollowBinding = mode;
                 RefreshModifierVisibility();
             };
 
@@ -408,12 +582,27 @@ namespace Basis.BasisUI.HandHeldCamera
                 if (Stack != null) Stack.Direction = v;
             };
 
+            _orbitSpeedSlider = PanelSlider.CreateNew(content);
+            _orbitSpeedSlider.SetSliderSettings(PanelSlider.SliderSettings.Degrees(
+                BasisLocalization.Get("camera.orbitSpeed"), -BasisCameraModifierStack.MaxOrbitSpeed, BasisCameraModifierStack.MaxOrbitSpeed, false, 0));
+            _orbitSpeedSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.orbitSpeed.description"));
+            _orbitSpeedSlider.OnValueChanged = v =>
+            {
+                if (_activeCamera == null || Stack == null) return;
+
+                _activeCamera.SetOrbitSpeed(v);
+                _directionSlider?.SetValueWithoutNotify(Stack.Direction);
+            };
+
             _positionAdvancedSection = PanelSectionToggle.CreateNewEntry(content);
             _positionAdvancedGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _positionAdvancedSection, content, BasisLocalization.Get("camera.modifier.advanced"), false);
             _positionAdvancedSection.Descriptor.SetTooltip(BasisLocalization.Get("camera.modifier.advanced.description"));
-            content = _positionAdvancedGroup.ContentParent;
+            DeferRows(_positionAdvancedSection, _positionAdvancedGroup, BuildPositionAdvancedRows);
+        }
 
+        private void BuildPositionAdvancedRows(RectTransform content)
+        {
             _placeOffsetXSlider = PanelSlider.CreateNew(content);
             _placeOffsetXSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.sideOffsetX"), -5f, 5f, false, 2, ValueDisplayMode.Meters));
@@ -483,122 +672,21 @@ namespace Basis.BasisUI.HandHeldCamera
                 BasisLocalization.Get("camera.dampApproach"), 0f, 4f, false, 2, ValueDisplayMode.Raw));
             _placeDampZSlider.OnValueChanged = v => SetPlacementDampingAxis(2, v);
 
+            _distanceChangeSlider = PanelSlider.CreateNew(content);
+            _distanceChangeSlider.SetSliderSettings(PanelSlider.SliderSettings.Percentage(BasisLocalization.Get("camera.followDistanceChange")));
+            _distanceChangeSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.followDistanceChange.description"));
+            _distanceChangeSlider.OnValueChanged = v =>
+            {
+                if (Stack != null) Stack.follow.distanceChange = v / 100f;
+            };
+
             _placeTeleportSlider = PanelSlider.CreateNew(content);
             _placeTeleportSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.teleportDistance"), 1f, 40f, false, 1, ValueDisplayMode.Meters));
             _placeTeleportSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.teleportDistance.description"));
             _placeTeleportSlider.OnValueChanged = v =>
             {
-                if (Stack == null) return;
-                if (Stack.positionModifier == BasisCameraPositionModifier.FrameSubject)
-                {
-                    Stack.framing.teleportDistance = v;
-                }
-                else
-                {
-                    Stack.follow.teleportDistance = v;
-                }
-            };
-
-            _framingSizeSlider = PanelSlider.CreateNew(content);
-            _framingSizeSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.framingSize"), 0.05f, 1f, false, 2, ValueDisplayMode.Raw));
-            _framingSizeSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.framingSize.description"));
-            _framingSizeSlider.OnValueChanged = v =>
-            {
-                if (Stack != null) Stack.framing.screenFraction = v;
-            };
-
-            _framingZoomToggle = PanelToggle.CreateNewEntry(content);
-            _framingZoomToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.framingZoom"));
-            _framingZoomToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.framingZoom.description"));
-            _framingZoomToggle.OnValueChanged = v =>
-            {
-                if (Stack != null) Stack.framing.usesZoom = v;
-            };
-
-            _framingMinSlider = PanelSlider.CreateNew(content);
-            _framingMinSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.framingMin"), 0.1f, 5f, false, 2, ValueDisplayMode.Meters));
-            _framingMinSlider.OnValueChanged = v =>
-            {
-                if (Stack != null) Stack.framing.minDistance = v;
-            };
-
-            _framingMaxSlider = PanelSlider.CreateNew(content);
-            _framingMaxSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.framingMax"), 1f, 30f, false, 2, ValueDisplayMode.Meters));
-            _framingMaxSlider.OnValueChanged = v =>
-            {
-                if (Stack != null) Stack.framing.maxDistance = v;
-            };
-
-            _orbitVerticalSlider = PanelSlider.CreateNew(content);
-            _orbitVerticalSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.orbitVertical"), 0f, 1f, false, 2, ValueDisplayMode.Raw));
-            _orbitVerticalSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.orbitVertical.description"));
-            _orbitVerticalSlider.OnValueChanged = v =>
-            {
-                if (Stack != null) Stack.orbit.verticalAxis = v;
-            };
-
-            _orbitHeadingDampSlider = PanelSlider.CreateNew(content);
-            _orbitHeadingDampSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.orbitDamping"), 0f, 4f, false, 2, ValueDisplayMode.Raw));
-            _orbitHeadingDampSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.orbitDamping.description"));
-            _orbitHeadingDampSlider.OnValueChanged = v =>
-            {
-                if (Stack == null) return;
-                Stack.orbit.headingDamping = v;
-                Stack.orbit.verticalDamping = v;
-            };
-
-            _orbitTopHeightSlider = PanelSlider.CreateNew(content);
-            _orbitTopHeightSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.orbitTopHeight"), -1f, 5f, false, 2, ValueDisplayMode.Meters));
-            _orbitTopHeightSlider.OnValueChanged = v =>
-            {
-                if (Stack != null) Stack.orbit.top.height = v;
-            };
-
-            _orbitTopRadiusSlider = PanelSlider.CreateNew(content);
-            _orbitTopRadiusSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.orbitTopRadius"), 0f, 8f, false, 2, ValueDisplayMode.Meters));
-            _orbitTopRadiusSlider.OnValueChanged = v =>
-            {
-                if (Stack != null) Stack.orbit.top.radius = v;
-            };
-
-            _orbitMidHeightSlider = PanelSlider.CreateNew(content);
-            _orbitMidHeightSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.orbitMidHeight"), -2f, 4f, false, 2, ValueDisplayMode.Meters));
-            _orbitMidHeightSlider.OnValueChanged = v =>
-            {
-                if (Stack != null) Stack.orbit.middle.height = v;
-            };
-
-            _orbitMidRadiusSlider = PanelSlider.CreateNew(content);
-            _orbitMidRadiusSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.orbitMidRadius"), 0f, 8f, false, 2, ValueDisplayMode.Meters));
-            _orbitMidRadiusSlider.OnValueChanged = v =>
-            {
-                if (Stack != null) Stack.orbit.middle.radius = v;
-            };
-
-            _orbitBottomHeightSlider = PanelSlider.CreateNew(content);
-            _orbitBottomHeightSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.orbitBottomHeight"), -3f, 3f, false, 2, ValueDisplayMode.Meters));
-            _orbitBottomHeightSlider.OnValueChanged = v =>
-            {
-                if (Stack != null) Stack.orbit.bottom.height = v;
-            };
-
-            _orbitBottomRadiusSlider = PanelSlider.CreateNew(content);
-            _orbitBottomRadiusSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.orbitBottomRadius"), 0f, 8f, false, 2, ValueDisplayMode.Meters));
-            _orbitBottomRadiusSlider.OnValueChanged = v =>
-            {
-                if (Stack != null) Stack.orbit.bottom.radius = v;
+                if (Stack != null) Stack.follow.teleportDistance = v;
             };
 
             _dollyModeDropdown = PanelDropdown.CreateNewEntry(content);
@@ -741,22 +829,14 @@ namespace Basis.BasisUI.HandHeldCamera
         }
 
         /// <summary>
-        /// Writes a placement offset axis onto whichever modifier is fitted. Follow and Frame both
-        /// author an offset in a binding frame, so they share the three sliders — the control is
-        /// live for whatever is in the slot rather than being one modifier's control sitting inert
-        /// under another.
+        /// Writes a placement offset axis onto whichever modifier is fitted: Follow and riding an anchor
+        /// share the three sliders.
         /// </summary>
         private void SetPlacementOffsetAxis(int axis, float value)
         {
             if (Stack == null) return;
 
-            if (Stack.positionModifier == BasisCameraPositionModifier.FrameSubject)
-            {
-                Vector3 offset = Stack.framing.directionOffset;
-                offset[axis] = value;
-                Stack.framing.directionOffset = offset;
-            }
-            else if (Stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor)
+            if (Stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor)
             {
                 Stack.placement.anchorOffset[axis] = value;
                 _activeCamera.PlaceCamera(true, false);
@@ -773,18 +853,7 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             if (Stack == null) return;
 
-            if (Stack.positionModifier == BasisCameraPositionModifier.FrameSubject)
-            {
-                Vector3 damping = Stack.framing.damping;
-                damping[axis] = value;
-                Stack.framing.damping = damping;
-            }
-            else
-            {
-                Vector3 damping = Stack.follow.damping;
-                damping[axis] = value;
-                Stack.follow.damping = damping;
-            }
+            Stack.follow.damping[axis] = value;
         }
 
         // ---- Rotation slot ---------------------------------------------------------------------
@@ -812,6 +881,9 @@ namespace Basis.BasisUI.HandHeldCamera
                 RefreshModifierVisibility();
             };
 
+            BuildAimSmoothing(content);
+            BuildTurnStyle(content);
+
             _softnessSlider = PanelSlider.CreateNew(content);
             _softnessSlider.SetSliderSettings(PanelSlider.SliderSettings.Percentage(BasisLocalization.Get("camera.softness")));
             _softnessSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.softness.description"));
@@ -823,6 +895,20 @@ namespace Basis.BasisUI.HandHeldCamera
                 if (before != (Stack.AimsSoftly, Stack.lookAt.softness < 1f)) RefreshModifierVisibility();
             };
 
+            _allowPanningDropdown = PanelDropdown.CreateNewEntry(content);
+            _allowPanningDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.allowPanning"));
+            _allowPanningDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.allowPanning.description"));
+            _allowPanningDropdown.AssignLocalizedEntries(new List<string>(BasisCameraFollowSliders.Pannings), new List<string>(BasisCameraFollowSliders.Pannings));
+            _allowPanningDropdown.OnValueChanged = _ =>
+            {
+                int index = _allowPanningDropdown.Index;
+                if (Stack == null || index < 0 || index >= BasisCameraFollowSliders.Pannings.Length)
+                {
+                    return;
+                }
+                Stack.lookAt.panning = (BasisCameraPanning)index;
+            };
+
             _aimAnchorTargetDropdown = BuildAnchorTargetDropdown(content);
             BuildCustomRotationRows(content);
 
@@ -832,8 +918,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _rotationAdvancedGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _rotationAdvancedSection, content, BasisLocalization.Get("camera.modifier.advanced"), false);
             _rotationAdvancedSection.Descriptor.SetTooltip(BasisLocalization.Get("camera.modifier.advanced.description"));
-            content = _rotationAdvancedGroup.ContentParent;
+            DeferRows(_rotationAdvancedSection, _rotationAdvancedGroup, BuildRotationAdvancedRows);
+        }
 
+        private void BuildRotationAdvancedRows(RectTransform content)
+        {
             _aimPitchSlider = PanelSlider.CreateNew(content);
             _aimPitchSlider.SetSliderSettings(PanelSlider.SliderSettings.Degrees(
                 BasisLocalization.Get("camera.pitchOffsetX"), -90f, 90f, false, 1));
@@ -1176,7 +1265,12 @@ namespace Basis.BasisUI.HandHeldCamera
                 _rigWeightBounceSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.rigWeightBounce.description"));
                 _rigWeightBounceSlider.OnValueChanged = v =>
                 {
-                    if (Stack != null) Stack.rigWeight.bounce = v / 100f;
+                    if (Stack == null)
+                    {
+                        return;
+                    }
+                    Stack.rigWeight.bounce = v / 100f;
+                    _turnBounceSlider?.SetValueWithoutNotify(v);
                 };
             });
 
@@ -1232,9 +1326,22 @@ namespace Basis.BasisUI.HandHeldCamera
                 section, parent, BasisLocalization.Get(BasisCameraModifiers.NameKey(effect)), false);
             section.Descriptor.SetTooltip(BasisLocalization.Get(BasisCameraModifiers.DescriptionKey(effect)));
 
-            buildControls(group.ContentParent);
+            PanelSectionToggleHelpers.FinalizeCollapsibleGroup(section, group, true, OnSectionExpanded);
+            _effectSections[effect] = section;
+            _effectGroups[effect] = group;
 
-            PanelButton remove = PanelButton.CreateNew(group.ContentParent);
+            // After the finalize, which would build an open section: this one stays off the page until its effect is fitted.
+            DeferRows(section, group, content =>
+            {
+                buildControls(content);
+                BuildRemoveEffectButton(content, effect);
+            });
+        }
+
+        private void BuildRemoveEffectButton(RectTransform content, BasisCameraEffectModifier effect)
+        {
+            PanelButton remove = PanelButton.CreateNew(content);
+            Basis.Scripts.UI.BasisExactClick.Mark(remove);
             remove.Descriptor.SetTitle(BasisLocalization.Get("camera.modifier.removeEffect"));
             remove.Descriptor.SetTooltip(BasisLocalization.Get("camera.modifier.removeEffect.description"));
             remove.OnClicked += () =>
@@ -1245,10 +1352,6 @@ namespace Basis.BasisUI.HandHeldCamera
                 RefreshEffectList();
                 RefreshModifierVisibility();
             };
-
-            PanelSectionToggleHelpers.FinalizeCollapsibleGroup(section, group, true, OnSectionExpanded);
-            _effectSections[effect] = section;
-            _effectGroups[effect] = group;
         }
 
         /// <summary>
@@ -1298,8 +1401,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _dollySection = PanelSectionToggle.CreateNewEntry(parent);
             _dollyGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(_dollySection, parent, BasisLocalization.Get("camera.dolly"), false);
             _dollySection.Descriptor.SetTooltip(BasisLocalization.Get("camera.dolly.description"));
-            RectTransform content = _dollyGroup.ContentParent;
+            DeferRows(_dollySection, _dollyGroup, BuildDollyRows);
+        }
 
+        private void BuildDollyRows(RectTransform content)
+        {
             _dollyEmptyState = PanelElementDescriptor.CreateNew(
                 PanelElementDescriptor.ElementStyles.Group, content);
             _dollyEmptyState.SetTitle(BasisLocalization.Get("camera.dollyEmpty"));
@@ -1365,6 +1471,7 @@ namespace Basis.BasisUI.HandHeldCamera
             RectTransform manageRow = PanelElementDescriptor.BuildActionRow(content, "CameraDollyManageRow");
 
             PanelButton deleteWaypoint = PanelButton.CreateNew(manageRow);
+            Basis.Scripts.UI.BasisExactClick.Mark(deleteWaypoint);
             deleteWaypoint.Descriptor.SetTitle(BasisLocalization.Get("camera.deleteWaypoint"));
             deleteWaypoint.OnClicked += () =>
             {
@@ -1378,6 +1485,7 @@ namespace Basis.BasisUI.HandHeldCamera
             };
 
             PanelButton clearTrack = PanelButton.CreateNew(manageRow);
+            Basis.Scripts.UI.BasisExactClick.Mark(clearTrack);
             clearTrack.Descriptor.SetTitle(BasisLocalization.Get("camera.clearTrack"));
             clearTrack.OnClicked += () =>
             {
@@ -1484,11 +1592,13 @@ namespace Basis.BasisUI.HandHeldCamera
             RectTransform storeRow = PanelElementDescriptor.BuildActionRow(content, "CameraDollyPresetStoreRow");
 
             _dollyPresetSaveButton = PanelButton.CreateNew(storeRow);
+            Basis.Scripts.UI.BasisExactClick.Mark(_dollyPresetSaveButton);
             _dollyPresetSaveButton.Descriptor.SetTitle(BasisLocalization.Get("camera.dollyPreset.save"));
             _dollyPresetSaveButton.Descriptor.SetTooltip(BasisLocalization.Get("camera.dollyPreset.save.tooltip"));
             _dollyPresetSaveButton.OnClicked += SaveDollyPreset;
 
             _dollyPresetRemoveButton = PanelButton.CreateNew(storeRow);
+            Basis.Scripts.UI.BasisExactClick.Mark(_dollyPresetRemoveButton);
             _dollyPresetRemoveButton.Descriptor.SetTitle(BasisLocalization.Get("camera.dollyPreset.remove"));
             _dollyPresetRemoveButton.Descriptor.SetTooltip(BasisLocalization.Get("camera.dollyPreset.remove.tooltip"));
             _dollyPresetRemoveButton.OnClicked += PromptRemoveDollyPreset;
@@ -1756,8 +1866,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _backgroundSection = PanelSectionToggle.CreateNewEntry(parent);
             _backgroundGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _backgroundSection, parent, BasisLocalization.Get("camera.background"), false);
-            RectTransform content = _backgroundGroup.ContentParent;
+            DeferRows(_backgroundSection, _backgroundGroup, BuildBackgroundRows, hasDefaults: false);
+        }
 
+        private void BuildBackgroundRows(RectTransform content)
+        {
             _backgroundModeDropdown = PanelDropdown.CreateNewEntry(content);
             _backgroundModeDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.backgroundMode"));
             _backgroundModeDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.backgroundMode.description"));
@@ -1833,28 +1946,24 @@ namespace Basis.BasisUI.HandHeldCamera
             _placeDampXSlider?.SetResetDefault(stack.follow.damping.x);
             _placeDampYSlider?.SetResetDefault(stack.follow.damping.y);
             _placeDampZSlider?.SetResetDefault(stack.follow.damping.z);
+            _distanceChangeSlider?.SetResetDefault(stack.follow.distanceChange * 100f);
+            _moveStyleDropdown?.SetResetDefault(BasisCameraFollowSliders.StyleKeys[BasisCameraFollowSliders.IndexOf(stack.follow.moveStyle)]);
+            _freeDistanceSlider?.SetResetDefault(stack.follow.freeDistance);
+            _moveBounceSlider?.SetResetDefault(stack.follow.bounce * 100f);
+            _turnStyleDropdown?.SetResetDefault(BasisCameraFollowSliders.StyleKeys[BasisCameraFollowSliders.IndexOf(stack.turn.style)]);
+            _freeAngleSlider?.SetResetDefault(stack.turn.freeAngle);
+            _turnBounceSlider?.SetResetDefault(stack.rigWeight.bounce * 100f);
+            _maxTurnSpeedSlider?.SetResetDefault(stack.turn.maxSpeed);
             _placeTeleportSlider?.SetResetDefault(stack.follow.teleportDistance);
             _faceSmoothingSlider?.SetResetDefault(stack.follow.faceSmoothing);
             _faceDeadZoneSlider?.SetResetDefault(stack.follow.faceDeadZone);
             _faceDelaySlider?.SetResetDefault(stack.follow.faceDelay);
 
-            _framingSizeSlider?.SetResetDefault(stack.framing.screenFraction);
-            _framingZoomToggle?.SetResetDefault(stack.framing.usesZoom);
-            _framingMinSlider?.SetResetDefault(stack.framing.minDistance);
-            _framingMaxSlider?.SetResetDefault(stack.framing.maxDistance);
 
-            _orbitFollowHeadingToggle?.SetResetDefault(stack.orbit.followSubjectHeading);
             _directionSlider?.SetResetDefault(stack.follow.direction);
+            _orbitSpeedSlider?.SetResetDefault(stack.follow.orbitSpeed);
             _positionFacingDropdown?.SetResetDefault(BasisCameraModifiers.NameKey(stack.subject.facing));
             _rotationFacingDropdown?.SetResetDefault(BasisCameraModifiers.NameKey(stack.subject.facing));
-            _orbitVerticalSlider?.SetResetDefault(stack.orbit.verticalAxis);
-            _orbitHeadingDampSlider?.SetResetDefault(stack.orbit.headingDamping);
-            _orbitTopHeightSlider?.SetResetDefault(stack.orbit.top.height);
-            _orbitTopRadiusSlider?.SetResetDefault(stack.orbit.top.radius);
-            _orbitMidHeightSlider?.SetResetDefault(stack.orbit.middle.height);
-            _orbitMidRadiusSlider?.SetResetDefault(stack.orbit.middle.radius);
-            _orbitBottomHeightSlider?.SetResetDefault(stack.orbit.bottom.height);
-            _orbitBottomRadiusSlider?.SetResetDefault(stack.orbit.bottom.radius);
 
             _dollyModeDropdown?.SetResetDefault(DollyModeKeys[(int)stack.dolly.mode]);
             _dollyPositionSlider?.SetResetDefault(stack.dolly.position);
@@ -1879,6 +1988,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _dollySpeedColorToggle?.SetResetDefault(BasisCameraDollyTrack.DefaultColorBySpeed);
 
             _softnessSlider?.SetResetDefault(stack.lookAt.softness * 100f);
+            _allowPanningDropdown?.SetResetDefault(BasisCameraFollowSliders.Pannings[(int)stack.lookAt.panning]);
             _aimDampSlider?.SetResetDefault(stack.lookAt.damping.x);
             _guidesToggle?.SetResetDefault(ShowGuidesDefault);
             _screenXSlider?.SetResetDefault(stack.compose.composer.screenX);
@@ -1958,48 +2068,40 @@ namespace Basis.BasisUI.HandHeldCamera
             BasisCameraModifierStack stack = Stack;
             if (stack == null) return;
 
+            _lastFollowBinding = stack.follow.bindingMode;
             RefreshSlotChoices(stack);
 
             _subjectDropdown?.SetValueWithoutNotify(BasisCameraModifiers.NameKey(stack.subject.modifier));
             _positionDropdown?.SetValueWithoutNotify(BasisCameraModifiers.NameKey(stack.positionModifier));
             _rotationDropdown?.SetValueWithoutNotify(BasisCameraModifiers.NameKey(stack.rotationModifier));
 
-            bool framing = stack.positionModifier == BasisCameraPositionModifier.FrameSubject;
-            Vector3 offset = framing ? stack.framing.directionOffset :
-                stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor ? stack.placement.anchorOffset : stack.follow.positionOffset;
-            Vector3 damping = framing ? stack.framing.damping : stack.follow.damping;
-            BasisCameraBindingMode binding = framing ? stack.framing.bindingMode : stack.follow.bindingMode;
-            float teleport = framing ? stack.framing.teleportDistance : stack.follow.teleportDistance;
+            Vector3 offset = stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor ? stack.placement.anchorOffset : stack.follow.positionOffset;
 
-            _bindingModeDropdown?.SetValueWithoutNotify(BindingModeKeys[(int)binding]);
+            _bindingModeDropdown?.SetValueWithoutNotify(BindingModeKeys[(int)stack.follow.bindingMode]);
             _placeOffsetXSlider?.SetValueWithoutNotify(offset.x);
             _placeOffsetYSlider?.SetValueWithoutNotify(offset.y);
             _placeOffsetZSlider?.SetValueWithoutNotify(offset.z);
-            _placeDampXSlider?.SetValueWithoutNotify(damping.x);
-            _placeDampYSlider?.SetValueWithoutNotify(damping.y);
-            _placeDampZSlider?.SetValueWithoutNotify(damping.z);
-            _placeTeleportSlider?.SetValueWithoutNotify(teleport);
+            _placeDampXSlider?.SetValueWithoutNotify(stack.follow.damping.x);
+            _placeDampYSlider?.SetValueWithoutNotify(stack.follow.damping.y);
+            _placeDampZSlider?.SetValueWithoutNotify(stack.follow.damping.z);
+            _distanceChangeSlider?.SetValueWithoutNotify(stack.follow.distanceChange * 100f);
+            _moveStyleDropdown?.SetValueWithoutNotify(BasisCameraFollowSliders.StyleKeys[BasisCameraFollowSliders.IndexOf(stack.follow.moveStyle)]);
+            _freeDistanceSlider?.SetValueWithoutNotify(stack.follow.freeDistance);
+            _moveBounceSlider?.SetValueWithoutNotify(stack.follow.bounce * 100f);
+            _turnStyleDropdown?.SetValueWithoutNotify(BasisCameraFollowSliders.StyleKeys[BasisCameraFollowSliders.IndexOf(stack.turn.style)]);
+            _freeAngleSlider?.SetValueWithoutNotify(stack.turn.freeAngle);
+            _turnBounceSlider?.SetValueWithoutNotify(stack.rigWeight.bounce * 100f);
+            _maxTurnSpeedSlider?.SetValueWithoutNotify(stack.turn.maxSpeed);
+            _placeTeleportSlider?.SetValueWithoutNotify(stack.follow.teleportDistance);
             _followLateralSlider?.SetValueWithoutNotify(stack.follow.lateralTracking);
             _faceSmoothingSlider?.SetValueWithoutNotify(stack.follow.faceSmoothing);
             _faceDeadZoneSlider?.SetValueWithoutNotify(stack.follow.faceDeadZone);
             _faceDelaySlider?.SetValueWithoutNotify(stack.follow.faceDelay);
 
-            _framingSizeSlider?.SetValueWithoutNotify(stack.framing.screenFraction);
-            _framingZoomToggle?.SetValueWithoutNotify(stack.framing.usesZoom);
-            _framingMinSlider?.SetValueWithoutNotify(stack.framing.minDistance);
-            _framingMaxSlider?.SetValueWithoutNotify(stack.framing.maxDistance);
 
-            _orbitFollowHeadingToggle?.SetValueWithoutNotify(stack.orbit.followSubjectHeading);
             _directionSlider?.SetValueWithoutNotify(stack.Direction);
+            _orbitSpeedSlider?.SetValueWithoutNotify(stack.follow.orbitSpeed);
             SeedFacingControls(stack);
-            _orbitVerticalSlider?.SetValueWithoutNotify(stack.orbit.verticalAxis);
-            _orbitHeadingDampSlider?.SetValueWithoutNotify(stack.orbit.headingDamping);
-            _orbitTopHeightSlider?.SetValueWithoutNotify(stack.orbit.top.height);
-            _orbitTopRadiusSlider?.SetValueWithoutNotify(stack.orbit.top.radius);
-            _orbitMidHeightSlider?.SetValueWithoutNotify(stack.orbit.middle.height);
-            _orbitMidRadiusSlider?.SetValueWithoutNotify(stack.orbit.middle.radius);
-            _orbitBottomHeightSlider?.SetValueWithoutNotify(stack.orbit.bottom.height);
-            _orbitBottomRadiusSlider?.SetValueWithoutNotify(stack.orbit.bottom.radius);
 
             _dollyModeDropdown?.SetValueWithoutNotify(DollyModeKeys[(int)stack.dolly.mode]);
             _dollyPositionSlider?.SetValueWithoutNotify(stack.dolly.position);
@@ -2022,6 +2124,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _aimPitchSlider?.SetValueWithoutNotify(aim.x);
             _aimYawSlider?.SetValueWithoutNotify(aim.y);
             _softnessSlider?.SetValueWithoutNotify(stack.lookAt.softness * 100f);
+            _allowPanningDropdown?.SetValueWithoutNotify(BasisCameraFollowSliders.Pannings[(int)stack.lookAt.panning]);
             _aimDampSlider?.SetValueWithoutNotify(stack.rotationModifier switch
             {
                 BasisCameraRotationModifier.MatchSubject => stack.matchSubject.damping.x,
@@ -2109,6 +2212,12 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             BasisCameraModifierStack stack = Stack;
             if (stack == null) return;
+            if (BuildFittedEffects())
+            {
+                // Fills the new rows, and comes back here on the way.
+                ApplyActiveCameraToControls();
+                return;
+            }
 
             bool player = stack.subject.modifier == BasisCameraSubjectModifier.FollowPlayer;
             bool group = stack.subject.modifier == BasisCameraSubjectModifier.TargetGroup;
@@ -2116,10 +2225,9 @@ namespace Basis.BasisUI.HandHeldCamera
 
             bool body = player || group;
             _followTargetDropdown?.gameObject.SetActive(player);
-            _followPlayspaceToggle?.gameObject.SetActive(body);
+            _followPointDropdown?.gameObject.SetActive(body);
             _aimPointDropdown?.gameObject.SetActive(body);
             _followLookAtHeightSlider?.gameObject.SetActive(true);
-            _subjectRadiusSlider?.gameObject.SetActive(true);
             _targetGroupToggle?.gameObject.SetActive(group);
             if (_groupRefreshRow != null) _groupRefreshRow.gameObject.SetActive(group);
             if (_fixedPointRow != null) _fixedPointRow.gameObject.SetActive(fixedPoint);
@@ -2128,48 +2236,37 @@ namespace Basis.BasisUI.HandHeldCamera
                 BasisCameraModifiers.DescriptionKey(stack.subject.modifier)));
 
             bool follow = stack.positionModifier == BasisCameraPositionModifier.FollowSubject;
-            bool framing = stack.positionModifier == BasisCameraPositionModifier.FrameSubject;
-            bool orbit = stack.positionModifier == BasisCameraPositionModifier.Orbit;
             bool dolly = stack.positionModifier == BasisCameraPositionModifier.DollyTrack;
             bool alongTrack = stack.rotationModifier == BasisCameraRotationModifier.AimAlongTrack;
-            bool placement = follow || framing;
             bool anchored = stack.positionModifier == BasisCameraPositionModifier.AttachedToAnchor;
 
-            PanelSectionToggleHelpers.SetSectionVisible(_positionAdvancedSection, _positionAdvancedGroup, placement || anchored || orbit || dolly);
+            PanelSectionToggleHelpers.SetSectionVisible(_positionAdvancedSection, _positionAdvancedGroup, follow || anchored || dolly);
 
-            _bindingModeDropdown?.gameObject.SetActive(placement);
-            _placeOffsetXSlider?.gameObject.SetActive(placement || anchored);
-            _placeOffsetYSlider?.gameObject.SetActive(placement || anchored);
-            _placeOffsetZSlider?.gameObject.SetActive(placement || anchored);
-            _placeDampXSlider?.gameObject.SetActive(placement);
-            _placeDampYSlider?.gameObject.SetActive(placement);
-            _placeDampZSlider?.gameObject.SetActive(placement);
-            _placeTeleportSlider?.gameObject.SetActive(placement);
+            _bindingModeDropdown?.gameObject.SetActive(follow);
+            _placeOffsetXSlider?.gameObject.SetActive(follow || anchored);
+            _placeOffsetYSlider?.gameObject.SetActive(follow || anchored);
+            _placeOffsetZSlider?.gameObject.SetActive(follow || anchored);
+            _placeDampXSlider?.gameObject.SetActive(follow);
+            _placeDampYSlider?.gameObject.SetActive(follow);
+            _placeDampZSlider?.gameObject.SetActive(follow);
+            _distanceChangeSlider?.gameObject.SetActive(follow);
+            _moveStyleDropdown?.gameObject.SetActive(follow);
+            _freeDistanceSlider?.gameObject.SetActive(follow && stack.follow.moveStyle == BasisCameraMoveStyle.Steady);
+            _moveBounceSlider?.gameObject.SetActive(follow && stack.follow.moveStyle == BasisCameraMoveStyle.Weighted);
+            _placeTeleportSlider?.gameObject.SetActive(follow);
             _followLateralSlider?.gameObject.SetActive(follow);
             bool face = follow && stack.follow.bindingMode == BasisCameraBindingMode.FaceSubject;
             _faceSmoothingSlider?.gameObject.SetActive(face);
             _faceDeadZoneSlider?.gameObject.SetActive(face);
             _faceDelaySlider?.gameObject.SetActive(face);
 
-            _framingSizeSlider?.gameObject.SetActive(framing);
-            _framingZoomToggle?.gameObject.SetActive(framing);
-            _framingMinSlider?.gameObject.SetActive(framing && !stack.framing.usesZoom);
-            _framingMaxSlider?.gameObject.SetActive(framing && !stack.framing.usesZoom);
 
-            _orbitFollowHeadingToggle?.gameObject.SetActive(orbit);
             bool positionTurns = body && stack.PositionTurnsWithSubject;
             _directionSlider?.SetValueWithoutNotify(stack.Direction);
             _directionSlider?.gameObject.SetActive(stack.HasDirection);
+            _orbitSpeedSlider?.gameObject.SetActive(follow);
             _positionFacingDropdown?.gameObject.SetActive(positionTurns);
             _rotationFacingDropdown?.gameObject.SetActive(body && !positionTurns && stack.rotationModifier == BasisCameraRotationModifier.MatchSubject);
-            _orbitVerticalSlider?.gameObject.SetActive(orbit);
-            _orbitHeadingDampSlider?.gameObject.SetActive(orbit);
-            _orbitTopHeightSlider?.gameObject.SetActive(orbit);
-            _orbitTopRadiusSlider?.gameObject.SetActive(orbit);
-            _orbitMidHeightSlider?.gameObject.SetActive(orbit);
-            _orbitMidRadiusSlider?.gameObject.SetActive(orbit);
-            _orbitBottomHeightSlider?.gameObject.SetActive(orbit);
-            _orbitBottomRadiusSlider?.gameObject.SetActive(orbit);
 
             _dollyModeDropdown?.gameObject.SetActive(dolly);
             if (_dollyTransportRow != null)
@@ -2216,7 +2313,12 @@ namespace Basis.BasisUI.HandHeldCamera
             _aimPitchSlider?.gameObject.SetActive(aims);
             _aimYawSlider?.gameObject.SetActive(aims);
             _softnessSlider?.gameObject.SetActive(looks);
+            _allowPanningDropdown?.gameObject.SetActive(stack.LooksAtSomething);
             _aimDampSlider?.gameObject.SetActive(damps);
+            _turnStyleDropdown?.gameObject.SetActive(aims);
+            _freeAngleSlider?.gameObject.SetActive(aims && stack.turn.style == BasisCameraMoveStyle.Steady);
+            _turnBounceSlider?.gameObject.SetActive(stack.TurnsWithWeight);
+            _maxTurnSpeedSlider?.gameObject.SetActive(aims);
 
             _guidesToggle?.gameObject.SetActive(soft);
             _screenXSlider?.gameObject.SetActive(soft);
@@ -2254,11 +2356,13 @@ namespace Basis.BasisUI.HandHeldCamera
 
             _modifierEffectsEmptyState?.gameObject.SetActive(stack.EffectCount == 0);
 
+            HoldLayout();
             ForceLayoutRebuild(_followGroup);
             ForceLayoutRebuild(_positionAdvancedGroup);
             ForceLayoutRebuild(_rotationAdvancedGroup);
             ForceLayoutRebuild(_modifierEffectsGroup);
-            ForceLayoutRebuild(null);
+            ForcePageLayoutRebuild();
+            ReleaseLayout();
         }
 
         /// <summary>
@@ -2302,6 +2406,31 @@ namespace Basis.BasisUI.HandHeldCamera
             SetSectionActive(section, group, active);
         }
 
+        /// <summary>
+        /// Makes the rows of every fitted effect that has none yet, in one go. True when there were
+        /// any: they still have to be filled from the camera.
+        /// </summary>
+        private bool BuildFittedEffects()
+        {
+            if (Stack == null) return false;
+
+            bool built = false;
+            _rowBatch++;
+            try
+            {
+                foreach (KeyValuePair<BasisCameraEffectModifier, PanelSectionToggle> pair in _effectSections)
+                {
+                    if (pair.Value != null && pair.Value.Expanded && Stack.HasEffect(pair.Key)) built |= pair.Value.BuildDeferredContent();
+                }
+            }
+            finally
+            {
+                _rowBatch--;
+            }
+            if (built) PrepareNewRows((RectTransform)_modifierEffectsSection.transform.parent);
+            return built;
+        }
+
         private void SetEffectSectionsActive(bool active)
         {
             foreach (KeyValuePair<BasisCameraEffectModifier, PanelSectionToggle> pair in _effectSections)
@@ -2329,6 +2458,14 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             if (_activeCamera == null) return;
 
+            if (_followEditsSeen != _activeCamera.FollowValueEdits)
+            {
+                _followEditsSeen = _activeCamera.FollowValueEdits;
+                SeedModifierControls();
+                RefreshModifierVisibility();
+            }
+            TickModeSmoothing();
+            TickAimSmoothing();
             TickAnchorRows();
             TickPlacementRows();
             SyncModifierSlots();
@@ -2358,7 +2495,8 @@ namespace Basis.BasisUI.HandHeldCamera
 
             if (_lastSubjectModifier == stack.subject.modifier &&
                 _lastPositionModifier == stack.positionModifier &&
-                _lastRotationModifier == stack.rotationModifier)
+                _lastRotationModifier == stack.rotationModifier &&
+                _lastFollowBinding == stack.follow.bindingMode)
             {
                 return;
             }
@@ -2432,27 +2570,29 @@ namespace Basis.BasisUI.HandHeldCamera
             _placeDampXSlider = null;
             _placeDampYSlider = null;
             _placeDampZSlider = null;
+            _distanceChangeSlider = null;
+            _moveStyleDropdown = null;
+            _freeDistanceSlider = null;
+            _moveBounceSlider = null;
+            _turnStyleDropdown = null;
+            _freeAngleSlider = null;
+            _turnBounceSlider = null;
+            _maxTurnSpeedSlider = null;
             _placeTeleportSlider = null;
             _followLateralSlider = null;
             _faceSmoothingSlider = null;
+            _modeSmoothingSlider = null;
+            _lastModeSmoothingKey = null;
+            _lastModeSmoothing = float.NaN;
+            _aimSmoothingSlider = null;
+            _lastAimSmoothingKey = null;
+            _lastAimSmoothing = float.NaN;
             _faceDeadZoneSlider = null;
             _faceDelaySlider = null;
-            _framingSizeSlider = null;
-            _framingZoomToggle = null;
-            _framingMinSlider = null;
-            _framingMaxSlider = null;
-            _orbitFollowHeadingToggle = null;
             _directionSlider = null;
+            _orbitSpeedSlider = null;
             _positionFacingDropdown = null;
             _rotationFacingDropdown = null;
-            _orbitVerticalSlider = null;
-            _orbitHeadingDampSlider = null;
-            _orbitTopHeightSlider = null;
-            _orbitTopRadiusSlider = null;
-            _orbitMidHeightSlider = null;
-            _orbitMidRadiusSlider = null;
-            _orbitBottomHeightSlider = null;
-            _orbitBottomRadiusSlider = null;
             _dollyModeDropdown = null;
             _dollyTransportRow = null;
             _dollyPlayButton = null;
@@ -2476,6 +2616,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _aimPitchSlider = null;
             _aimYawSlider = null;
             _softnessSlider = null;
+            _allowPanningDropdown = null;
             _aimDampSlider = null;
             _screenXSlider = null;
             _screenYSlider = null;

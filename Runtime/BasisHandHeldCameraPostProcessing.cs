@@ -95,7 +95,7 @@ public partial class BasisHandHeldCamera
 
         bool useCameraOverride = OverrideVolumetricFog, worldIsInShot = backgroundMode == BasisCameraBackgroundMode.World || backgroundKeepsWorld;
 
-        VolumetricFogSource.SuppressFog = !useCameraOverride && !worldIsInShot;
+        VolumetricFogSource.SuppressFog = FogOff || (!useCameraOverride && !worldIsInShot);
         VolumetricFogSource.UseWorldFog = !useCameraOverride && worldIsInShot;
 #endif
     }

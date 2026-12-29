@@ -10,6 +10,7 @@
         "BasisGizmos",
         "BasisSettings",
         "BasisNetworkCore",
+        "OpusSharp",
         "UnityEngine.UI",
         "Unity.TextMeshPro",
         "Unity.Addressables",

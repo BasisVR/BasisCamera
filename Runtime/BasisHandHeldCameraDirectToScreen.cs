@@ -2,9 +2,14 @@ using System.Collections.Generic;
 using UnityEngine;
 public partial class BasisHandHeldCamera
 {
+    /// <summary>A window being dragged is followed once it has rested this long, so the feed is not made anew on every frame of the drag.</summary>
+    private const float DirectToScreenWindowRestSeconds = 0.25f;
     private BasisCameraDirectToScreenOutput directToScreenOutput;
+    private Vector2Int directToScreenWindow, directToScreenWindowNow;
+    private float directToScreenWindowSince;
     public bool DirectToScreen { get; private set; }
     public BasisCameraDirectToScreenFit DirectToScreenFit { get; private set; }
+    public BasisCameraDirectToScreenResolution DirectToScreenResolution { get; private set; }
     public int DirectToScreenDisplay { get; private set; }
     public Vector2 DirectToScreenAlignment { get; private set; } = BasisCameraDirectToScreen.DefaultAlignment;
     public bool IsDirectToScreenPresenting => directToScreenOutput != null && directToScreenOutput.IsPresenting;
@@ -45,6 +50,13 @@ public partial class BasisHandHeldCamera
         DirectToScreenFit = fit;
         if (PreviewFeedSizeIsStale()) ApplyPreviewResolution();
     }
+    public void SetDirectToScreenResolution(BasisCameraDirectToScreenResolution resolution)
+    {
+        resolution = BasisCameraDirectToScreen.SanitizeResolution((int)resolution);
+        if (DirectToScreenResolution == resolution) return;
+        DirectToScreenResolution = resolution;
+        if (PreviewFeedSizeIsStale()) ApplyPreviewResolution();
+    }
     public void SetDirectToScreenDisplay(int display)
     {
         display = BasisCameraDirectToScreen.SanitizeDisplay(display);
@@ -60,6 +72,7 @@ public partial class BasisHandHeldCamera
         {
             if (directToScreenOutput == null) directToScreenOutput = BasisCameraDirectToScreenOutput.Create(this);
             directToScreenOutput.Present(renderTexture, DirectToScreenDisplay);
+            FollowDirectToScreenWindow(true);
         }
         else if (directToScreenOutput != null)
         {
@@ -69,27 +82,29 @@ public partial class BasisHandHeldCamera
         if (PreviewFeedSizeIsStale()) ApplyPreviewResolution();
         UpdateRenderGate();
     }
-    internal void GetPreviewFeedSize(out int width, out int height)
+    private void FollowDirectToScreenWindow(bool atOnce)
     {
-        if (DirectToScreenFeedFollowsWindow && directToScreenOutput.TryGetWindowSize(out int windowWidth, out int windowHeight))
+        if (!directToScreenOutput.TryGetWindowSize(out int width, out int height)) return;
+
+        Vector2Int window = new Vector2Int(width, height);
+        float now = Time.unscaledTime;
+        if (window != directToScreenWindowNow)
         {
-            BasisCameraDirectToScreen.MatchWindowFeedSize(PreviewCaptureWidth, PreviewCaptureHeight, windowWidth, windowHeight, out width, out height);
-            return;
+            directToScreenWindowNow = window;
+            directToScreenWindowSince = now;
         }
-        width = PreviewCaptureWidth;
-        height = PreviewCaptureHeight;
-    }
-    private bool PreviewFeedSizeIsStale()
-    {
-        if (captureInFlight || renderTexture == null) return false;
-        GetPreviewFeedSize(out int width, out int height);
-        return renderTexture.width != width || renderTexture.height != height;
+        if (atOnce || directToScreenWindow.x <= 0 || now - directToScreenWindowSince >= DirectToScreenWindowRestSeconds) directToScreenWindow = window;
     }
     private bool WantsDirectToScreenNow() => BasisCameraDirectToScreen.ShouldPresent(DirectToScreen, BasisCameraDirectToScreen.IsInVR, BodyAllowsLiveFeed, BasisCameraDirectToScreen.IsSupported, DirectToScreenDisplay, BasisCameraDirectToScreen.IsDisplayConnected(DirectToScreenDisplay)) && captureCamera != null && isActiveAndEnabled;
     private void TickDirectToScreen()
     {
-        if (WantsDirectToScreenNow() != IsDirectToScreenPresenting) RefreshDirectToScreen();
-        else if (PreviewFeedSizeIsStale()) ApplyPreviewResolution();
+        if (WantsDirectToScreenNow() != IsDirectToScreenPresenting)
+        {
+            RefreshDirectToScreen();
+            return;
+        }
+        if (IsDirectToScreenPresenting) FollowDirectToScreenWindow(false);
+        if (PreviewFeedSizeIsStale()) ApplyPreviewResolution();
     }
     private void ShutdownDirectToScreen()
     {

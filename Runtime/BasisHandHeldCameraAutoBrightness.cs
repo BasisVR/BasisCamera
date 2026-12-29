@@ -8,7 +8,7 @@ public partial class BasisHandHeldCamera
     public int autoBrightnessMetering;
     private RenderTexture meterTexture;
     private bool meterRequestInFlight, meterReleasePending, autoBrightnessMeteringHeld;
-    private float meterCountdown, autoBrightnessGoal, meterStopsAtRequest;
+    private float meterCountdown, autoBrightnessGoal, meterStopsAtRequest, meterExposureAtRequest;
     public float AutoBrightnessStops { get; private set; }
     public float MeasuredBrightness { get; private set; } = -1f;
     public float AutoBrightnessOffset => autoBrightnessEnabled ? AutoBrightnessStops : 0f;
@@ -26,7 +26,7 @@ public partial class BasisHandHeldCamera
             MeasuredBrightness = -1f;
             meterCountdown = 0f;
         }
-        else
+        else if (!ApertureNeedsLight)
         {
             ReleaseMeterTexture();
         }
@@ -39,10 +39,15 @@ public partial class BasisHandHeldCamera
     public void SetAutoBrightnessRange(float stops) => autoBrightnessRange = Mathf.Clamp(stops, BasisCameraMetering.MinRange, BasisCameraMetering.MaxRange);
     private void TickAutoBrightness()
     {
-        if (!autoBrightnessEnabled || autoBrightnessMeteringHeld) return;
+        if (!autoBrightnessEnabled && !ApertureNeedsLight)
+        {
+            if (meterTexture != null) ReleaseMeterTexture();
+            return;
+        }
+        if (autoBrightnessMeteringHeld) return;
 
         float deltaTime = Time.unscaledDeltaTime;
-        if (deltaTime > 0f && !Mathf.Approximately(AutoBrightnessStops, autoBrightnessGoal))
+        if (autoBrightnessEnabled && deltaTime > 0f && !Mathf.Approximately(AutoBrightnessStops, autoBrightnessGoal))
         {
             AutoBrightnessStops = BasisCameraMetering.Approach(AutoBrightnessStops, autoBrightnessGoal, autoBrightnessSpeed, deltaTime);
             HandHeld?.ApplyPostExposure();
@@ -60,6 +65,7 @@ public partial class BasisHandHeldCamera
 
         meterRequestInFlight = true;
         meterStopsAtRequest = AutoBrightnessStops;
+        meterExposureAtRequest = MetaData != null && MetaData.colorAdjustments != null ? MetaData.colorAdjustments.postExposure.value : 0f;
         AsyncGPUReadback.Request(meterTexture, 0, TextureFormat.RGBA32, OnMeterReadback);
     }
     private void OnMeterReadback(AsyncGPUReadbackRequest request)
@@ -73,13 +79,14 @@ public partial class BasisHandHeldCamera
             return;
         }
 
-        if (this == null || request.hasError || !autoBrightnessEnabled) return;
+        if (this == null || request.hasError || (!autoBrightnessEnabled && !ApertureNeedsLight)) return;
 
         float measured = BasisCameraMetering.Measure(request.GetData<Color32>(), BasisCameraMetering.Size, BasisCameraMetering.Size, (BasisCameraMeteringMode)Mathf.Clamp(autoBrightnessMetering, 0, 2));
         if (measured < 0f) return;
 
         MeasuredBrightness = measured;
-        autoBrightnessGoal = BasisCameraMetering.GoalStops(meterStopsAtRequest, measured, autoBrightnessTarget, autoBrightnessRange);
+        if (ApertureNeedsLight) MeterAperture(measured, meterExposureAtRequest);
+        if (autoBrightnessEnabled) autoBrightnessGoal = BasisCameraMetering.GoalStops(meterStopsAtRequest, measured, autoBrightnessTarget, autoBrightnessRange);
     }
     private void ReleaseMeterTexture()
     {

@@ -24,6 +24,7 @@ public partial class BasisHandHeldCamera
     /// <summary>Attaches what has been added since the last call, lets go of what has been removed, and ticks the rest.</summary>
     public void TickExtensions(float deltaTime)
     {
+        SyncEffects();
         if (extensionVersion != CameraExtensions.Version)
         {
             SyncExtensions();

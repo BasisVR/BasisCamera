@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using TMPro;
 using UnityEngine;
@@ -12,20 +13,26 @@ namespace Basis.HandheldCameraSystem
     /// </summary>
     public class SliderField : MonoBehaviour
     {
-        private const float RepeatDelay = 0.4f, RepeatEvery = 0.07f;
+        private const float RepeatDelay = 0.4f, RepeatEvery = 0.07f, BesideTrack = 306f;
 
         [field: SerializeField] public TMP_Text label { get; private set; }
         [field: SerializeField] public Slider slider { get; private set; }
         [field: SerializeField] public TMP_InputField input { get; private set; }
-        [Tooltip("Holds the name and the number, and turns while the camera is held on its side.")]
+        [Tooltip("Holds the name and the number.")]
         [SerializeField] private RectTransform _header;
         [SerializeField] private FocusableButton _less;
         [SerializeField] private FocusableButton _more;
         [SerializeField] private ScreenShape _track;
         [SerializeField] private float _step = 1f;
 
+        /// <summary>Some scripts draw a little past the ends of a line, which the size that fits is not chosen for.</summary>
+        private const float CaptionMargin = 1f;
         private float _shownValue = float.NaN, _heldFor;
         private bool _bound, _repeated;
+        private SliderGrip _grip;
+
+        /// <summary>A pointer has hold of the slider itself.</summary>
+        internal bool IsHeld => _grip != null && _grip.IsHeld;
 
         public void Configure(string title, float min, float max, float step, bool wholeNumbers)
         {
@@ -35,6 +42,27 @@ namespace Basis.HandheldCameraSystem
             slider.wholeNumbers = wholeNumbers;
             _step = step;
         }
+        /// <summary>What it goes back to when its reset is asked for.</summary>
+        /// <param name="shown">How the number box writes a value, when that is not the value itself.</param>
+        internal ControlDefault SetDefault(string name, Func<float?> standard, Func<float, string> shown = null)
+        {
+            ControlDefault control = ControlDefault.Slider(name, () => slider.value, standard, value => slider.value = value, shown);
+            ResetTarget.Set(this, control);
+            return control;
+        }
+        /// <summary>The track takes what the name, the number and the two buttons leave.</summary>
+        internal void SetSize(float width, float height)
+        {
+            float length = height - BesideTrack;
+            RectTransform fillArea = (RectTransform)slider.fillRect.parent, handleArea = (RectTransform)slider.handleRect.parent;
+            ((RectTransform)transform).sizeDelta = new Vector2(width, height);
+            label.rectTransform.sizeDelta = new Vector2(width, label.rectTransform.sizeDelta.y);
+            SetLength((RectTransform)slider.transform, length);
+            SetLength((RectTransform)_track.transform, length);
+            SetLength(fillArea, length - fillArea.sizeDelta.x);
+            SetLength(handleArea, length - handleArea.sizeDelta.x);
+        }
+        private static void SetLength(RectTransform rect, float length) => rect.sizeDelta = new Vector2(rect.sizeDelta.x, length);
         /// <summary>Hands its parts to a theme, for a slider made while the camera is open.</summary>
         internal void AddTo(CameraScreenTheme theme)
         {
@@ -51,6 +79,8 @@ namespace Basis.HandheldCameraSystem
                 return;
             }
             _bound = true;
+            label.margin = new Vector4(CaptionMargin, 0f, CaptionMargin, 0f);
+            _grip = slider.gameObject.AddComponent<SliderGrip>();
             input.onEndEdit.AddListener(OnTyped);
             _less.onClick.AddListener(() => OnClicked(-_step));
             _more.onClick.AddListener(() => OnClicked(_step));
@@ -110,8 +140,6 @@ namespace Basis.HandheldCameraSystem
                 slider.value += less ? -_step : _step;
             }
         }
-        /// <summary>Only the header turns. A minus sign on its side would read as a bar.</summary>
-        public void SetContentRotation(Quaternion rotation) => _header.localRotation = rotation;
         public void ResetPointer()
         {
             _less.ResetPointer();

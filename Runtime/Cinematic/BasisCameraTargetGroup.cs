@@ -5,14 +5,10 @@ namespace Basis.Cinematics
 {
     /// <summary>
     /// Collapses several subjects into the one the solvers work against, so a shot can frame a
-    /// whole conversation rather than a single player. The bounding radius it produces is what
-    /// Framing mode dollies against, which is how the group stays in shot as it spreads out.
+    /// whole conversation rather than a single player.
     /// </summary>
     public static class BasisCameraTargetGroup
     {
-        /// <summary>Roughly a player's width, used when a member carries no radius of its own.</summary>
-        public const float DefaultMemberRadius = 0.4f;
-
         public static bool TryCombine(IReadOnlyList<BasisCameraSubject> members, IReadOnlyList<float> weights,
             out BasisCameraSubject combined)
         {
@@ -42,10 +38,6 @@ namespace Basis.Cinematics
             if (validCount == 1)
             {
                 combined = members[lastValid];
-                if (combined.Radius <= 0f)
-                {
-                    combined.Radius = DefaultMemberRadius;
-                }
                 return true;
             }
 
@@ -80,24 +72,6 @@ namespace Basis.Cinematics
             velocity /= total;
             scale /= total;
 
-            List<Vector3> positions = new List<Vector3>(validCount);
-            List<float> radii = new List<float>(validCount);
-            List<float> memberWeights = new List<float>(validCount);
-            for (int Index = 0; Index < members.Count; Index++)
-            {
-                BasisCameraSubject member = members[Index];
-                float weight = Weight(weights, Index);
-                if (!member.Valid || weight <= 0f)
-                {
-                    continue;
-                }
-                positions.Add(member.AnchorPos);
-                radii.Add(member.Radius > 0f ? member.Radius : DefaultMemberRadius);
-                memberWeights.Add(weight);
-            }
-
-            BasisCameraFraming.TryGetGroupBounds(positions, radii, memberWeights, out _, out float radius);
-
             combined = new BasisCameraSubject
             {
                 Valid = true,
@@ -106,7 +80,6 @@ namespace Basis.Cinematics
                 GroundPos = new Vector3(anchor.x, ground, anchor.z),
                 Yaw = AverageYaw(facing),
                 Scale = scale,
-                Radius = Mathf.Max(radius, DefaultMemberRadius),
                 Velocity = velocity,
             };
             return true;

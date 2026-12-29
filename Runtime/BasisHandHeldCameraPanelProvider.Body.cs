@@ -54,6 +54,8 @@ namespace Basis.BasisUI.HandHeldCamera
             ReleaseControlSlot(_bodyStatus);
             _bodyStatus.SetDescription(BasisLocalization.Get("camera.body.help"));
 
+            BuildBehaviourRow(content);
+
             _bodyFlashToggle = Favouritable(PanelToggle.CreateNewEntry(content), "camera.body.flash");
             _bodyFlashToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.body.flash"));
             _bodyFlashToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.body.flash.tooltip"));
@@ -108,7 +110,7 @@ namespace Basis.BasisUI.HandHeldCamera
 
         private void RebuildBodyLayout()
         {
-            if (_bodyGroup == null || _bodyPageContent == null) return;
+            if (_bodyPageContent == null || DeferLayout(_bodyGroup)) return;
             PanelElementDescriptor.RebuildLayoutChain(_bodyGroup.ContentParent, _bodyPageContent);
         }
 

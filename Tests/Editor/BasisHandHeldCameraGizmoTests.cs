@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using UnityEngine;
 
 namespace Basis.Tests.Camera
 {
@@ -136,9 +137,9 @@ namespace Basis.Tests.Camera
             try
             {
                 BasisGizmoManager.RenderInAllCameras = false;
-                Assert.That(BasisGizmoManager.DefaultRenderLayer, Is.EqualTo(BasisCameraCaptureLayers.Marker),
+                Assert.That(BasisGizmoManager.DefaultRenderLayer, Is.EqualTo(LayerMask.NameToLayer("OverlayUI")),
                     "Gizmos must default to the layer the capture camera culls.");
-                Assert.That(BasisGizmoManager.RenderLayer, Is.EqualTo(BasisCameraCaptureLayers.Marker),
+                Assert.That(BasisGizmoManager.RenderLayer, Is.EqualTo(LayerMask.NameToLayer("OverlayUI")),
                     "Nothing should have moved the shared gizmo layer off its default.");
             }
             finally

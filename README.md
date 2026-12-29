@@ -18,6 +18,8 @@ Reference the `BasisCamera` assembly and register what you want to add when the 
 | A capture mode next to Photo, Video and GIF | `CaptureMode` | `CaptureModes.AddMode` |
 | A button beside the modes | `CaptureFeature` | `CaptureModes.Photo.AddFeature`, or `AddFeature` on any other mode |
 | A button on the left with a drawer of sliders and buttons | `CameraDrawerPage` | `CameraDrawers.Add` |
+| An effect on the picture, with a row, a default and saving | what applies its value | `CameraEffects.AddSlider`, `AddChoice` or `AddSwitch` |
+| A look, which is values for several effects at once | `CameraLook` | `CameraLooks.Add` |
 | A section or a tab in the camera settings panel | `CameraPanelSection` | `CameraPanelSections.Add` |
 
 ```csharp
@@ -34,7 +36,8 @@ public static class MyCameraAddOn
 
 - Modes, buttons, drawers and sections are shared by every camera. Keep state on a `CameraExtension` and read it back with `camera.GetExtension<MyExtension>()`.
 - Button text and icons come from `FocusableButtonState`. Set `name` and `sprite` to use your own words and picture.
-- The Presets, Colour, Effects and Layers drawers are added the same way, so they make a good example. `AddWideButton` is there for choices that have names. `CameraDrawers.Remove("Colour")` takes one off, and adding a page with the same name replaces it.
+- An effect shows up on the Effects drawer and in the settings panel. Its `apply` is called when the value changes, and when a camera opens with a value that is not the default. A `CameraLook` sets effects by id: those of other packages and the camera's own, whose ids are in `BasisCameraEffectSliders`.
+- The Effects, Colour and Layers drawers are added the same way, so they make a good example. `AddWideButton` is there for choices that have names. `CameraDrawers.Remove("Colour")` takes one off, and adding a page with the same name replaces it.
 - `CameraExtension.Screen` offers `ShowMessage` for a line at the top of the screen, `AddOverlay` for guides over the picture that never reach the photo, and `AddControlArea` for parts of it that can be pressed.
 - An add-on that throws is logged and taken off, and the camera carries on.
 

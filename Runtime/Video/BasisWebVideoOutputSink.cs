@@ -45,13 +45,15 @@ namespace Basis
         private readonly object frameLock = new object();
         private byte[] pendingFrame;
         private Action<AsyncGPUReadbackRequest> readbackCallback;
-        private volatile bool readbackInFlight;
+        /// <summary>A picture takes two or three frames to come back: waiting for each would send only every second frame of a game running at the stream's rate.</summary>
+        private const int MaxReadbacksInFlight = 3;
+        private int readbacksInFlight;
         private int frameWidth, frameHeight, frameQuality;
         public string FailureMessage { get; private set; }
         public int Port { get; private set; }
         public string Url => $"http://127.0.0.1:{Port}/";
         public bool HasClients => clientCount > 0;
-        public bool CanAcceptFrame => running && clientCount > 0 && !readbackInFlight && !rawReady;
+        public bool CanAcceptFrame => running && clientCount > 0 && readbacksInFlight < MaxReadbacksInFlight && !rawReady;
         public bool Start(int port)
         {
             for (int Attempt = 0; Attempt < PortAttempts; Attempt++)
@@ -88,7 +90,7 @@ namespace Basis
             frameWidth = frame.width;
             frameHeight = frame.height;
             frameQuality = Mathf.Clamp(quality, 1, 100);
-            readbackInFlight = true;
+            readbacksInFlight++;
             AsyncGPUReadback.Request(frame, 0, TextureFormat.RGBA32, readbackCallback);
         }
         public void Stop()
@@ -125,7 +127,7 @@ namespace Basis
         }
         private void OnReadbackComplete(AsyncGPUReadbackRequest request)
         {
-            readbackInFlight = false;
+            readbacksInFlight--;
             if (!running || request.hasError) return;
 
             if (encodeOnMainThread)

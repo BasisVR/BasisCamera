@@ -36,6 +36,16 @@ namespace Basis.HandheldCameraSystem
             return false;
         }
 
+        /// <summary>A number to show at the top of the screen while recording, instead of the seconds.</summary>
+        public virtual bool TryGetCount(BasisHandHeldCamera camera, out int count)
+        {
+            count = 0;
+            return false;
+        }
+
+        /// <summary>What to say on switching to the mode instead of its name, or null.</summary>
+        public virtual string TakeHint(BasisHandHeldCamera camera) => null;
+
         public void AddFeature(CaptureFeature feature)
         {
             RemoveFeature(feature.Name);
@@ -69,5 +79,7 @@ namespace Basis.HandheldCameraSystem
         public abstract void Use(BasisHandHeldCamera camera);
         /// <summary>False greys the button out, for a setting that cannot change while recording.</summary>
         public virtual bool CanUse(BasisHandHeldCamera camera) => true;
+        /// <summary>What a click of the thumbstick or the middle mouse button on the button offers to go back to, or null.</summary>
+        public virtual ControlDefault DefaultFor(BasisHandHeldCamera camera) => null;
     }
 }

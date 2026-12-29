@@ -275,95 +275,6 @@ namespace Basis.Tests.Camera
     public class BasisCameraFramingTests
     {
         [Test]
-        public void DistanceToFit_PutsTheSubjectAtTheRequestedShareOfTheFrame()
-        {
-            const float radius = 0.5f;
-            const float fov = 40f;
-            const float fraction = 0.25f;
-
-            float distance = BasisCameraFraming.DistanceToFit(radius, fov, 16f / 9f, fraction);
-            float halfHeight = distance * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
-
-            Assert.That(radius / halfHeight, Is.EqualTo(fraction).Within(1e-3f));
-        }
-
-        [Test]
-        public void DistanceToFit_MovesBackForABiggerSubject()
-        {
-            float near = BasisCameraFraming.DistanceToFit(0.4f, 40f, 1.78f, 0.3f);
-            float far = BasisCameraFraming.DistanceToFit(2f, 40f, 1.78f, 0.3f);
-
-            Assert.That(far, Is.GreaterThan(near));
-        }
-
-        [Test]
-        public void FovToFit_IsTheInverseOfDistanceToFit()
-        {
-            const float radius = 0.6f;
-            const float fraction = 0.3f;
-            const float fov = 45f;
-
-            float distance = BasisCameraFraming.DistanceToFit(radius, fov, 1f, fraction);
-            float recovered = BasisCameraFraming.FovToFit(radius, distance, fraction);
-
-            Assert.That(recovered, Is.EqualTo(fov).Within(0.5f));
-        }
-
-        [Test]
-        public void DegenerateInput_AsksForNoDistance()
-        {
-            Assert.That(BasisCameraFraming.DistanceToFit(0f, 40f, 1.78f, 0.3f), Is.EqualTo(0f));
-            Assert.That(BasisCameraFraming.DistanceToFit(1f, 0f, 1.78f, 0.3f), Is.EqualTo(0f));
-            Assert.That(BasisCameraFraming.FovToFit(1f, 0f, 0.3f), Is.EqualTo(0f));
-        }
-
-        [Test]
-        public void GroupBounds_EnclosesEveryMember()
-        {
-            Vector3[] positions = { new Vector3(-2f, 0f, 0f), new Vector3(2f, 0f, 0f), new Vector3(0f, 0f, 3f) };
-            float[] radii = { 0.4f, 0.4f, 0.4f };
-
-            bool ok = BasisCameraFraming.TryGetGroupBounds(positions, radii, null, out Vector3 centre, out float radius);
-
-            Assert.That(ok, Is.True);
-            for (int Index = 0; Index < positions.Length; Index++)
-            {
-                Assert.That(Vector3.Distance(centre, positions[Index]) + radii[Index], Is.LessThanOrEqualTo(radius + 1e-4f),
-                    "A member outside the bounding sphere would be framed out of shot.");
-            }
-        }
-
-        [Test]
-        public void GroupBounds_LeansTowardTheHeavilyWeightedMember()
-        {
-            Vector3[] positions = { new Vector3(-10f, 0f, 0f), new Vector3(10f, 0f, 0f) };
-            float[] weights = { 9f, 1f };
-
-            BasisCameraFraming.TryGetGroupBounds(positions, null, weights, out Vector3 centre, out _);
-
-            Assert.That(centre.x, Is.LessThan(-5f));
-        }
-
-        [Test]
-        public void GroupBounds_IgnoresZeroWeightMembersEntirely()
-        {
-            Vector3[] positions = { Vector3.zero, new Vector3(1000f, 0f, 0f) };
-            float[] weights = { 1f, 0f };
-
-            BasisCameraFraming.TryGetGroupBounds(positions, null, weights, out Vector3 centre, out float radius);
-
-            Assert.That(centre, Is.EqualTo(Vector3.zero));
-            Assert.That(radius, Is.LessThan(1f), "A dropped member must not stretch the bounds it was dropped from.");
-        }
-
-        [Test]
-        public void GroupBounds_FailsWhenNothingIsLeftToFrame()
-        {
-            Assert.That(BasisCameraFraming.TryGetGroupBounds(new Vector3[0], null, null, out _, out _), Is.False);
-            Assert.That(BasisCameraFraming.TryGetGroupBounds(null, null, null, out _, out _), Is.False);
-        }
-
-        [Test]
         public void PullIn_SitsJustInFrontOfWhateverBlockedTheShot()
         {
             Vector3 target = Vector3.zero;
@@ -502,70 +413,12 @@ namespace Basis.Tests.Camera
     public class BasisCameraOrbitalTests
     {
         [Test]
-        public void TheOrbitPassesThroughAllThreeAuthoredRings()
-        {
-            Vector2 bottom = new Vector2(-0.6f, 1.4f);
-            Vector2 middle = new Vector2(0.1f, 1.8f);
-            Vector2 top = new Vector2(1.6f, 1.2f);
-
-            Assert.That(BasisCameraOrbital.EvaluateRig(0f, bottom, middle, top), Is.EqualTo(bottom));
-            Assert.That(BasisCameraOrbital.EvaluateRig(1f, bottom, middle, top), Is.EqualTo(top));
-
-            Vector2 half = BasisCameraOrbital.EvaluateRig(0.5f, bottom, middle, top);
-            Assert.That(half.x, Is.EqualTo(middle.x).Within(1e-4f),
-                "The waist ring is authored, not merely approached — the curve has to hit it at 0.5.");
-            Assert.That(half.y, Is.EqualTo(middle.y).Within(1e-4f));
-        }
-
-        [Test]
-        public void TheVerticalSweepIsClamped()
-        {
-            Vector2 bottom = new Vector2(0f, 1f);
-            Vector2 middle = new Vector2(1f, 2f);
-            Vector2 top = new Vector2(2f, 1f);
-
-            Assert.That(BasisCameraOrbital.EvaluateRig(-5f, bottom, middle, top), Is.EqualTo(bottom));
-            Assert.That(BasisCameraOrbital.EvaluateRig(5f, bottom, middle, top), Is.EqualTo(top));
-        }
-
-        [Test]
-        public void HeadingZeroSitsInFrontOfTheSubject()
-        {
-            Vector3 position = BasisCameraOrbital.SolvePosition(Vector3.zero, Quaternion.identity, 0f, 0f, 2f, 1f);
-
-            Assert.That(position.z, Is.EqualTo(2f).Within(1e-4f),
-                "The rig has to agree with the camera's existing forward-facing follow offset.");
-        }
-
-        [Test]
-        public void HeadingRoundTripsThroughThePositionItProduces()
-        {
-            Quaternion yaw = Quaternion.Euler(0f, 35f, 0f);
-            const float heading = 110f;
-
-            Vector3 position = BasisCameraOrbital.SolvePosition(Vector3.zero, yaw, heading, 1f, 2.5f, 1f);
-            float recovered = BasisCameraOrbital.HeadingFromPosition(Vector3.zero, yaw, position);
-
-            Assert.That(Mathf.DeltaAngle(recovered, heading), Is.EqualTo(0f).Within(1e-2f),
-                "Switching a shot into orbit must not whip the camera round to heading zero.");
-        }
-
-        [Test]
         public void HeadingDamping_CrossesZeroTheShortWay()
         {
             float result = BasisCameraOrbital.DampHeading(350f, 10f, 0f, 1f / 60f);
 
             Assert.That(Mathf.DeltaAngle(result, 10f), Is.EqualTo(0f).Within(1e-3f));
             Assert.That(result, Is.GreaterThan(340f), "It must step forward through 360, not sweep back through 180.");
-        }
-
-        [Test]
-        public void OrbitScalesWithTheAvatar()
-        {
-            Vector3 small = BasisCameraOrbital.SolvePosition(Vector3.zero, Quaternion.identity, 0f, 1f, 2f, 0.5f);
-            Vector3 large = BasisCameraOrbital.SolvePosition(Vector3.zero, Quaternion.identity, 0f, 1f, 2f, 2f);
-
-            Assert.That(large.z, Is.EqualTo(small.z * 4f).Within(1e-4f));
         }
     }
 
@@ -646,7 +499,6 @@ namespace Basis.Tests.Camera
                 GroundPos = position - Vector3.up * 1.5f,
                 Yaw = Quaternion.Euler(0f, yawDegrees, 0f),
                 Scale = 1f,
-                Radius = 0.4f,
             };
 
         [Test]
@@ -661,7 +513,7 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void TheGroupSitsBetweenItsMembersAndBoundsThemAll()
+        public void TheGroupSitsBetweenItsMembers()
         {
             var members = new[] { Member(new Vector3(-4f, 0f, 0f)), Member(new Vector3(4f, 0f, 0f)) };
 
@@ -669,8 +521,6 @@ namespace Basis.Tests.Camera
 
             Assert.That(ok, Is.True);
             Assert.That(combined.AnchorPos.x, Is.EqualTo(0f).Within(1e-4f));
-            Assert.That(combined.Radius, Is.GreaterThanOrEqualTo(4.4f - 1e-3f),
-                "The radius drives the framing dolly; too small and the outer members leave the shot.");
         }
 
         [Test]

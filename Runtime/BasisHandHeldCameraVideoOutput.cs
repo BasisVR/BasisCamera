@@ -3,7 +3,7 @@ using System;
 using UnityEngine;
 public partial class BasisHandHeldCamera
 {
-    private static readonly int TransparentMaskTexId = Shader.PropertyToID("_MaskTex"), TransparentScaleOffsetId = Shader.PropertyToID("_ScaleOffset");
+    private static readonly int TransparentMaskTexId = Shader.PropertyToID("_MaskTex");
     [NonSerialized] public BasisVideoOutputSettings VideoOutputSettings = new BasisVideoOutputSettings();
     [NonSerialized] public bool IsVideoOutputActive, IsWebStreamActive;
     [NonSerialized] public string LiveOutputFailure = string.Empty;
@@ -249,13 +249,6 @@ public partial class BasisHandHeldCamera
         Texture source = OutputTexture;
         if (source == null || WaitingForCaptureLight || !videoPacing.AllowThisFrame(Time.unscaledDeltaTime, VideoOutputSettings.FrameRate, true)) return;
 
-        BasisCameraRenderTargets.GetBlitCrop(source, videoStreamTexture, out Vector2 scale, out Vector2 offset);
-        if (BasisCameraVideoPlatform.FlipsRows)
-        {
-            scale.y = -scale.y;
-            offset.y += -scale.y;
-        }
-
         bool outputHasAlpha = false;
         if (backgroundMode == BasisCameraBackgroundMode.Transparent && videoSink.SupportsAlpha && PassOutput == BasisCameraPassOutput.Picture)
         {
@@ -263,7 +256,7 @@ public partial class BasisHandHeldCamera
             {
                 captureCamera.Render();
                 captureCamera.enabled = false;
-                outputHasAlpha = BlitTransparentVideoOutput(source, scale, offset);
+                outputHasAlpha = BlitTransparentVideoOutput(source);
             }
             catch (Exception ex)
             {
@@ -271,7 +264,7 @@ public partial class BasisHandHeldCamera
             }
         }
 
-        if (!outputHasAlpha) Graphics.Blit(source, videoStreamTexture, scale, offset);
+        if (!outputHasAlpha) BlitToStream(source, videoStreamTexture, BasisCameraVideoPlatform.FlipsRows);
         videoSink.PushFrame(videoStreamTexture, outputHasAlpha);
         PushPassVideoFrames();
     }
@@ -294,16 +287,17 @@ public partial class BasisHandHeldCamera
         if (!webStreamPacer.AllowThisFrame(Time.unscaledDeltaTime, VideoOutputSettings.FrameRate, streamFrameIsFresh, source != null && webSink.CanAcceptFrame)) return;
         streamFrameIsFresh = false;
 
-        BasisCameraRenderTargets.GetBlitCrop(source, webStreamTexture, out Vector2 scale, out Vector2 offset);
-        Graphics.Blit(source, webStreamTexture, scale, offset);
+        BlitToStream(source, webStreamTexture, false);
         webSink.PushFrame(webStreamTexture, VideoOutputSettings.WebQuality);
     }
-    private bool BlitTransparentVideoOutput(Texture source, Vector2 scale, Vector2 offset)
+    private bool BlitTransparentVideoOutput(Texture source)
     {
         if (!TransparentVideoOutputResourcesReady(source) || !RenderTransparentVideoMask(source)) return false;
 
         transparentVideoOutputMaterial.SetTexture(TransparentMaskTexId, transparentVideoMaskTexture);
-        transparentVideoOutputMaterial.SetVector(TransparentScaleOffsetId, new Vector4(scale.x, scale.y, offset.x, offset.y));
+        int turns = PictureTurns;
+        BasisCameraUpright.Map(source.width, source.height, videoStreamTexture.width, videoStreamTexture.height, turns, StreamNeedsBars(source, videoStreamTexture, turns), BasisCameraVideoPlatform.FlipsRows, out Vector4 across, out Vector4 up);
+        BasisCameraUpright.SetMap(transparentVideoOutputMaterial, across, up);
         Graphics.Blit(source, videoStreamTexture, transparentVideoOutputMaterial);
         return true;
     }

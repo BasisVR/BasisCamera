@@ -4,93 +4,12 @@ using UnityEngine;
 namespace Basis.Cinematics
 {
     /// <summary>
-    /// Distance and framing maths: how far back to sit so a subject fills a chosen share of the
-    /// frame, how to bound a group of subjects, and how far to pull in when geometry blocks the shot.
+    /// The field of view across a picture held on its side, and how far to pull in when geometry blocks the shot.
     /// </summary>
     public static class BasisCameraFraming
     {
-        /// <summary>
-        /// Distance at which a sphere of <paramref name="radius"/> spans
-        /// <paramref name="screenFraction"/> of the frame. Height is normally the binding axis, but
-        /// both are checked so a tall narrow window still fits the subject.
-        /// </summary>
-        public static float DistanceToFit(float radius, float verticalFovDegrees, float aspect, float screenFraction)
-        {
-            if (radius <= 0f || screenFraction <= 1e-4f || aspect <= 0f ||
-                verticalFovDegrees <= 0f || verticalFovDegrees >= 180f)
-            {
-                return 0f;
-            }
-
-            float tanHalf = Mathf.Tan(verticalFovDegrees * 0.5f * Mathf.Deg2Rad);
-            float vertical = radius / (screenFraction * tanHalf);
-            float horizontal = radius / (screenFraction * tanHalf * aspect);
-            return Mathf.Max(vertical, horizontal);
-        }
-
-        /// <summary>
-        /// Field of view at which a sphere of <paramref name="radius"/> spans
-        /// <paramref name="screenFraction"/> of the frame from <paramref name="distance"/> away.
-        /// The inverse of <see cref="DistanceToFit"/>, for shots that zoom rather than dolly.
-        /// </summary>
-        public static float FovToFit(float radius, float distance, float screenFraction)
-        {
-            if (radius <= 0f || distance <= 1e-4f || screenFraction <= 1e-4f)
-            {
-                return 0f;
-            }
-
-            float tanHalf = radius / (screenFraction * distance);
-            return Mathf.Clamp(2f * Mathf.Atan(tanHalf) * Mathf.Rad2Deg, 1f, 179f);
-        }
-
-        /// <summary>
-        /// Bounding sphere of a set of weighted subjects. Weights let a shot favour one player in a
-        /// group without dropping the others out of frame; a zero-weight member is ignored entirely.
-        /// </summary>
-        public static bool TryGetGroupBounds(IReadOnlyList<Vector3> positions, IReadOnlyList<float> radii,
-            IReadOnlyList<float> weights, out Vector3 centre, out float radius)
-        {
-            centre = Vector3.zero;
-            radius = 0f;
-
-            if (positions == null || positions.Count == 0)
-            {
-                return false;
-            }
-
-            float totalWeight = 0f;
-            for (int Index = 0; Index < positions.Count; Index++)
-            {
-                float weight = weights != null && Index < weights.Count ? Mathf.Max(0f, weights[Index]) : 1f;
-                if (weight <= 0f)
-                {
-                    continue;
-                }
-                centre += positions[Index] * weight;
-                totalWeight += weight;
-            }
-
-            if (totalWeight <= 0f)
-            {
-                return false;
-            }
-
-            centre /= totalWeight;
-
-            for (int Index = 0; Index < positions.Count; Index++)
-            {
-                float weight = weights != null && Index < weights.Count ? Mathf.Max(0f, weights[Index]) : 1f;
-                if (weight <= 0f)
-                {
-                    continue;
-                }
-                float memberRadius = radii != null && Index < radii.Count ? Mathf.Max(0f, radii[Index]) : 0f;
-                radius = Mathf.Max(radius, Vector3.Distance(centre, positions[Index]) + memberRadius);
-            }
-
-            return true;
-        }
+        /// <summary>The field of view across the other side of a picture that is <paramref name="aspect"/> times as long there.</summary>
+        public static float FovAcross(float fov, float aspect) => 2f * Mathf.Atan(Mathf.Tan(Mathf.Clamp(fov, 1f, 179f) * 0.5f * Mathf.Deg2Rad) * aspect) * Mathf.Rad2Deg;
 
         /// <summary>
         /// Pulls the camera along the ray back to the subject so it sits just in front of whatever

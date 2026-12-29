@@ -91,6 +91,7 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.depthOfField", OnOff(settings.depthIsActive), BasisCameraPresetField.DepthOfField);
         Row("camera.mode", DepthModeLabel(settings.dofMode), BasisCameraPresetField.DepthStyle);
         Row("camera.aperture", "f/" + Number(settings.depthAperture), BasisCameraPresetField.DepthAperture);
+        Row(BasisCameraAperture.TitleKey, BasisLocalization.Get(BasisCameraAperture.ModeKeys[(int)BasisCameraAperture.Sanitize(settings.apertureMode)]));
         Row("camera.focalLength", Number(settings.dofFocalLength) + " mm", BasisCameraPresetField.FocalLength);
         Row("camera.bokehBlades", settings.dofBladeCount.ToString());
         Row("camera.focusMode", BasisLocalization.Get(settings.useManualFocus ? "camera.focusManual" : "camera.focusAuto"));
@@ -118,7 +119,11 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.filmLift", Number(settings.filmLift), BasisCameraPresetField.FilmLift);
         Row("camera.tonemapping", TonemappingLabel(settings.captureTonemapping), BasisCameraPresetField.Tonemapping);
 
-        Section("camera.effects");
+        Section(Basis.HandheldCameraSystem.CameraEffectTexts.TitleKey);
+        Row(Basis.HandheldCameraSystem.CameraEffectTexts.LookKey, LookLabel(settings));
+        Row(Basis.HandheldCameraSystem.CameraEffectTexts.StampKey, BasisLocalization.Get(Basis.HandheldCameraSystem.CameraEffectTexts.StampKeys[Mathf.Clamp(settings.photoStamp, 0, Basis.HandheldCameraSystem.CameraEffectTexts.StampKeys.Length - 1)]), BasisCameraPresetField.Stamp);
+        Row(Basis.HandheldCameraSystem.CameraEffectTexts.BorderKey, BasisLocalization.Get(Basis.HandheldCameraSystem.CameraEffectTexts.BorderKeys[Mathf.Clamp(settings.photoBorder, 0, Basis.HandheldCameraSystem.CameraEffectTexts.BorderKeys.Length - 1)]), BasisCameraPresetField.PrintBorder);
+        AddedEffectRows(settings);
         Row("camera.bloomIntensity", Number(settings.bloomIntensity), BasisCameraPresetField.BloomIntensity);
         Row("camera.bloomThreshold", Number(settings.bloomThreshold), BasisCameraPresetField.BloomThreshold);
         Row("camera.bloomScatter", Number(settings.bloomScatter));
@@ -139,11 +144,16 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.motionBlurClamp", Number(settings.motionBlurClamp));
         Row("camera.motionBlurQuality", MotionBlurQualityLabel(settings.motionBlurQuality));
         Row("camera.motionBlurMode", MotionBlurModeLabel(settings.motionBlurMode));
+        Row(BasisHandHeldCamera.FogKey, BasisLocalization.Get(BasisHandHeldCamera.FogKeys[settings.fogUse == 1 ? 1 : 0]));
         Row("settings.graphics.fog.override", OnOff(settings.overrideVolumetricFog));
         if (settings.overrideVolumetricFog)
             Row("settings.graphics.fog.density", Number(settings.VolumetricFogVolumedensity));
 
+        Section(BasisCameraEffects.ReflectionsKey);
+        Row(BasisCameraEffects.RowKey, BasisCameraEffects.UseText(BasisCameraEffect.Reflections, BasisCameraEffects.Sanitize(settings.reflectionsUse)));
+
         Section("camera.section.globalIllumination");
+        Row(BasisCameraEffects.RowKey, BasisCameraEffects.UseText(BasisCameraEffect.GlobalIllumination, BasisCameraEffects.Sanitize(settings.globalIlluminationUse)));
         Row("camera.gi.override", OnOff(settings.overrideGlobalIllumination));
         if (settings.overrideGlobalIllumination)
         {
@@ -173,6 +183,7 @@ public static partial class BasisCameraSettingsReadout
         }
 
         Section("camera.section.rtao");
+        Row(BasisCameraEffects.RowKey, BasisCameraEffects.UseText(BasisCameraEffect.AmbientOcclusion, BasisCameraEffects.Sanitize(settings.ambientOcclusionUse)));
         Row("camera.rtao.override", OnOff(settings.overrideRTAO));
         if (settings.overrideRTAO)
         {
@@ -199,6 +210,8 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.msaa", settings.msaaSamples + "x");
         Row("camera.n360Capture", OnOff(settings.capture360), BasisCameraPresetField.Capture360);
         Row("camera.printPhoto", OnOff(settings.printPhoto));
+        Row("camera.uprightPictures", BasisLocalization.Get(BasisCameraUpright.PictureKeys[(int)BasisCameraUpright.SanitizePictures(settings.uprightPictures)]));
+        Row("camera.photoCountdown", BasisCameraTimes.SanitizeCountdown(settings.photoCountdownSeconds) + " s");
         Row("camera.flySpeed", Number(settings.flySpeed) + " m/s");
         Row("camera.flyClimbSpeed", Number(settings.flyClimbSpeed) + " m/s");
         Row("camera.flyFastMultiplier", Number(settings.flyFastMultiplier) + "x");
@@ -223,9 +236,17 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.smoothDrag.rotation", Number(settings.smoothDragRotationDamping) + " s");
         Row("camera.smoothDrag.leash", Number(settings.smoothDragMaxDistance) + " m");
         Row("camera.resize", OnOff(settings.resizeWithGesture));
+        int fadeAfter = BasisCameraTimes.SanitizeFadeAfter(settings.buttonFadeAfter);
+        Row("camera.fadeButtons", BasisCameraTimes.Label(fadeAfter, "ui.option.off"));
+        if (fadeAfter != BasisCameraTimes.Never)
+        {
+            Row("camera.fadeButtons.to", BasisCameraTimes.SanitizeFadeTo(settings.buttonFadeTo) + "%");
+        }
+        Row("camera.closeDrawers", BasisCameraTimes.Label(BasisCameraTimes.SanitizeCloseAfter(settings.drawerCloseAfter), "camera.closeDrawers.never"));
         Row("camera.streamPreset", BasisCameraStreamPresets.Label(BasisCameraStreamPresets.KeyFor((BasisVideoTransport)settings.streamTransport, settings.streamWidth, settings.streamHeight, settings.streamFrameRate, settings.streamQuality)));
         Row("camera.transport", BasisCameraVideoPlatform.TransportName((BasisVideoTransport)settings.streamTransport));
         Row("camera.streamResolution", settings.streamWidth + " x " + settings.streamHeight);
+        Row("camera.streamFit", BasisLocalization.Get(BasisCameraUpright.StreamFitKeys[(int)BasisCameraUpright.SanitizeStreamFit(settings.streamFit)]));
         Row("camera.streamFrameRate", Number(settings.streamFrameRate) + " Hz");
         Row("camera.streamQuality", settings.streamQuality.ToString());
         Row("camera.streamPort", settings.streamPort.ToString());
@@ -236,6 +257,7 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.senderName", "<noparse>" + settings.streamSenderName + "</noparse>");
         Row("camera.directToScreen", OnOff(settings.directToScreen));
         Row("camera.directToScreen.fit", BasisLocalization.Get(BasisCameraDirectToScreen.FitKeys[(int)BasisCameraDirectToScreen.SanitizeFit(settings.directToScreenFit)]));
+        Row("camera.directToScreen.resolution", BasisLocalization.Get(BasisCameraDirectToScreen.ResolutionKeys[(int)BasisCameraDirectToScreen.SanitizeResolution(settings.directToScreenResolution)]));
         Row("camera.directToScreen.display", BasisCameraDirectToScreen.DisplayLabel(BasisCameraDirectToScreen.SanitizeDisplay(settings.directToScreenDisplay)));
         AppendRenderPasses(settings);
 
@@ -253,6 +275,7 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.video.frameRate", settings.videoFrameRate.ToString());
         Row("camera.video.size", settings.videoWidth + " px");
         Row("camera.video.quality", settings.videoQuality.ToString());
+        Row("camera.video.format", BasisLocalization.Get(BasisVideoFormats.NameKeys[(int)BasisVideoFormats.Sanitize(settings.videoFormat)]));
 
         Section("camera.photogrammetry");
         Row("camera.photogrammetry.distance", Number(settings.photogrammetryDistanceMeters) + " m");
@@ -266,10 +289,9 @@ public static partial class BasisCameraSettingsReadout
         Section("camera.subject");
         Row("camera.modifier.subject",
             BasisLocalization.Get(Basis.Cinematics.BasisCameraModifiers.NameKey(stack.subject.modifier)));
-        Row("camera.followPlayspace", OnOff(stack.subject.anchorToBody), BasisCameraPresetField.AnchorToBody);
+        Row("camera.followPoint", BasisLocalization.Get(Basis.Cinematics.BasisCameraModifiers.NameKey(stack.subject.followPoint)), BasisCameraPresetField.FollowPoint);
         Row("camera.aimPoint", BasisLocalization.Get(Basis.Cinematics.BasisCameraModifiers.NameKey(stack.subject.aimPoint)));
         Row("camera.lookAtHeightY", Number(stack.subject.aimHeightOffset));
-        Row("camera.subjectRadius", Number(stack.subject.framingRadius));
         Row("camera.groupIncludesMe", OnOff(stack.subject.groupIncludesLocal));
         Row("camera.fixedPoint", Vector(stack.subject.fixedPoint));
 
@@ -283,12 +305,21 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.modifier.effects", EffectList(stack), BasisCameraPresetField.Effects);
         Row("camera.followOffset", Vector(stack.follow.positionOffset), BasisCameraPresetField.FollowOffset);
         Row("camera.orbitHeading", Number(stack.Direction) + " °");
+        Row("camera.orbitSpeed", Number(stack.follow.orbitSpeed) + " °/s");
         Row("camera.subjectFacing", BasisLocalization.Get(Basis.Cinematics.BasisCameraModifiers.NameKey(stack.subject.facing)));
+        Row("camera.followDistanceChange", Number(stack.follow.distanceChange * 100f) + "%");
+        Row("camera.moveStyle", StyleLabel(stack.follow.moveStyle));
+        Row("camera.freeDistance", Number(stack.follow.freeDistance) + " m");
+        Row("camera.rigWeightBounce", Number(stack.follow.bounce * 100f) + "%");
+        Row("camera.turnStyle", StyleLabel(stack.turn.style));
+        Row("camera.freeAngle", Number(stack.turn.freeAngle) + " °");
+        Row("camera.maxTurnSpeed", stack.turn.maxSpeed > 0f ? Number(stack.turn.maxSpeed) + " °/s" : OnOff(false));
         Row("camera.lateralTrackingX", Number(stack.follow.lateralTracking));
         Row("camera.faceSmoothing", Number(stack.follow.faceSmoothing) + " s");
         Row("camera.faceDeadZone", Number(stack.follow.faceDeadZone) + " °");
         Row("camera.faceDelay", Number(stack.follow.faceDelay) + " s");
         Row("camera.followRotationOffset", Vector(stack.lookAt.rotationOffset));
+        Row("camera.allowPanning", BasisLocalization.Get(Basis.Cinematics.BasisCameraFollowSliders.Pannings[(int)stack.lookAt.panning]));
         Row("camera.autoFocusSubject", OnOff(settings.autoFocusFollowSubject), BasisCameraPresetField.AutoFocusSubject);
         Row("camera.detachedMarker", DetachedMarkerLabel(settings.detachedMarker));
         Row("camera.detachedMarker.size", Number(settings.detachedMarkerScale * 100f) + "%");
@@ -307,6 +338,9 @@ public static partial class BasisCameraSettingsReadout
         return Builder.ToString();
     }
 
+    private static string StyleLabel(Basis.Cinematics.BasisCameraMoveStyle style)
+        => BasisLocalization.Get(Basis.Cinematics.BasisCameraFollowSliders.StyleKeys[Basis.Cinematics.BasisCameraFollowSliders.IndexOf(style)]);
+
     private static void Section(string key)
     {
         if (Builder.Length > 0) Builder.Append('\n');
@@ -315,6 +349,29 @@ public static partial class BasisCameraSettingsReadout
 
     // Two spaces rather than a tab: TextMeshPro's tab stops are set by the style asset, so an
     // indent made of tabs is a different width in every panel it is read in.
+    private static string LookLabel(BasisHandHeldCameraUI.CameraSettings settings)
+    {
+        Basis.HandheldCameraSystem.CameraLook look = Basis.HandheldCameraSystem.CameraLooks.Find(settings.lookId);
+        if (look == null)
+        {
+            return BasisLocalization.Get(Basis.HandheldCameraSystem.CameraEffectTexts.NoneKey);
+        }
+        return Basis.HandheldCameraSystem.CameraText.Of(look.Label) + " " + Mathf.RoundToInt(settings.lookStrength * 100f) + " %";
+    }
+    private static void AddedEffectRows(BasisHandHeldCameraUI.CameraSettings settings)
+    {
+        for (int Index = 0; settings.effectValues != null && Index < settings.effectValues.Count; Index++)
+        {
+            Basis.HandheldCameraSystem.CameraEffect effect = Basis.HandheldCameraSystem.CameraEffects.Find(settings.effectValues[Index].id);
+            if (effect == null)
+            {
+                continue;
+            }
+            float value = effect.Sanitize(settings.effectValues[Index].value);
+            Builder.Append("  ").Append(Basis.HandheldCameraSystem.CameraText.Of(effect.Label)).Append(": ").Append(effect.Options != null ? Basis.HandheldCameraSystem.CameraText.Of(effect.Options[(int)value]) : Number(value)).Append('\n');
+        }
+    }
+
     private static void Row(string key, string value) =>
         Builder.Append("  ").Append(BasisLocalization.Get(key)).Append(": ").Append(value).Append('\n');
 

@@ -46,7 +46,12 @@ namespace Basis.BasisUI.HandHeldCamera
             _rtaoSection = PanelSectionToggle.CreateNewEntry(parent);
             _rtaoGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _rtaoSection, parent, BasisLocalization.Get("camera.section.rtao"), false);
-            RectTransform content = _rtaoGroup.ContentParent;
+            DeferRows(_rtaoSection, _rtaoGroup, BuildRTAORows);
+        }
+
+        private void BuildRTAORows(RectTransform content)
+        {
+            BuildEffectUseRow(content, BasisCameraEffect.AmbientOcclusion);
 
             _rtaoOverrideToggle = PanelToggle.CreateNewEntry(content);
             _rtaoOverrideToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.rtao.override"));
@@ -195,8 +200,6 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             if (_activeCamera == null) return;
 
-            bool rtaoSupported = BasisLightingSolutions.BasisAmbientOcclusion;
-            _rtaoOverrideToggle?.SetInteractable(rtaoSupported, rtaoSupported ? null : BasisLocalization.Get("camera.rtao.override.disabled"));
             _rtaoOverrideToggle?.SetValueWithoutNotify(_activeCamera.OverrideRTAO);
 
             BasisRTAOCaptureOverride rtao = _activeCamera.RTAOOverride;
@@ -225,7 +228,11 @@ namespace Basis.BasisUI.HandHeldCamera
         /// <summary>Every control below the master toggle follows it, the same as the Global Illumination section.</summary>
         private void RefreshRTAOVisibility()
         {
-            bool overriding = _activeCamera != null && _activeCamera.OverrideRTAO;
+            BasisCameraEffectUse use = _activeCamera != null ? _activeCamera.EffectUse(BasisCameraEffect.AmbientOcclusion) : BasisCameraEffectUse.LikeSettings;
+            bool rtaoSupported = use == BasisCameraEffectUse.On ? BasisHandHeldCamera.CanDrawEffect(BasisCameraEffect.AmbientOcclusion) : BasisLightingSolutions.BasisAmbientOcclusion;
+            _rtaoOverrideToggle?.SetInteractable(rtaoSupported, rtaoSupported ? null : BasisLocalization.Get("camera.rtao.override.disabled"));
+            _rtaoOverrideToggle?.gameObject.SetActive(use != BasisCameraEffectUse.Off);
+            bool overriding = _activeCamera != null && _activeCamera.OverrideRTAO && _activeCamera.EffectUse(BasisCameraEffect.AmbientOcclusion) != BasisCameraEffectUse.Off;
 
             _rtaoModeDropdown?.gameObject.SetActive(overriding);
             _rtaoIntensitySlider?.gameObject.SetActive(overriding);
@@ -257,7 +264,7 @@ namespace Basis.BasisUI.HandHeldCamera
         /// </summary>
         private void ApplyRTAOModeGating()
         {
-            bool overriding = _activeCamera != null && _activeCamera.OverrideRTAO;
+            bool overriding = _activeCamera != null && _activeCamera.OverrideRTAO && _activeCamera.EffectUse(BasisCameraEffect.AmbientOcclusion) != BasisCameraEffectUse.Off;
             bool hardwareSupportsTracing = BasisRTAOIntegration.HardwareSupportsTracing;
             bool rayTraced = overriding && hardwareSupportsTracing &&
                 _rtaoModeDropdown != null && _rtaoModeDropdown.Index == 1;

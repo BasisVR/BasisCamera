@@ -56,7 +56,8 @@ public partial class BasisHandHeldCamera
         if (captureInFlight) return;
 
         GetPreviewFeedSize(out int width, out int height);
-        SetResolution(width, height, AntialiasingQuality.Low, PreviewRenderTextureFormat);
+        feedSize = new Vector2Int(width, height);
+        SetResolution(width, height, recordingFeedHeld ? AntialiasingQuality.High : AntialiasingQuality.Low, PreviewRenderTextureFormat);
     }
     internal void ApplyViewfinderCrop()
     {

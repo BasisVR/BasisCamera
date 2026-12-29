@@ -22,6 +22,15 @@ namespace Basis.Cinematics
         Head = 1,
     }
 
+    /// <summary>Which ways the camera can be turned off what it looks at. Saved by value.</summary>
+    public enum BasisCameraPanning
+    {
+        Both = 0,
+        Horizontal = 1,
+        Vertical = 2,
+        Off = 3,
+    }
+
     [Serializable]
     public struct BasisCameraFollowSettings
     {
@@ -51,16 +60,55 @@ namespace Basis.Cinematics
         [Tooltip("Degrees the camera is swung around the subject from where the offset puts it.")]
         public float direction;
 
+        [Tooltip("Degrees per second the camera goes round the subject by itself, from the angle on. Negative goes the other way, 0 stays.")]
+        public float orbitSpeed;
+
+        [Tooltip("The share of the distance change the damping makes while the subject moves that stays: 0 holds the distance.")]
+        [Range(0f, 1f)]
+        public float distanceChange;
+
+        public BasisCameraMoveStyle moveStyle;
+
+        [Tooltip("Steady: metres at default avatar scale the camera's place may be off before it moves.")]
+        public float freeDistance;
+
+        [Tooltip("Weighted: how far past its place the camera may swing.")]
+        [Range(0f, 1f)] public float bounce;
+
         public static BasisCameraFollowSettings Default => new BasisCameraFollowSettings
         {
             positionOffset = new Vector3(0f, 0f, 1.4f),
             bindingMode = BasisCameraBindingMode.SubjectYaw,
-            damping = new Vector3(0.35f, 0.5f, 0.5f),
+            damping = new Vector3(1.4f, 2f, 2f),
             lateralTracking = 0.5f,
             teleportDistance = 10f,
             faceSmoothing = 1.5f,
             faceDeadZone = 15f,
             faceDelay = 0.4f,
+            distanceChange = 0f,
+            moveStyle = BasisCameraMoveStyle.Steady,
+            freeDistance = 0.3f,
+            bounce = 0.35f,
+        };
+    }
+
+    /// <summary>How the camera turns to what it aims at, whichever aim is fitted. How long it takes is each aim's own.</summary>
+    [Serializable]
+    public struct BasisCameraTurnSettings
+    {
+        /// <summary>Weighted swings by the overshoot of <see cref="BasisCameraRigWeightSettings"/>.</summary>
+        public BasisCameraMoveStyle style;
+
+        [Tooltip("Steady: degrees the aim may be off before the camera turns.")]
+        public float freeAngle;
+
+        [Tooltip("Degrees per second the camera turns at most. 0 is no limit.")]
+        public float maxSpeed;
+
+        public static BasisCameraTurnSettings Default => new BasisCameraTurnSettings
+        {
+            style = BasisCameraMoveStyle.Smooth,
+            freeAngle = 8f,
         };
     }
 
@@ -74,8 +122,8 @@ namespace Basis.Cinematics
     {
         public BasisCameraSubjectModifier modifier;
 
-        [Tooltip("Anchor to the subject's centre of mass so room-scale movement keeps them in frame. Off anchors to the playspace origin, which is steadier but ignores physical walking.")]
-        public bool anchorToBody;
+        [Tooltip("The part of the player the camera moves with.")]
+        public BasisCameraFollowPoint followPoint;
 
         [Tooltip("Where on the subject the camera aims and focuses.")]
         public BasisCameraAimPoint aimPoint;
@@ -86,9 +134,6 @@ namespace Basis.Cinematics
         [Tooltip("Shifts the aim point up or down from where Aim At puts it, in metres at default avatar scale. Negative aims lower down the body.")]
         public float aimHeightOffset;
 
-        [Tooltip("Bounding radius assumed for one subject when framing, in metres at default scale.")]
-        public float framingRadius;
-
         [Tooltip("Frame yourself as part of the group, alongside everyone else in it.")]
         public bool groupIncludesLocal;
 
@@ -98,52 +143,54 @@ namespace Basis.Cinematics
         public static BasisCameraSubjectSettings Default => new BasisCameraSubjectSettings
         {
             modifier = BasisCameraSubjectModifier.FollowPlayer,
-            anchorToBody = true,
-            aimPoint = BasisCameraAimPoint.Normal,
+            followPoint = BasisCameraFollowPoint.Body,
+            aimPoint = BasisCameraAimPoint.Head,
             aimHeightOffset = 0f,
-            framingRadius = 0.45f,
             groupIncludesLocal = true,
             fixedPoint = Vector3.zero,
         };
     }
 
+    /// <summary>What is read of Hold Subject Size, a position modifier before it was taken out.</summary>
     [Serializable]
-    public struct BasisCameraFramingSettings
+    public struct BasisCameraFramingBefore
     {
-        [Tooltip("Direction the camera sits in from the subject. Its length is only a starting distance — the framing solve sets the real one.")]
         public Vector3 directionOffset;
-
-        [Tooltip("Degrees the camera is swung around the subject from where the offset puts it.")]
         public float direction;
-
         public BasisCameraBindingMode bindingMode;
+    }
 
-        [Tooltip("Seconds to catch up per axis of the binding frame: X sideways, Y vertical, Z on approach.")]
-        public Vector3 damping;
-
-        [Tooltip("Share of the frame the subject should fill.")]
-        [Range(0.05f, 1f)] public float screenFraction;
-
-        public float minDistance;
-        public float maxDistance;
-
-        [Tooltip("Hold subject size by changing focal length instead of dollying.")]
-        public bool usesZoom;
-
-        [Tooltip("Snap instead of easing when the target is further away than this, in metres at default avatar scale.")]
-        public float teleportDistance;
-
-        public static BasisCameraFramingSettings Default => new BasisCameraFramingSettings
+    /// <summary>What is read of Orbit, a position modifier before it was taken out.</summary>
+    [Serializable]
+    public struct BasisCameraOrbitBefore
+    {
+        [Serializable]
+        public struct Ring
         {
-            directionOffset = new Vector3(0f, 0.4f, 3f),
-            bindingMode = BasisCameraBindingMode.SubjectYaw,
-            damping = new Vector3(0.35f, 0.5f, 0.5f),
-            screenFraction = 0.28f,
-            minDistance = 0.6f,
-            maxDistance = 12f,
-            usesZoom = false,
-            teleportDistance = 10f,
+            public float height, radius;
+        }
+
+        public Ring top, middle, bottom;
+        public float verticalAxis, heading;
+        public bool followSubjectHeading;
+
+        public static BasisCameraOrbitBefore Default => new BasisCameraOrbitBefore
+        {
+            top = new Ring { height = 1.6f, radius = 1.2f },
+            middle = new Ring { height = 0.1f, radius = 1.8f },
+            bottom = new Ring { height = -0.6f, radius = 1.4f },
+            verticalAxis = 0.5f,
+            followSubjectHeading = true,
         };
+
+        /// <summary>Where it stood in front of the subject: on the curve through its three rings.</summary>
+        public Vector3 Offset => new Vector3(0f, Sweep(bottom.height, middle.height, top.height), Sweep(bottom.radius, middle.radius, top.radius));
+
+        private float Sweep(float low, float waist, float high)
+        {
+            float t = Mathf.Clamp01(verticalAxis), left = 1f - t;
+            return left * left * low + 2f * left * t * (2f * waist - 0.5f * low - 0.5f * high) + t * t * high;
+        }
     }
 
     /// <summary>How a dolly track is shared with the rest of the instance.</summary>
@@ -219,6 +266,12 @@ namespace Basis.Cinematics
 
         [Tooltip("Look At Subject: 0 keeps them dead centre, 1 holds them by the framing regions alone.")]
         [Range(0f, 1f)] public float softness;
+
+        [Tooltip("Which ways turning the camera by hand takes it off what it looks at.")]
+        public BasisCameraPanning panning;
+
+        // Off, as saved while it was only a switch.
+        [HideInInspector] public bool noPanning;
 
         public static BasisCameraLookAtSettings Default => new BasisCameraLookAtSettings
         {

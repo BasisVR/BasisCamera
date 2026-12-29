@@ -39,6 +39,15 @@ namespace Basis
         bool IsFinished { get; }
         string FailureMessage { get; }
         string FinalPath { get; }
+
+        /// <summary>The file has grown as large as its format can hold; what follows belongs in a new one.</summary>
+        bool IsFull => false;
+    }
+
+    /// <summary>A session that knows how many pictures a second it was really given.</summary>
+    public interface IBasisMeasuredSession
+    {
+        float MeasuredFrameRate { get; }
     }
 
     /// <summary>
@@ -64,7 +73,8 @@ namespace Basis
         /// speed stays true. A byte budget rather than a frame count, because one 4K video
         /// frame outweighs sixteen GIF frames.
         /// </summary>
-        private const long MaxPendingBytes = 64L * 1024 * 1024;
+        private const long MaxPendingBytes = 256L * 1024 * 1024, MaxPendingBytesMobile = 64L * 1024 * 1024;
+        private const int MaxPendingFrames = 24;
 
         /// <summary>
         /// Clips allowed to be writing their files behind the one being recorded. Reaching this
@@ -136,15 +146,18 @@ namespace Basis
         private readonly List<PendingReadback> pendingReadbacks = new List<PendingReadback>();
         private readonly List<DrainingSegment> draining = new List<DrainingSegment>();
         private RenderTexture target;
-        private BasisRenderRateLimiter pacing;
+        private BasisStreamFramePacer pacing;
         private Func<IBasisFrameRecorderSession> nextSegment;
         private double deadline;
         private float segmentSeconds;
         private int frameRate;
         private int maxPendingFrames;
+        private bool startedOnItsSide;
         private bool flipVertically;
         private bool completeSignalled;
         private bool rollWaitingOnEncoder;
+        private bool rollsAtLength;
+        private double newestPicture;
 
         public BasisCameraFrameRecorder(string label)
         {
@@ -172,7 +185,7 @@ namespace Basis
         /// Which clip of a run of them is being recorded, counting from one, or zero when the
         /// recording is a single clip. The panel's wording hangs off this.
         /// </summary>
-        public int SegmentNumber => nextSegment != null && State != BasisCameraRecordingState.Idle
+        public int SegmentNumber => State != BasisCameraRecordingState.Idle && nextSegment != null && (rollsAtLength || SegmentsCompleted > 0)
             ? SegmentsCompleted + 1
             : 0;
 
@@ -187,16 +200,23 @@ namespace Basis
         /// <summary>Why the last recording failed, or null. Cleared when a new one starts.</summary>
         public string LastFailure { get; private set; }
 
+        /// <summary>Pictures a second that reached the last clip, or zero when it was too short to tell.</summary>
+        public float LastMeasuredRate { get; private set; }
+
+        /// <summary>Pictures the last run left out because the encoder or the readbacks were behind.</summary>
+        public int FramesSkipped { get; private set; }
+
         public Action<string> Saved;
 
         /// <summary>
         /// Adopts a started session and begins capturing into it. With <paramref name="nextSegment"/>
         /// given, the duration running out rolls the recording into whatever that returns instead
         /// of ending it — the factory opens the next clip's file and encoder, and returning null
-        /// from it ends the run.
+        /// from it ends the run. Without <paramref name="rollsAtLength"/> the length still ends it, and the factory only serves a clip
+        /// whose file is full.
         /// </summary>
         public bool Start(IBasisFrameRecorderSession session, int width, int height, int framesPerSecond, float durationSeconds, bool flip,
-            Func<IBasisFrameRecorderSession> nextSegment = null)
+            Func<IBasisFrameRecorderSession> nextSegment = null, bool rollsAtLength = true)
         {
             if (State != BasisCameraRecordingState.Idle || session == null) return false;
 
@@ -209,14 +229,19 @@ namespace Basis
 
             Session = session;
             this.nextSegment = nextSegment;
+            this.rollsAtLength = rollsAtLength;
             frameRate = framesPerSecond;
             flipVertically = flip;
-            maxPendingFrames = (int)Mathf.Clamp(MaxPendingBytes / (width * height * 4L), 2, 16);
+            maxPendingFrames = (int)Mathf.Clamp((Application.isMobilePlatform ? MaxPendingBytesMobile : MaxPendingBytes) / (width * height * 4L), 2, MaxPendingFrames);
             pacing = default;
             ClearPendingReadbacks();
+            startedOnItsSide = height > width;
             segmentSeconds = durationSeconds;
             deadline = Time.unscaledTimeAsDouble + durationSeconds;
             FramesCaptured = 0;
+            FramesSkipped = 0;
+            LastMeasuredRate = 0f;
+            newestPicture = double.NegativeInfinity;
             SegmentsCompleted = 0;
             completeSignalled = false;
             rollWaitingOnEncoder = false;
@@ -238,7 +263,9 @@ namespace Basis
         }
 
         /// <summary>Per-frame upkeep, run from the camera's render-phase tick.</summary>
-        public void Tick(RenderTexture source, bool captureBlocked)
+        /// <param name="turns">Quarter turns the picture needs to stand upright. The clip keeps the shape it began with.</param>
+        /// <param name="renderedAt">When the picture was drawn. A picture already taken is not taken again; left out, every tick has a new one.</param>
+        public void Tick(RenderTexture source, bool captureBlocked, int turns = 0, double renderedAt = double.NaN)
         {
             if (State != BasisCameraRecordingState.Idle)
             {
@@ -250,7 +277,7 @@ namespace Basis
                 }
                 else
                 {
-                    TickCapture(source, captureBlocked);
+                    TickCapture(source, captureBlocked, turns, renderedAt);
                 }
             }
 
@@ -258,7 +285,7 @@ namespace Basis
             TickDrainingSegments();
         }
 
-        private void TickCapture(RenderTexture source, bool captureBlocked)
+        private void TickCapture(RenderTexture source, bool captureBlocked, int turns, double renderedAt)
         {
             if (State == BasisCameraRecordingState.Recording)
             {
@@ -272,8 +299,10 @@ namespace Basis
                     // so the tick the deadline falls on still takes its frame — into the new
                     // clip. That is what keeps the join free: one frame interval between the
                     // last frame of one clip and the first of the next, nothing dropped.
-                    if (Time.unscaledTimeAsDouble >= deadline && !TryRollSegment()) Stop();
-                    if (State == BasisCameraRecordingState.Recording) CaptureFrameIfDue(source);
+                    bool lengthReached = Time.unscaledTimeAsDouble >= deadline;
+                    if (lengthReached && (!rollsAtLength || !TryRollSegment(true))) Stop();
+                    else if (!lengthReached && Session.IsFull && !TryRollSegment(false)) Stop();
+                    if (State == BasisCameraRecordingState.Recording) CaptureFrameIfDue(source, turns, renderedAt);
                 }
             }
 
@@ -297,7 +326,7 @@ namespace Basis
         /// recording state. False when the run should end instead — no factory at all, or a
         /// next clip that would not open.
         /// </summary>
-        private bool TryRollSegment()
+        private bool TryRollSegment(bool lengthReached)
         {
             if (nextSegment == null) return false;
 
@@ -338,8 +367,9 @@ namespace Basis
             // From the deadline, not from now, so a run of clips does not drift a tick longer
             // every time — unless the deadline is already a whole clip behind, which only a
             // deferred roll or a hitch that long can do.
+            if (!lengthReached && !rollsAtLength) return true;
             double now = Time.unscaledTimeAsDouble;
-            deadline += segmentSeconds;
+            deadline = lengthReached ? deadline + segmentSeconds : now + segmentSeconds;
             if (deadline <= now) deadline = now + segmentSeconds;
             return true;
         }
@@ -411,27 +441,25 @@ namespace Basis
             State = BasisCameraRecordingState.Idle;
         }
 
-        private void CaptureFrameIfDue(RenderTexture source)
+        private void CaptureFrameIfDue(RenderTexture source, int turns, double renderedAt)
         {
             if (source == null || target == null) return;
-            if (!pacing.AllowThisFrame(Time.unscaledDeltaTime, frameRate, true)) return;
+            bool timed = !double.IsNaN(renderedAt);
+            if (!pacing.AllowThisFrame(Time.unscaledDeltaTime, frameRate, !timed || renderedAt > newestPicture, true)) return;
+            if (timed) newestPicture = renderedAt;
             // This clip's own frames only: leftovers owed to the clip before it are already
             // paid for and about to land, and counting them would stall capture at a join.
-            if (Session.FramesQueued + CountPendingReadbacks(Session) >= maxPendingFrames) return;
-
-            BasisCameraRenderTargets.GetBlitCrop(source, target, out Vector2 scale, out Vector2 offset);
-            if (flipVertically)
+            if (Session.FramesQueued + CountPendingReadbacks(Session) >= maxPendingFrames)
             {
-                // Readback rows come back bottom-up; a format that wants them top-down gets the
-                // crop flipped — negate its scale and move the offset to the far edge of the band.
-                Graphics.Blit(source, target, new Vector2(scale.x, -scale.y), new Vector2(offset.x, offset.y + scale.y));
-            }
-            else
-            {
-                Graphics.Blit(source, target, scale, offset);
+                FramesSkipped++;
+                return;
             }
 
-            var pending = new PendingReadback { Timestamp = Time.unscaledTimeAsDouble, Owner = Session };
+            // Readback rows come back bottom-up; a format that wants them top-down gets them flipped.
+            // Turned while it records, the picture stands upright between bars.
+            BasisCameraUpright.Blit(source, target, turns, BasisCameraUpright.IsOnItsSide(turns) != startedOnItsSide, flipVertically);
+
+            var pending = new PendingReadback { Timestamp = timed ? renderedAt : Time.unscaledTimeAsDouble, Owner = Session };
             if (Session.TryRentFrameBuffer(out byte[] buffer) && buffer != null && buffer.Length == target.width * target.height * 4)
             {
                 pending.Buffer = buffer;
@@ -487,6 +515,7 @@ namespace Basis
         {
             LastFailure = session.FailureMessage;
             LastFileName = LastFailure == null ? System.IO.Path.GetFileName(session.FinalPath) : null;
+            LastMeasuredRate = session is IBasisMeasuredSession measured ? measured.MeasuredFrameRate : 0f;
 
             if (LastFailure != null)
             {
@@ -494,7 +523,7 @@ namespace Basis
             }
             else
             {
-                BasisDebug.Log($"{label} saved: {session.FinalPath} ({session.FramesEncoded} frames).", BasisDebug.LogTag.Camera);
+                BasisDebug.Log($"{label} saved: {session.FinalPath} ({session.FramesEncoded} frames{(LastMeasuredRate > 0f ? $", {LastMeasuredRate:0.#} of {frameRate} fps" : string.Empty)}, {FramesSkipped} left out while the encoder was behind).", BasisDebug.LogTag.Camera);
                 try
                 {
                     Saved?.Invoke(session.FinalPath);
