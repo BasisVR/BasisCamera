@@ -32,10 +32,10 @@ namespace Basis.Tests.Camera
             _subjectLayer = LayerMask.NameToLayer("RemotePlayerAvatar");
             if (_subjectLayer < 0) Assert.Ignore("The project has no RemotePlayerAvatar layer.");
 
-            Shader passes = Resources.Load<Shader>(BasisCameraPasses.ShaderResource);
-            Shader mask = Resources.Load<Shader>(BasisCameraPasses.MaskShaderResource);
-            Assert.That(passes, Is.Not.Null, "The render pass shader did not load from Resources.");
-            Assert.That(mask, Is.Not.Null, "The mask shader did not load from Resources.");
+            Shader passes = Shader.Find("Hidden/Basis/Camera/Passes");
+            Shader mask = Shader.Find("Hidden/Basis/Camera/PassMask");
+            Assert.That(passes, Is.Not.Null, "The render pass shader was not found.");
+            Assert.That(mask, Is.Not.Null, "The mask shader was not found.");
             _material = Own(new Material(passes));
             _maskMaterial = Own(new Material(mask));
 

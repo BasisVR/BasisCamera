@@ -1,6 +1,7 @@
 using System;
 using Basis;
 using Basis.Cinematics;
+using Basis.Scripts.Rendering;
 using UnityEngine;
 
 public partial class BasisHandHeldCameraUI
@@ -17,7 +18,7 @@ public partial class BasisHandHeldCameraUI
         /// v12 added the Aim Along Track block. v14 puts the fly switch on the main menu.
         /// v19 added the styles the camera moves and turns in.
         /// </summary>
-        public const int CurrentVersion = 22;
+        public const int CurrentVersion = 23;
         public int settingsVersion = CurrentVersion;
 
         /// <summary>What other packages keep with the camera. Entries for a package that is not installed are left alone.</summary>
@@ -314,6 +315,10 @@ public partial class BasisHandHeldCameraUI
         public int dofBladeCount;
 
         public bool useManualFocus = true;
+        /// <summary><see cref="BasisCameraFocusMode"/>.</summary>
+        public int focusMode;
+        /// <summary>Whether all of a person in focus is sharp, however shallow the focus is.</summary>
+        public bool keepAvatarSharp = true;
 
         /// <summary>
         /// The viewfinder focus aid. A view preference rather than part of the shot — the overlay
@@ -607,6 +612,9 @@ public partial class BasisHandHeldCameraUI
 
         /// <summary>A <see cref="BasisCameraUprightPictures"/>. Zero, Tall, for files from before it.</summary>
         public int uprightPictures;
+
+        /// <summary>A <see cref="BasisRayTracedPhotoQuality"/>. Zero, Good, for files from before it.</summary>
+        public int rayTracedPhotoQuality = (int)BasisRayTracedPhotoQuality.Good;
 
         /// <summary>Seconds and a percentage, see <see cref="BasisCameraTimes"/>. Zero, as in files from before them, is the default.</summary>
         public int photoCountdownSeconds = BasisCameraTimes.DefaultCountdown, buttonFadeAfter = BasisCameraTimes.DefaultFadeAfter;

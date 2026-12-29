@@ -79,7 +79,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _filmLiftSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.filmLift"),
                 BasisHandHeldCameraUI.MinFilmLift * 100f, BasisHandHeldCameraUI.MaxFilmLift * 100f,
-                false, 1, ValueDisplayMode.Percentage));
+                false, 1, ValueDisplayMode.PercentageAsSet));
             _filmLiftSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.filmLift.description"));
             _filmLiftSlider.OnValueChanged = v => _activeCamera?.HandHeld.ChangeFilmLift(v / 100f);
 

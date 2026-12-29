@@ -283,7 +283,7 @@ namespace Basis.Tests.Camera
             Near(new Vector3(1f, 0.5f, 2f), stack.follow.positionOffset, 1e-3f);
             Near(flown, Run(stack, state, context, 5f).Position, 1e-3f, "stays at the flown spot");
             BasisCameraSolveContext moved = StackFixture.Context(StackFixture.Subject(new Vector3(3f, 0f, 0f), 90f));
-            Near(new Vector3(4f, 0.5f, 2f), StackFixture.Settle(stack, state, moved).Position, 1e-3f, "world axes ignore the turn");
+            Near(new Vector3(4f, 0.5f, 2f), StackFixture.Settle(stack, state, moved, 480).Position, 1e-3f, "world axes ignore the turn");
         }
 
         [Test]

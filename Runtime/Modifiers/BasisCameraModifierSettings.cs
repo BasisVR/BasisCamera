@@ -22,6 +22,13 @@ namespace Basis.Cinematics
         Head = 1,
     }
 
+    /// <summary>Who of a group the camera looks at. Saved by value.</summary>
+    public enum BasisCameraGroupLook
+    {
+        WholeGroup = 0,
+        ActiveTalker = 1,
+    }
+
     /// <summary>Which ways the camera can be turned off what it looks at. Saved by value.</summary>
     public enum BasisCameraPanning
     {
@@ -137,6 +144,12 @@ namespace Basis.Cinematics
         [Tooltip("Frame yourself as part of the group, alongside everyone else in it.")]
         public bool groupIncludesLocal;
 
+        [Tooltip("Look at all of the group, or at whoever of it talks.")]
+        public BasisCameraGroupLook groupLook;
+
+        [Tooltip("Seconds the camera stays with one talker before it goes to the next.")]
+        public float talkerHold;
+
         [Tooltip("The world point the camera films while Fixed Point is fitted.")]
         public Vector3 fixedPoint;
 
@@ -147,6 +160,8 @@ namespace Basis.Cinematics
             aimPoint = BasisCameraAimPoint.Head,
             aimHeightOffset = 0f,
             groupIncludesLocal = true,
+            groupLook = BasisCameraGroupLook.WholeGroup,
+            talkerHold = 2.5f,
             fixedPoint = Vector3.zero,
         };
     }

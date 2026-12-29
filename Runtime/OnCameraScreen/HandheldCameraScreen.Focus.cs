@@ -3,14 +3,17 @@ using UnityEngine;
 
 namespace Basis.HandheldCameraSystem
 {
-    /// <summary>What sits with the aperture slider: the choice of what sets the aperture.</summary>
+    /// <summary>What sits with the two focus sliders: what the focus stays on, whether all of a person is sharp, and what sets the aperture.</summary>
     public partial class HandheldCameraScreen
     {
         /// <summary>The switch, the two kinds of focus and the two sliders, which the drawer always has.</summary>
         private const int FocusPartsBuiltIn = 5;
 
         private CameraDrawerContent _focusContent;
-        private bool _apertureListOpen;
+        private bool _apertureListOpen, _focusHadAperture;
+        private string _sharpNamed, _sharpLabel;
+        private RectTransform _picture;
+        private bool _markFollows;
 
         private void BuildFocus()
         {
@@ -20,29 +23,92 @@ namespace Basis.HandheldCameraSystem
                 Discard(_focusContent.Root.gameObject);
                 ShowApertureList(false);
             }
-            RectTransform root = (RectTransform)new GameObject("Aperture Mode", typeof(RectTransform)) { layer = drawer.gameObject.layer }.transform;
+            RectTransform root = (RectTransform)new GameObject("Focus Choices", typeof(RectTransform)) { layer = drawer.gameObject.layer }.transform;
             root.SetParent(drawer, false);
             _focusParts.Keep(FocusPartsBuiltIn);
             _focusParts.AddColumn((RectTransform)_depthOfFieldSwitch.transform.parent);
             _focusParts.AddColumn(root);
 
+            // A list with names takes the place of the two small buttons for auto and manual.
+            _focusAuto.gameObject.SetActive(false);
+            _focusManual.gameObject.SetActive(false);
+
             BasisHandHeldCamera camera = _camera;
-            int standard = new BasisHandHeldCameraUI.CameraSettings().apertureMode;
-            string[] names = new string[BasisCameraAperture.ModeKeys.Length];
-            for (int Index = 0; Index < names.Length; Index++)
-            {
-                names[Index] = BasisLocalization.Get(BasisCameraAperture.ModeKeys[Index]);
-            }
+            BasisHandHeldCameraUI.CameraSettings defaults = new BasisHandHeldCameraUI.CameraSettings();
+            int standard = defaults.apertureMode;
+            string[] names = NamesOf(BasisCameraAperture.ModeKeys), focusNames = NamesOf(BasisCameraFocusModes.Keys);
+            string keepSharp = BasisLocalization.Get(BasisCameraFocusModes.KeepSharpKey);
+            _sharpNamed = _sharpLabel = null;
             _focusContent = new CameraDrawerContent(camera, this, _focusParts, root, _sliderPrefab, _drawerButtonPrefab);
+            _focusContent.AddChoice(BasisCameraFocusModes.TitleKey, () => focusNames.Length, mode => focusNames[mode], () => (int)camera.focusMode, mode => camera.HandHeld.SetFocusMode((BasisCameraFocusMode)mode), HasBlur, () => defaults.focusMode);
+            _focusContent.AddWideButton(() => new FocusableButtonState { label = KeepSharpLabel(keepSharp), isFocused = camera.keepAvatarSharp }, () => camera.keepAvatarSharp = !camera.keepAvatarSharp, shown: () => camera.PersonInFocus != null,
+                standard: ControlDefault.Switch(BasisCameraFocusModes.KeepSharpKey, () => camera.keepAvatarSharp, defaults.keepAvatarSharp, on => camera.keepAvatarSharp = on));
             _focusContent.AddChoice(BasisCameraAperture.TitleKey, () => names.Length, mode => names[mode], () => (int)camera.ApertureMode, mode => camera.SetApertureMode((BasisCameraApertureMode)mode), () => camera.BlurHasAperture, () => standard);
             _backdrop.Assign(root);
         }
+        private static string[] NamesOf(string[] keys)
+        {
+            string[] names = new string[keys.Length];
+            for (int Index = 0; Index < names.Length; Index++)
+            {
+                names[Index] = BasisLocalization.Get(keys[Index]);
+            }
+            return names;
+        }
+        private bool HasBlur()
+        {
+            UnityEngine.Rendering.Universal.DepthOfField depthOfField = _camera.MetaData.depthOfField;
+            return depthOfField != null && depthOfField.active;
+        }
+        /// <summary>With the name of whoever is in focus over it.</summary>
+        private string KeepSharpLabel(string title)
+        {
+            string name = _camera.FocusName;
+            if (name == null)
+            {
+                return title;
+            }
+            if (!ReferenceEquals(name, _sharpNamed))
+            {
+                _sharpNamed = name;
+                _sharpLabel = "<alpha=#A0>" + name + "\n<alpha=#FF>" + title;
+            }
+            return _sharpLabel;
+        }
+        /// <summary>Keeps the mark on whoever is in focus, without the pop it lands with.</summary>
+        private void FollowFocusMark(RectTransform cursor)
+        {
+            if (_picture == null)
+            {
+                BasisDepthOfFieldInteractorDesktop interactor = _camera.GetComponentInChildren<BasisDepthOfFieldInteractorDesktop>(true);
+                _picture = interactor != null ? interactor.previewRect : null;
+            }
+            if (_picture == null || !_camera.TryGetFocusMark(out Vector2 mark))
+            {
+                _markFollows = false;
+                return;
+            }
+            if (_camera.HandHeld.IsSelfieMode)
+            {
+                mark.x = 1f - mark.x;
+            }
+            if (!_markFollows)
+            {
+                cursor.gameObject.SetActive(true);
+                _markFollows = true;
+                _cursorPop = 1f;
+            }
+            cursor.anchoredPosition = _cursorSeen = (mark - _picture.pivot) * _picture.rect.size;
+            _markLeft = FocusMarkSeconds;
+        }
         private void TickFocusContent(float deltaTime)
         {
-            if (!_camera.BlurHasAperture)
+            bool hasAperture = _camera.BlurHasAperture;
+            if (!HasBlur() || hasAperture != _focusHadAperture)
             {
                 _focusContent.CloseList();
             }
+            _focusHadAperture = hasAperture;
             ShowApertureList(_focusContent.IsListOpen);
             _focusContent.Tick(deltaTime);
         }

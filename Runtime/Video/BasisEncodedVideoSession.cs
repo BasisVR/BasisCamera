@@ -11,6 +11,8 @@ namespace Basis
 
     internal sealed class BasisMediaException : Exception
     {
+        internal const string NoAnswer = "the encoder stopped answering";
+
         public BasisMediaException(string step, int code) : base($"{step} 0x{code:X8}") => HResult = code;
         public BasisMediaException(string message) : base(message) { }
     }

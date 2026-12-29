@@ -79,13 +79,15 @@ namespace Basis
             Key key = new Key(format, width, height, rate);
             if (known.TryGetValue(key, out BasisVideoFormatState state)) return state;
             known[key] = BasisVideoFormatState.Unknown;
-            ThreadPool.QueueUserWorkItem(_ =>
+            new Thread(() =>
             {
                 lock (oneAtATime)
                 {
-                    known[key] = Try(format, width, height, rate);
+                    // Both hold the same pictures. What is left of MKV is our own and works everywhere.
+                    bool tried = format == BasisVideoFormat.Mkv && known.TryGetValue(new Key(BasisVideoFormat.Mp4, width, height, rate), out BasisVideoFormatState other) && other == BasisVideoFormatState.Good;
+                    known[key] = tried ? BasisVideoFormatState.Good : Try(format, width, height, rate);
                 }
-            });
+            }) { IsBackground = true, Name = "BasisVideoTrial" }.Start();
             return BasisVideoFormatState.Unknown;
         }
 
@@ -127,6 +129,10 @@ namespace Basis
             }
 #endif
             string problem = Record(Backend(format), format, width, height, frameRate);
+            for (int Again = 0; problem == BasisMediaException.NoAnswer && Again < 2; Again++)
+            {
+                problem = Record(Backend(format), format, width, height, frameRate);
+            }
             if (problem == null) return BasisVideoFormatState.Good;
             BasisDebug.LogWarning($"No {format} videos at {width}x{height} and {frameRate} pictures a second: {problem}", BasisDebug.LogTag.Camera);
             return BasisVideoFormatState.Refused;
@@ -135,7 +141,7 @@ namespace Basis
         /// <summary>A few black pictures with silence, in the temporary folder. Null when the file came out as asked.</summary>
         internal static string Record(IBasisVideoBackend backend, BasisVideoFormat format, int width, int height, int frameRate)
         {
-            string path = Path.Combine(Path.GetTempPath(), $"BasisVideoTrial_{Environment.TickCount}_{Interlocked.Increment(ref trials)}{Extension(format)}");
+            string path = Path.Combine(Path.GetTempPath(), $"BasisVideoTrial_{System.Diagnostics.Process.GetCurrentProcess().Id}_{Environment.TickCount}_{Interlocked.Increment(ref trials)}{Extension(format)}");
             string written = null;
             try
             {
@@ -148,9 +154,9 @@ namespace Basis
                     if (session.TryRentFrameBuffer(out byte[] picture)) session.TrySubmitFrameBuffer(picture, Index / (double)frameRate);
                 }
                 session.CompleteAdding();
-                for (int Waited = 0; !session.IsFinished; Waited += 10)
+                // No limit: on a busy computer this takes a while, and an answer made up early would be kept.
+                while (!session.IsFinished)
                 {
-                    if (Waited > 20000) return "no answer";
                     Thread.Sleep(10);
                 }
                 written = session.FinalPath;

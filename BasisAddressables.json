@@ -5,6 +5,54 @@
       "address": "Photo Camera",
       "group": "Basis Foundation Assets",
       "labels": []
+    },
+    {
+      "path": "Shaders/BasisCameraBlur.shader",
+      "address": "BasisCameraBlur",
+      "group": "Basis Foundation Assets",
+      "labels": []
+    },
+    {
+      "path": "Shaders/BasisCameraMeshPick.shader",
+      "address": "BasisCameraMeshPick",
+      "group": "Basis Foundation Assets",
+      "labels": []
+    },
+    {
+      "path": "Shaders/BasisCameraPassCompose.shader",
+      "address": "BasisCameraPassCompose",
+      "group": "Basis Foundation Assets",
+      "labels": []
+    },
+    {
+      "path": "Shaders/BasisCameraPassMask.shader",
+      "address": "BasisCameraPassMask",
+      "group": "Basis Foundation Assets",
+      "labels": []
+    },
+    {
+      "path": "Shaders/BasisCameraPasses.shader",
+      "address": "BasisCameraPasses",
+      "group": "Basis Foundation Assets",
+      "labels": []
+    },
+    {
+      "path": "Shaders/BasisCameraUpright.shader",
+      "address": "BasisCameraUpright",
+      "group": "Basis Foundation Assets",
+      "labels": []
+    },
+    {
+      "path": "Shaders/BasisFocusPeaking.shader",
+      "address": "BasisFocusPeaking",
+      "group": "Basis Foundation Assets",
+      "labels": []
+    },
+    {
+      "path": "Shaders/BasisGridOverlay.shader",
+      "address": "BasisGridOverlay",
+      "group": "Basis Foundation Assets",
+      "labels": []
     }
   ]
 }

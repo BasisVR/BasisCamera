@@ -47,8 +47,24 @@ public partial class BasisHandHeldCamera
     }
     private void UpdateAutoFocus()
     {
-        if (!autoFocusFollowSubject || MetaData.depthOfField == null || captureCamera == null) return;
-        if (!MetaData.depthOfField.active || !CanAutoFocusOnFollowSubject) return;
+        SyncFocusDriving();
+        if (!HasLiveBlur || captureCamera == null)
+        {
+            focusFront = focusBack = 0f;
+            focusPick?.Drop();
+            return;
+        }
+        if (focusMode != BasisCameraFocusMode.PressedPerson && focusMode != BasisCameraFocusMode.NearestPerson && IsFocusHeld)
+        {
+            ReleaseFocusPerson();
+        }
+        TickFocusPerson(Time.deltaTime);
+        FollowSubjectFocus();
+        TickSharpZone(Time.deltaTime);
+    }
+    private void FollowSubjectFocus()
+    {
+        if (!autoFocusFollowSubject || !CanAutoFocusOnFollowSubject) return;
         if (!TryGetFollowFocusPoint(out Vector3 point) || !TryGetFocusDepth(point, out float depth)) return;
 
         ApplyFocusDistance(BasisCameraFocusMath.AutoFocusStep(MetaData.depthOfField.focusDistance.value, depth, Time.deltaTime));

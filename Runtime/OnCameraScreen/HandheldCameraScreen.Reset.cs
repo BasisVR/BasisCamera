@@ -53,10 +53,6 @@ namespace Basis.HandheldCameraSystem
             _exposure.SetDefault("camera.exposure", () => defaults.exposureIndex, index => ControlDefault.Number(BasisHandHeldCameraUI.ExposureStopAt((int)index)));
             Toggle depthOfField = _depthOfFieldSwitch.GetComponent<Toggle>();
             ResetTarget.Set(_depthOfFieldSwitch, ControlDefault.Switch("camera.depthOfField", () => depthOfField.isOn, defaults.depthIsActive, on => depthOfField.isOn = on));
-            string Focus(bool automatic) => CameraText.Of(automatic ? "camera.focusAuto" : "camera.focusManual");
-            ControlDefault focus = new ControlDefault("camera.focus", () => Focus(ui.currentDepthMode == BasisHandHeldCameraUI.DepthMode.Auto), () => Focus(defaults.autoFocusFollowSubject), () => ui.SetFocusFollowsSubject(defaults.autoFocusFollowSubject));
-            ResetTarget.Set(_focusAuto, focus);
-            ResetTarget.Set(_focusManual, focus);
         }
         private void SetFeatureDefaults(CaptureMode mode)
         {

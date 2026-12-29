@@ -12,6 +12,8 @@ namespace Basis.Tests.Camera
         public float Yaw, Scale;
         /// <summary>Counts up whenever the subject was put somewhere else, or somebody else is filmed.</summary>
         public int Teleports, Others;
+        /// <summary>Who of a group it is, for a camera with a <see cref="BenchCamera.Pan"/>.</summary>
+        public int Who;
 
         public BenchSubject(Vector3 anchor, float yaw = 0f)
         {
@@ -19,7 +21,7 @@ namespace Basis.Tests.Camera
             Look = anchor;
             Yaw = yaw;
             Scale = 1f;
-            Teleports = Others = 0;
+            Teleports = Others = Who = 0;
         }
     }
 
@@ -79,6 +81,9 @@ namespace Basis.Tests.Camera
 
         /// <summary>Changes the subject before the camera reads it: noise, or a filter that is tried out.</summary>
         public Func<BenchSubject, float, BenchSubject> Filter;
+
+        /// <summary>Goes over from one person to the next, as looking at whoever talks does.</summary>
+        public BasisCameraSubjectPan Pan;
 
         private readonly BasisCameraSubjectMotion motion = new BasisCameraSubjectMotion();
         private int teleports, others;
@@ -149,6 +154,20 @@ namespace Basis.Tests.Camera
                 State.ResetSubjectSmoothing();
                 State.ResetSubjectLag();
             }
+            BasisCameraSubject filmed = new BasisCameraSubject
+            {
+                Valid = true,
+                AnchorPos = subject.Anchor,
+                LookPoint = subject.Look,
+                GroundPos = subject.Anchor - Vector3.up * (1.6f * subject.Scale),
+                Yaw = BasisCameraDamping.Yaw(subject.Yaw),
+                Scale = subject.Scale,
+                Shifted = other,
+            };
+            if (Pan != null && Pan.Step(ref filmed, subject.Who, State.Position, Stack, frame))
+            {
+                motion.Reset();
+            }
             if (motion.Follow(subject.Anchor, Stack.follow.teleportDistance * subject.Scale, subject.Scale, frame))
             {
                 State.Reseed();
@@ -160,17 +179,8 @@ namespace Basis.Tests.Camera
             Context.OperatorPosition = State.Position;
             Context.OperatorRotation = State.Rotation;
             Each?.Invoke(this, time);
-            Context.Subject = new BasisCameraSubject
-            {
-                Valid = true,
-                AnchorPos = subject.Anchor,
-                LookPoint = subject.Look,
-                GroundPos = subject.Anchor - Vector3.up * (1.6f * subject.Scale),
-                Yaw = BasisCameraDamping.Yaw(subject.Yaw),
-                Scale = subject.Scale,
-                Velocity = motion.Velocity,
-                Shifted = other,
-            };
+            filmed.Velocity = motion.Velocity;
+            Context.Subject = filmed;
             BasisCameraPose pose = BasisCameraModifierSolver.Solve(Stack, State, Context);
             Places.Add(pose.Position);
             Aims.Add(pose.Rotation);

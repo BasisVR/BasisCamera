@@ -198,6 +198,8 @@ namespace Basis.Tests.Camera
                 exposureIndex = 9,
                 depthIsActive = true,
                 useManualFocus = false,
+                focusMode = (int)BasisCameraFocusMode.Subject,
+                keepAvatarSharp = false,
                 overrideVolumetricFog = true,
                 VolumetricFogVolumedensity = 0.4f,
                 overrideGlobalIllumination = true,

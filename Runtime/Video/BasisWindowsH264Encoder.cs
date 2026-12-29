@@ -193,13 +193,20 @@ namespace Basis
             else TakeAll();
         }
 
-        /// <summary>A hardware encoder works on threads of its own and has to be told to stop before it is let go.</summary>
+        /// <summary>
+        /// A hardware encoder works on threads of its own. One of them may still be inside when it is told to stop, and nothing says when it has left.
+        /// Freeing the encoder under it ends the process, so a stopped one keeps its last reference: five handles and next to no memory.
+        /// </summary>
         public void Dispose()
         {
             if (transform != null && BasisWindowsMedia.Query(transform, ShutdownId, out void* shutdown))
             {
                 ((delegate* unmanaged[Stdcall]<void*, int>)BasisWindowsMedia.Table(shutdown)[3])(shutdown);
                 BasisWindowsMedia.Release(ref shutdown);
+            }
+            if (isAsync)
+            {
+                events = transform = null;
             }
             BasisWindowsMedia.Release(ref events);
             BasisWindowsMedia.Release(ref transform);
@@ -254,7 +261,7 @@ namespace Basis
                 if (result == NoEventYet)
                 {
                     if (done == null) return;
-                    if ((Stopwatch.GetTimestamp() - started) * 1000 / Stopwatch.Frequency > StallMilliseconds) throw new BasisMediaException("the encoder stopped answering");
+                    if ((Stopwatch.GetTimestamp() - started) * 1000 / Stopwatch.Frequency > StallMilliseconds) throw new BasisMediaException(BasisMediaException.NoAnswer);
                     Thread.Sleep(1);
                     continue;
                 }

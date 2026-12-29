@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.7] - 2026-12-29
+
+- Group mode can look at whoever is talking.
+- Focus can follow a person, and pressing an avatar focuses on the avatar itself.
+- Photos can be ray traced with more rays than the live view.
+- A shared camera can be held with both hands.
+- Steadier follow modes, panning per direction and even frame rates for video.
+- The camera's shaders are loaded through Addressables.
+- Needs the current Basis developer branch.
+
 ## [0.0.6] - 2026-12-29
 
 - New picture effects and looks, reworked follow modes and settings panel, more capture options and general updates.

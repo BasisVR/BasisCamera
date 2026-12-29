@@ -14,7 +14,11 @@ public partial class BasisHandHeldCamera
     private static readonly Color LookAtPointerReticleColor = new Color(1f, 0.78f, 0.2f, 1f);
     private readonly Dictionary<BasisInput, bool> lookAtTriggerPrev = new Dictionary<BasisInput, bool>();
     private int lookAtReticleId;
-    private bool lookAtReticleCreated, lookAtClickPrev;
+    private bool lookAtReticleCreated, lookAtClickPrev, lookAtHasWorld;
+    private BasisCameraMeshPick lookAtPick;
+    private Ray lookAtRay;
+    private Vector3 lookAtWorldPoint, lookAtBonePoint;
+    private float lookAtWorldDistance;
     public bool LookAtPointerArmed { get; private set; }
     public void SetLookAtPointerArmed(bool armed)
     {
@@ -48,6 +52,7 @@ public partial class BasisHandHeldCamera
     }
     private void TickLookAtPointer()
     {
+        lookAtPick?.Tick();
         if (!LookAtPointerArmed) return;
 
         if (captureCamera == null || IsCameraHidden)
@@ -63,7 +68,7 @@ public partial class BasisHandHeldCamera
 
         if (commit)
         {
-            if (found) SetFixedPointTo(point);
+            if (found) CommitLookAt(point);
             SetLookAtPointerArmed(false);
         }
     }
@@ -128,6 +133,29 @@ public partial class BasisHandHeldCamera
 
         return found;
     }
+    /// <summary>While pointing, the bones say who is met. The press itself goes by the mesh that is drawn.</summary>
+    private void CommitLookAt(Vector3 point)
+    {
+        lookAtBonePoint = point;
+        lookAtPick ??= new BasisCameraMeshPick(OnLookAtPicked);
+        switch (lookAtPick.Ask(lookAtRay, lookAtHasWorld ? Mathf.Min(LookAtPointerRange, lookAtWorldDistance) : LookAtPointerRange, BesideBodyPadding, WorldCullingMask))
+        {
+            case BasisCameraMeshPickStart.Nobody:
+                OnLookAtPicked(true, default);
+                break;
+            case BasisCameraMeshPickStart.Unavailable:
+                OnLookAtPicked(false, default);
+                break;
+        }
+    }
+    private void OnLookAtPicked(bool answered, BasisCameraSubjectHit hit)
+    {
+        if (this == null || (answered && hit.Player == null && !lookAtHasWorld))
+        {
+            return;
+        }
+        SetFixedPointTo(!answered ? lookAtBonePoint : hit.Player != null ? hit.Point : lookAtWorldPoint);
+    }
     private static bool PointerIsOverMenu() => EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
     private bool TryResolveLookAtPoint(Ray ray, out Vector3 point)
     {
@@ -136,6 +164,7 @@ public partial class BasisHandHeldCamera
 
         int layers = BasisDepthOfFieldInteractionHandler.VisibleFocusLayers(BasisDepthOfFieldInteractionHandler.DefaultRaycastLayers, WorldCullingMask);
         bool hasWorld = BasisCameraSubjectPicker.TryRaycastWorld(ray, LookAtPointerRange, layers, this, out RaycastHit worldHit, out float worldDistance);
+        (lookAtRay, lookAtHasWorld, lookAtWorldPoint, lookAtWorldDistance) = (ray, hasWorld, worldHit.point, worldDistance);
 
         if (BasisCameraSubjectPicker.TryPickSubject(ray, LookAtPointerRange, hasWorld ? worldDistance : float.PositiveInfinity, LookAtPointerSubjectPadding, !IsDetachedFromHand, out BasisCameraSubjectHit subject))
         {

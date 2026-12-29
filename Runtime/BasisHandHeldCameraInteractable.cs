@@ -412,8 +412,14 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     private Quaternion desktopOffsetRotation = Quaternion.identity;
 
     [Header("Follow Target")]
-    [Tooltip("Continuously focus depth of field on the follow subject, keeping them sharp as they move.")]
-    public bool autoFocusFollowSubject = false;
+    [Tooltip("What the depth of field keeps in focus.")]
+    public BasisCameraFocusMode focusMode = BasisCameraFocusMode.PressedPerson;
+    /// <summary>Whether the focus stays on whoever the camera films.</summary>
+    public bool autoFocusFollowSubject
+    {
+        get => focusMode == BasisCameraFocusMode.Subject;
+        set => focusMode = value ? BasisCameraFocusMode.Subject : focusMode == BasisCameraFocusMode.Subject ? BasisCameraFocusMode.PressedPerson : focusMode;
+    }
 
     [Tooltip("Network id of the remote player to follow. Only meaningful while followTargetBound is set.")]
     public ushort followTargetPlayerId = 0;
@@ -452,6 +458,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     public string FollowTargetPropId => followPropId;
 
     public bool IsFollowingProp => followPropId != null;
+    protected Transform FollowedPropBody => followPropBody;
 
     /// <summary>Bind the follow target to a spawned prop.</summary>
     public bool SetFollowTargetProp(string loadedNetId)
@@ -1092,6 +1099,12 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// <summary>Focus point (world head-height of the follow subject) for the DoF auto-focus, or null.</summary>
     public bool TryGetFollowFocusPoint(out Vector3 point)
     {
+        if (LooksAtTalker)
+        {
+            BasisCameraSubject filmed = ResolveSolveSubject();
+            point = filmed.LookPoint;
+            return filmed.Valid;
+        }
         FollowSubject subject = ResolveFollowSubject();
         point = subject.LookPoint;
         return subject.Valid;

@@ -95,6 +95,12 @@ namespace Basis.Cinematics
         public float SteadyShare, SteadyShareVelocity, LeadShare, LeadShareVelocity;
         public Vector3 CameraLag, TrackLag, AimLag;
 
+        /// <summary>How far ahead of the subject Look Ahead has the camera, before its share, and how fast that changes.</summary>
+        public Vector3 Lead, LeadVelocity;
+
+        /// <summary>What the camera's place leaves out of the subject's, for only their steps took them there, and how fast and along which line they walk.</summary>
+        public Vector3 StepsHeld, WalkVelocity, WalkWay;
+
         /// <summary>The part of <see cref="CameraLag"/> kept from the camera so that it holds its distance.</summary>
         public Vector3 DistanceHeld;
 
@@ -254,6 +260,8 @@ namespace Basis.Cinematics
             ResetSubjectLag();
         }
 
+        public void ResetSteps() => StepsHeld = WalkVelocity = WalkWay = Vector3.zero;
+
         /// <summary>What the camera is behind by is eased out as any other distance, whoever left it there.</summary>
         public void ResetSubjectLag()
         {
@@ -261,6 +269,7 @@ namespace Basis.Cinematics
             HasTrackTarget = false;
             HasAimSight = false;
             CameraLag = TrackLag = AimLag = DistanceHeld = Trail = Vector3.zero;
+            ResetSteps();
             CameraLagVelocity = AimLagVelocity = Vector3.zero;
             HasTurnFrame = false;
             HasSteadyPlace = false;

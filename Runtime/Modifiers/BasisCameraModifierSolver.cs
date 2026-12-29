@@ -64,11 +64,31 @@ namespace Basis.Cinematics
 
             if (subject.Valid && state.LeadShare > 0f)
             {
-                Vector3 lead = (BasisCameraComposer.ApplyLookAhead(anchor, subject.Velocity, stack.lookAhead.time, stack.lookAhead.limit) - anchor) * state.LeadShare;
+                Vector3 lead = BasisCameraComposer.ApplyLookAhead(anchor, subject.Velocity, stack.lookAhead.time, stack.lookAhead.limit) - anchor;
+                bool eases = filming && !subject.Shifted && (stack.follow.moveStyle != BasisCameraMoveStyle.Simple || stack.turn.style != BasisCameraMoveStyle.Simple);
+                if (eases)
+                {
+                    // Steps change the speed as well, and somebody who sets off has theirs at once.
+                    lead -= BasisCameraGlide.Ease(lead - state.Lead, ref state.LeadVelocity, Vector3.zero, new Vector3(LeadTime, LeadTime, LeadTime), 1f, deltaTime);
+                }
+                else
+                {
+                    state.LeadVelocity = Vector3.zero;
+                }
+                state.Lead = lead;
+                lead *= state.LeadShare;
                 anchor += lead;
                 lookPoint += lead;
             }
+            else
+            {
+                state.Lead = state.LeadVelocity = Vector3.zero;
+            }
 
+            if (subject.Panning)
+            {
+                state.PlaceMoving = state.AimMoving = true;
+            }
             Vector3 moved = subject.Valid && state.HasSubjectAnchor && !subject.Shifted ? anchor - state.SubjectAnchor : Vector3.zero;
             state.SubjectAnchor = anchor;
             state.HasSubjectAnchor = subject.Valid;
@@ -228,7 +248,7 @@ namespace Basis.Cinematics
             else
             {
                 // Of the same frame as the camera's place: a fast subject is somewhere else by now.
-                Vector3 anchor = state.HasSubjectAnchor ? state.SubjectAnchor : subject.AnchorPos;
+                Vector3 anchor = state.HasSubjectAnchor ? state.SubjectAnchor - state.StepsHeld : subject.AnchorPos;
                 float scale = subject.Scale > 1e-4f ? subject.Scale : 1f;
                 Quaternion frame = binding == BasisCameraBindingMode.WorldSpace ? Quaternion.identity : subject.Yaw;
                 Vector3 local = Quaternion.Inverse(frame) * (cameraPosition + state.Trail - anchor) / scale;
@@ -473,6 +493,9 @@ namespace Basis.Cinematics
             return BasisCameraDamping.Yaw(heading + yawDelta) * BasisCameraDamping.Pitch(pitch) * BasisCameraDamping.Roll(roll);
         }
 
+        /// <summary>Seconds the lead takes to be where their speed puts it.</summary>
+        private const float LeadTime = 1.6f;
+
         /// <summary>Seconds Look Ahead and Steady Subject take to come and go when they are switched.</summary>
         private const float FadeTime = 0.6f;
 
@@ -702,6 +725,18 @@ namespace Basis.Cinematics
             {
                 case BasisCameraPositionModifier.FollowSubject:
                 {
+                    if (stack.follow.moveStyle != BasisCameraMoveStyle.Simple)
+                    {
+                        Vector3 steps = HoldSteps(state, moved, stack.follow.positionOffset.magnitude * scale, scale, easeTime);
+                        moved += state.StepsHeld - steps;
+                        state.StepsHeld = steps;
+                        anchor -= steps;
+                    }
+                    else
+                    {
+                        state.ResetSteps();
+                    }
+
                     OrbitOn(stack, state, context, anchor - moved, deltaTime);
 
                     float closeIn = MeasureLateralCloseIn(stack, state, subject, anchor, deltaTime);
@@ -813,6 +848,40 @@ namespace Basis.Cinematics
             }
         }
 
+        /// <summary>Metres that a body goes to and fro while it steps or shifts its weight, no more of it than a share of the distance, how fast what is held of that is let go of, and how quickly a walk is known as one.</summary>
+        private const float StepReach = 0.04f, StepShare = 0.025f, StepRelease = 0.6f, StepOverflow = 4f, WalkSmoothing = 4f, WayTurning = 1f, WalkSlow = 0.08f, WalkSure = 0.3f;
+
+        /// <summary>
+        /// What a body does while it steps, held back from the place of the camera. Holding the distance would pass it on in full. The way they
+        /// are walking goes through as it is; what is across it, and all of it while they stand, is let go of slowly, and ever faster past the reach of a step.
+        /// </summary>
+        private static Vector3 HoldSteps(BasisCameraModifierState state, Vector3 moved, float distance, float scale, float deltaTime)
+        {
+            if (deltaTime <= 1e-5f)
+            {
+                return state.StepsHeld;
+            }
+            if (float.IsInfinity(deltaTime))
+            {
+                state.WalkVelocity = state.WalkWay = Vector3.zero;
+                return Vector3.zero;
+            }
+            state.WalkVelocity += (moved / deltaTime - state.WalkVelocity) * (1f - Mathf.Exp(-WalkSmoothing * deltaTime));
+            // To and fro is one way, or every turning round would count as stepping aside.
+            Vector3 along = Vector3.Dot(state.WalkVelocity, state.WalkWay) < 0f ? -state.WalkVelocity : state.WalkVelocity;
+            state.WalkWay += (along - state.WalkWay) * (1f - Mathf.Exp(-WayTurning * deltaTime));
+            float speed = state.WalkWay.magnitude;
+            Vector3 across = moved;
+            if (speed > WalkSlow * scale)
+            {
+                Vector3 way = state.WalkWay / speed;
+                across -= way * (Vector3.Dot(moved, way) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(WalkSlow * scale, WalkSure * scale, speed)));
+            }
+            Vector3 held = (state.StepsHeld + across) * Mathf.Exp(-StepRelease * deltaTime);
+            float past = held.magnitude / Mathf.Max(1e-3f, Mathf.Min(StepReach * scale, StepShare * distance));
+            return held / Mathf.Sqrt(1f + 2f * StepOverflow * past * past * deltaTime);
+        }
+
         /// <summary>
         /// How far the side offset is pulled in by the subject strafing, in 0..1. Standing still
         /// leaves the authored offset untouched, so the damping eases the camera back out when they
@@ -826,7 +895,7 @@ namespace Basis.Cinematics
             if (stack.follow.lateralTracking > 0f && state.HasLastAnchor && deltaTime > 1e-5f)
             {
                 Vector3 sideAxis = subject.Yaw * Vector3.right;
-                float lateralSpeed = Vector3.Dot(anchor - state.LastAnchor, sideAxis) / deltaTime;
+                float lateralSpeed = Vector3.Dot(anchor - state.LastAnchor - subject.Panned, sideAxis) / deltaTime;
 
                 state.SmoothedLateralSpeed = Mathf.Lerp(state.SmoothedLateralSpeed, lateralSpeed,
                     1f - Mathf.Exp(-LateralTrackingSpeedSmoothing * deltaTime));

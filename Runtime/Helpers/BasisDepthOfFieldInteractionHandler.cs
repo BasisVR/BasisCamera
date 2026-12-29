@@ -144,50 +144,19 @@ public class BasisDepthOfFieldInteractionHandler : MonoBehaviour
     }
 
     /// <summary>
-    /// Picks what was clicked and pulls focus onto it. Players carry no colliders, so a plain
-    /// raycast focuses on whatever is behind them; they are hit-tested against capsules fitted to
-    /// their live skeleton instead, and only count when nothing solid stands between them and the
-    /// lens. Anything else falls back to the world raycast, which skips the camera prop itself and
-    /// every player's own colliders.
+    /// Pulls focus onto what was clicked: the avatar whose drawn mesh the ray meets, or else the world behind it. Which people it stays on is up to the focus mode.
     /// </summary>
     /// <param name="ray">Ray from the preview/camera pixel into the world.</param>
     public void ApplyFocusFromRay(Ray ray)
     {
-        if (cameraController == null) return;
-
-        int layers = VisibleFocusLayers(focusLayers.value, cameraController.WorldCullingMask);
-        bool hasWorld = BasisCameraSubjectPicker.TryRaycastWorld(ray, maxRaycastDistance, layers, cameraController, out RaycastHit worldHit, out float worldDistance);
-
-        if (BasisCameraSubjectPicker.TryPickSubject(ray, maxRaycastDistance, hasWorld ? worldDistance : float.PositiveInfinity, subjectPadding, !cameraController.IsDetachedFromHand, out BasisCameraSubjectHit subject))
+        if (cameraController == null || !IsDoFEnabled)
         {
-            string who = subject.Player != null && !string.IsNullOrEmpty(subject.Player.DisplayName) ? subject.Player.DisplayName : "player";
-            if (!subject.FromSkeleton) who += " (bounds)";
-            RackFocusToPoint(subject.Point, who);
             return;
         }
-
-        if (!hasWorld)
-        {
-            BasisDebug.Log("[DOF] Raycast missed");
-            return;
-        }
-
-        RackFocusToPoint(worldHit.point, worldHit.collider != null ? worldHit.collider.name : "world");
-    }
-
-    private void RackFocusToPoint(Vector3 worldPoint, string label)
-    {
-        if (!cameraController.TryGetFocusDepth(worldPoint, out float depth))
-        {
-            BasisDebug.Log("[DOF] Hit is behind or inside the minimum focus distance — skipping");
-            return;
-        }
-
-        cameraController.RackFocusTo(depth);
-
+        cameraController.PressFocus(ray, maxRaycastDistance, subjectPadding, VisibleFocusLayers(focusLayers.value, cameraController.WorldCullingMask));
         if (focusCursor != null && !focusCursor.gameObject.activeSelf)
+        {
             focusCursor.gameObject.SetActive(true);
-
-        BasisDebug.Log($"[DOF] Pulling focus to {depth:F2} units over {cameraController.focusRackSeconds:F2}s (hit {label})");
+        }
     }
 }

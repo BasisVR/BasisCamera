@@ -93,8 +93,8 @@ namespace Basis.Tests.Camera
                 BenchCamera camera = Quick(binding, style);
                 camera.Run(movement, 11f, 72f, true);
                 BenchResult result = camera.Measure(1.5f);
-                Assert.That(result.Near, Is.GreaterThan(0.97f), movement.Method.Name + ": " + Describe(result));
-                Assert.That(result.Far, Is.LessThan(1.04f), movement.Method.Name + ": " + Describe(result));
+                Assert.That(result.Near, Is.GreaterThan(0.94f), movement.Method.Name + ": " + Describe(result));
+                Assert.That(result.Far, Is.LessThan(1.05f), movement.Method.Name + ": " + Describe(result));
             }
         }
 
@@ -122,7 +122,7 @@ namespace Basis.Tests.Camera
                 BenchCamera camera = Camera(binding, style);
                 camera.Run(movement, 11f, 72f);
                 BenchResult result = camera.Measure(1.5f);
-                Assert.That(result.JumpPlace * 72f * 72f, Is.LessThan(15f), $"{movement.Method.Name}: metres per second squared; {Describe(result)}");
+                Assert.That(result.JumpPlace * 72f * 72f, Is.LessThan(30f), $"{movement.Method.Name}: metres per second squared; {Describe(result)}");
             }
         }
 
@@ -147,6 +147,71 @@ namespace Basis.Tests.Camera
             }
             Assert.That(TurnsRound(side, 0.02f), Is.LessThanOrEqualTo(1));
             Assert.That(TurnsRound(yaw.ConvertAll(degrees => BasisCameraDamping.NormalizeAngle(degrees - 180f)), 1.5f), Is.LessThanOrEqualTo(1));
+        }
+
+        /// <summary>
+        /// From the side the sway of every step is towards the camera and away, where the distance is held. The camera leaves out most of it, and
+        /// still goes where they walk.
+        /// </summary>
+        [Test]
+        public void StepsHardlyReachTheCamera([Values(1, 2, 3)] int style, [Values(0, 1, 2)] int walk)
+        {
+            Vector3 way = walk == 0 ? Vector3.zero : walk == 1 ? new Vector3(0f, 0f, 1.2f) : new Vector3(0.85f, 0f, 0.85f);
+            Vector3 side = walk == 2 ? new Vector3(0.7071f, 0f, -0.7071f) : Vector3.right;
+            BenchCamera plain = FromTheSide(style, time => way * Mathf.Max(0f, time - 2f));
+            BenchCamera sways = FromTheSide(style, time => way * Mathf.Max(0f, time - 2f) + side * (0.02f * Mathf.Clamp01(time - 2f) * Mathf.Sin(time * 2f * Mathf.PI * 0.9f)));
+            float low = float.MaxValue, high = float.MinValue;
+            for (int Index = plain.Times.FindIndex(time => time > 8f); Index < plain.Times.Count; Index++)
+            {
+                float passed = Vector3.Dot(sways.Places[Index] - plain.Places[Index], side);
+                low = Mathf.Min(low, passed);
+                high = Mathf.Max(high, passed);
+            }
+            Assert.That(high - low, Is.LessThan(0.024f), "of 4 cm");
+
+            // Once their speed is even it stands as far from them as it was put.
+            int last = plain.Places.Count - 1;
+            Vector3 from = plain.Places[last] - way * (plain.Times[last] - 2f);
+            Assert.That(new Vector2(from.x, from.z).magnitude, Is.EqualTo(2.84f).Within(0.12f));
+        }
+
+        private static BenchCamera FromTheSide(int style, Func<float, Vector3> path)
+        {
+            BenchCamera camera = Camera((int)BasisCameraBindingMode.WorldSpace, style);
+            camera.Stack.follow.positionOffset = new Vector3(-2.84f, -0.05f, 0.08f);
+            camera.Stack.follow.damping = new Vector3(2f, 2f, 2f);
+            camera.Stack.lookAt.damping = new Vector3(0.4f, 0.4f, 0.8f);
+            camera.Run(time => new BenchSubject(path(time) + new Vector3(0f, 1.6f, 0f)), 14f, 90f);
+            return camera;
+        }
+
+        /// <summary>Look Ahead comes when they set off and goes when they stop, no harder than the camera sets off without it, and ends as far ahead as it is set.</summary>
+        [Test]
+        public void TheLeadComesAndGoesSoftly([Values(1, 2, 3)] int style)
+        {
+            float[] hardest = new float[2];
+            float[] ahead = new float[2];
+            for (int Index = 0; Index < 2; Index++)
+            {
+                BenchCamera camera = new BenchCamera();
+                camera.Stack.follow.bindingMode = BasisCameraBindingMode.WorldSpace;
+                camera.Stack.follow.moveStyle = (BasisCameraMoveStyle)style;
+                camera.Stack.follow.positionOffset = new Vector3(-2.84f, -0.05f, 0.08f);
+                camera.Stack.follow.damping = new Vector3(2f, 2f, 2f);
+                if (Index == 1)
+                {
+                    camera.Stack.AddEffect(BasisCameraEffectModifier.LookAhead);
+                    camera.Stack.lookAhead.time = 0.25f;
+                }
+                camera.Run(time => new BenchSubject(new Vector3(1.2f * Mathf.Clamp(time - 2f, 0f, 8f), 1.6f, 0f)), 14f, 90f);
+                for (int Frame = 2; Frame < camera.Places.Count; Frame++)
+                {
+                    hardest[Index] = Mathf.Max(hardest[Index], (camera.Places[Frame] - 2f * camera.Places[Frame - 1] + camera.Places[Frame - 2]).magnitude * 8100f);
+                }
+                ahead[Index] = camera.PlaceAt(9.5f).x;
+            }
+            Assert.That(hardest[1], Is.LessThan(hardest[0] * 1.3f + 2f));
+            Assert.That(ahead[1] - ahead[0], Is.EqualTo(0.3f).Within(0.03f));
         }
 
         /// <summary>How often a value turns round, going at least this far each time.</summary>

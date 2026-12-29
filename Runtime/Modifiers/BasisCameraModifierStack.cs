@@ -168,6 +168,7 @@ namespace Basis.Cinematics
         /// effect, or a damp time a hand-edited file has made negative.
         /// </summary>
         public const float MinFaceSmoothing = 0f, MaxFaceSmoothing = 5f, MinFaceDeadZone = 0f, MaxFaceDeadZone = 90f, MinFaceDelay = 0f, MaxFaceDelay = 5f, MaxOrbitSpeed = 90f;
+        public const float MinTalkerHold = 1f, MaxTalkerHold = 10f;
         public const float MaxFreeDistance = 2f, MaxFreeAngle = 45f, MaxTurnSpeed = 360f;
 
         public void Sanitize()
@@ -194,6 +195,12 @@ namespace Basis.Cinematics
             {
                 subject.facing = BasisCameraFacing.Body;
             }
+            if (!Enum.IsDefined(typeof(BasisCameraGroupLook), subject.groupLook))
+            {
+                subject.groupLook = BasisCameraGroupLook.WholeGroup;
+            }
+            // Files from before it have a 0.
+            subject.talkerHold = subject.talkerHold > 0f ? Mathf.Clamp(subject.talkerHold, MinTalkerHold, MaxTalkerHold) : BasisCameraSubjectSettings.Default.talkerHold;
 
             if ((int)positionModifier == FrameSubjectBefore)
             {
@@ -508,7 +515,7 @@ namespace Basis.Cinematics
 
         private static bool MatchesSubject(in BasisCameraSubjectSettings a, in BasisCameraSubjectSettings b)
             => a.modifier == b.modifier && a.aimPoint == b.aimPoint && a.facing == b.facing && a.followPoint == b.followPoint &&
-               a.groupIncludesLocal == b.groupIncludesLocal &&
+               a.groupIncludesLocal == b.groupIncludesLocal && a.groupLook == b.groupLook && Near(a.talkerHold, b.talkerHold) &&
                Near(a.aimHeightOffset, b.aimHeightOffset) &&
                Near(a.fixedPoint, b.fixedPoint);
 

@@ -106,6 +106,7 @@ namespace Basis.Cinematics
         private static readonly string[] BindingModes = { "camera.bindingMode.subjectYaw", "camera.bindingMode.worldSpace", "camera.bindingMode.simpleFollow", "camera.bindingMode.faceSubject" };
         private static readonly string[] Facings = { "camera.subjectFacing.body", "camera.subjectFacing.head" };
         internal static readonly string[] Pannings = { "camera.allowPanning.both", "camera.allowPanning.horizontal", "camera.allowPanning.vertical", "ui.option.off" };
+        internal static readonly string[] GroupLooks = { "camera.groupLookAt.wholeGroup", "camera.groupLookAt.activeTalker" };
         /// <summary>The styles as they are offered, the usual one first.</summary>
         internal static readonly BasisCameraMoveStyle[] Styles = { BasisCameraMoveStyle.Smooth, BasisCameraMoveStyle.Steady, BasisCameraMoveStyle.Weighted, BasisCameraMoveStyle.Simple };
         internal static readonly string[] StyleKeys = { "camera.moveStyle.smooth", "camera.moveStyle.steady", "camera.moveStyle.weighted", "camera.moveStyle.simple" };
@@ -127,7 +128,10 @@ namespace Basis.Cinematics
         private static bool Looks(BasisCameraModifierStack s) => s.rotationModifier == BasisCameraRotationModifier.LookAtSubject;
         private static bool Aims(BasisCameraModifierStack s) => BasisCameraModeSmoothing.HasAim(s.rotationModifier);
         private static bool Soft(BasisCameraModifierStack s) => s.AimsSoftly;
-        private static bool ReadsSubject(BasisCameraModifierStack s) => Moves(s) || Looks(s) || s.rotationModifier == BasisCameraRotationModifier.MatchSubject;
+        private static bool ReadsSubject(BasisCameraModifierStack s) => Moves(s) || Turns(s);
+        private static bool Turns(BasisCameraModifierStack s) => Looks(s) || s.rotationModifier == BasisCameraRotationModifier.MatchSubject;
+        private static bool TurnsToGroup(BasisCameraModifierStack s) => Turns(s) && s.subject.modifier == BasisCameraSubjectModifier.TargetGroup;
+        private static bool OnlyMovesToGroup(BasisCameraModifierStack s) => Moves(s) && !Turns(s) && s.subject.modifier == BasisCameraSubjectModifier.TargetGroup;
         private static bool SubjectOnlyAims(BasisCameraModifierStack s) => ReadsSubject(s) && !Moves(s);
         private static bool Weighs(BasisCameraModifierStack s) => s.HasEffect(BasisCameraEffectModifier.RigWeight) && !s.TurnsWithWeight;
 
@@ -161,6 +165,13 @@ namespace Basis.Cinematics
             return sliders;
         }
 
+        // Who is looked at counts for the place and the aim at once too, and is looked for with the aim.
+        private static BasisCameraFollowChoice GroupLook(Func<BasisCameraModifierStack, bool> isFor)
+            => new BasisCameraFollowChoice("camera.groupLookAt", GroupLooks, isFor, s => (int)s.subject.groupLook, (s, v) => s.subject.groupLook = (BasisCameraGroupLook)v);
+        private static BasisCameraFollowSlider TalkerHold(BasisCameraSliderPage page, Func<BasisCameraModifierStack, bool> isFor)
+            => new BasisCameraFollowSlider("camera.talkerHold", page, BasisCameraModifierStack.MinTalkerHold, BasisCameraModifierStack.MaxTalkerHold, 0.5f, isFor,
+                s => s.subject.talkerHold, (s, v) => s.subject.talkerHold = v, s => s.subject.groupLook == BasisCameraGroupLook.ActiveTalker);
+
         private static bool HasBody(BasisCameraModifierStack s) => s.subject.modifier == BasisCameraSubjectModifier.FollowPlayer || s.subject.modifier == BasisCameraSubjectModifier.TargetGroup;
 
         // Smoothing moves several values at once, so it comes before the sliders that hold those one by one: a reset goes down the list.
@@ -192,6 +203,7 @@ namespace Basis.Cinematics
 
             new BasisCameraFollowSlider("camera.lateralTrackingX", BasisCameraSliderPage.Limits, 0f, 1f, 0.05f, Follows, s => s.follow.lateralTracking, (s, v) => s.follow.lateralTracking = v),
             new BasisCameraFollowSlider("camera.teleportDistance", BasisCameraSliderPage.Limits, 1f, 40f, 0.5f, Places, s => s.follow.teleportDistance, (s, v) => s.follow.teleportDistance = v),
+            TalkerHold(BasisCameraSliderPage.Limits, OnlyMovesToGroup),
 
             new BasisCameraFollowSlider("camera.freeDistance", BasisCameraSliderPage.Style, 0f, BasisCameraModifierStack.MaxFreeDistance, 0.05f, Follows, s => s.follow.freeDistance, (s, v) => s.follow.freeDistance = v, s => s.follow.moveStyle == BasisCameraMoveStyle.Steady),
             new BasisCameraFollowSlider("camera.rigWeightBounce", BasisCameraSliderPage.Style, 0f, 1f, 0.05f, Follows, s => s.follow.bounce, (s, v) => s.follow.bounce = v, s => s.follow.moveStyle == BasisCameraMoveStyle.Weighted, Percent),
@@ -200,6 +212,7 @@ namespace Basis.Cinematics
             new BasisCameraFollowChoice(BindingKey, BindingModes, Places, s => (int)s.follow.bindingMode, (s, v) => BasisCameraFollowModes.SetBinding(s, (BasisCameraBindingMode)v)),
             new BasisCameraFollowChoice("camera.subjectFacing", Facings, s => HasBody(s) && s.PositionTurnsWithSubject, s => (int)s.subject.facing, (s, v) => s.subject.facing = (BasisCameraFacing)v),
             new BasisCameraFollowChoice("camera.followPoint", FollowPointKeys(), s => HasBody(s) && Moves(s), FollowPoint, SetFollowPoint),
+            GroupLook(OnlyMovesToGroup),
             new BasisCameraFollowChoice("camera.moveStyle", StyleKeys, Follows, s => IndexOf(s.follow.moveStyle), (s, v) => s.follow.moveStyle = Styles[v]),
             Effect(BasisCameraEffectModifier.SteadySubject, Moves),
             Effect(BasisCameraEffectModifier.LookAhead, Moves),
@@ -214,6 +227,7 @@ namespace Basis.Cinematics
             new BasisCameraFollowSlider("camera.softness", BasisCameraSliderPage.Main, 0f, 1f, 0.05f, Looks, s => s.lookAt.softness, (s, v) => s.lookAt.softness = v, scale: Percent),
             new BasisCameraFollowSlider(SmoothingKey, BasisCameraSliderPage.Main, 0f, BasisCameraModeSmoothing.Longest, 0.05f, Aims, BasisCameraModeSmoothing.GetAim, BasisCameraModeSmoothing.SetAim),
             new BasisCameraFollowSlider("camera.lookAtHeightY", BasisCameraSliderPage.Main, -3f, 3f, 0.05f, Looks, s => s.subject.aimHeightOffset, (s, v) => s.subject.aimHeightOffset = v),
+            TalkerHold(BasisCameraSliderPage.Main, TurnsToGroup),
             new BasisCameraFollowSlider("camera.pitchOffsetX", BasisCameraSliderPage.Offset, -90f, 90f, 1f, Aims, s => AimOffset(s).x, (s, v) => AimOffset(s).x = v),
             new BasisCameraFollowSlider("camera.yawOffsetY", BasisCameraSliderPage.Offset, -180f, 180f, 1f, Aims, s => AimOffset(s).y, (s, v) => AimOffset(s).y = v),
             new BasisCameraFollowSlider(SideKey, BasisCameraSliderPage.Picture, 0f, 1f, 0.05f, Looks, s => s.compose.composer.screenX, (s, v) => s.compose.composer.screenX = v, Soft),
@@ -235,6 +249,7 @@ namespace Basis.Cinematics
             new BasisCameraFollowSlider("camera.rigWeightBounce", BasisCameraSliderPage.Weight, 0f, 1f, 0.05f, Aims, s => s.rigWeight.bounce, (s, v) => s.rigWeight.bounce = v, s => s.TurnsWithWeight || Weighs(s), Percent),
         }, SubjectSliders(SubjectOnlyAims)), new[]
         {
+            GroupLook(TurnsToGroup),
             new BasisCameraFollowChoice("camera.turnStyle", StyleKeys, Aims, s => IndexOf(s.turn.style), (s, v) => s.turn.style = Styles[v]),
             Effect(BasisCameraEffectModifier.RigWeight, s => Aims(s) && !s.TurnsWithWeight),
             Effect(BasisCameraEffectModifier.SteadySubject, SubjectOnlyAims),

@@ -329,6 +329,9 @@ public sealed class BasisHandHeldCameraGizmos
             circleOfConfusion = cam.sensorSize.magnitude / 1500f;
             ComputeDepthOfField(dof.focalLength.value, dof.aperture.value, focus, circleOfConfusion,
                 out near, out far, out hyperfocal);
+            Vector2 sharp = camera.SharpZone;
+            near = Mathf.Min(near, focus - sharp.x);
+            far = Mathf.Max(far, focus + sharp.y);
 
             float nearDraw = Mathf.Clamp(near, cam.nearClipPlane, cam.farClipPlane);
             BuildQuad(cam, t, nearDraw, _planeQuad);
@@ -342,7 +345,7 @@ public sealed class BasisHandHeldCameraGizmos
             _depth.Line(origin + forward * nearDraw, origin + forward * farDraw, FocusColor, LineWidth);
         }
 
-        if (camera.autoFocusFollowSubject && camera.TryGetFollowFocusPoint(out Vector3 subject))
+        if (camera.autoFocusFollowSubject ? camera.TryGetFollowFocusPoint(out Vector3 subject) : camera.TryGetHeldPoint(out subject))
         {
             _depth.Line(origin, subject, FocusColor, ThinLineWidth);
             _depth.Sphere(subject, SmallNodeSize * scale, FocusColor);
@@ -351,7 +354,7 @@ public sealed class BasisHandHeldCameraGizmos
         if (readouts)
         {
             int key = Quantize(focus, 20f) ^ (Quantize(dof.aperture.value, 10f) << 9) ^
-                      (Quantize(dof.focalLength.value, 1f) << 17) ^ ((int)dof.mode.value << 25);
+                      (Quantize(dof.focalLength.value, 1f) << 17) ^ ((int)dof.mode.value << 25) ^ (Quantize(far - near, 20f) << 12) ^ ((int)camera.focusMode << 28);
             if (_depthText == null || key != _depthKey)
             {
                 _depthKey = key;
@@ -367,7 +370,7 @@ public sealed class BasisHandHeldCameraGizmos
         bool bokeh, float near, float far, float hyperfocal, float circleOfConfusion)
     {
         _builder.Clear();
-        _builder.Append("DoF ").Append(dof.mode.value).Append(camera.autoFocusFollowSubject ? "  auto\n" : "\n");
+        _builder.Append("DoF ").Append(dof.mode.value).Append("  ").Append(camera.focusMode).Append('\n');
         _builder.Append("focus ").Append(focus.ToString("0.00")).Append('m');
         if (!bokeh)
         {

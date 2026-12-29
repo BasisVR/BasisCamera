@@ -159,6 +159,8 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         ShutdownOwnEffects();
         grain.Release();
         blur.Release();
+        ShutdownFocusPerson();
+        lookAtPick?.Dispose();
         ReleaseWorldFog();
         OnPickupUse.RemoveListener(OnPickupUseCapture);
 

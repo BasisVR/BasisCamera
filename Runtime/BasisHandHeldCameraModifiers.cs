@@ -377,6 +377,7 @@ public abstract partial class BasisHandHeldCameraInteractable
             modifierState.ResetSubjectSmoothing();
             modifierState.ResetSubjectLag();
             subjectMotion.Reset();
+            ForgetTalker();
         }
 
         if (localPlayerTeleported && !bound && !group && FollowTargetPropId == null)
@@ -385,12 +386,28 @@ public abstract partial class BasisHandHeldCameraInteractable
         }
         localPlayerTeleported = false;
 
+        ListenToGroup(deltaTime);
         BasisCameraSubject subject = ResolveSolveSubject();
+        // One person or all of them: the way over is made here, and their own movement is still told apart from it.
+        Vector3 anchor = subject.AnchorPos;
+        if (!group || !subject.Valid)
+        {
+            subjectPan.Reset();
+        }
+        else if (subjectPan.Step(ref subject, talkers.Shown, smoothedPosition, modifiers, deltaTime))
+        {
+            subjectMotion.Reset();
+        }
+        else if (talkers.Shown == BasisCameraTalkerChoice.WholeGroup)
+        {
+            subject.Shifted = groupSubjects.Count != lastGroupCount;
+        }
+        lastGroupCount = groupSubjects.Count;
 
         float scale = subject.Valid && subject.Scale > 1e-4f ? subject.Scale : 1f;
         if (subject.Valid)
         {
-            if (subjectMotion.Follow(subject.AnchorPos, modifiers.follow.teleportDistance * scale, scale, deltaTime))
+            if (subjectMotion.Follow(anchor, modifiers.follow.teleportDistance * scale, scale, deltaTime))
             {
                 modifierState.Reseed();
             }
@@ -512,6 +529,10 @@ public abstract partial class BasisHandHeldCameraInteractable
 
             case BasisCameraSubjectModifier.TargetGroup:
             {
+                if (TryResolveTalker(out subject))
+                {
+                    break;
+                }
                 groupSubjects.Clear();
                 if (subjectSettings.groupIncludesLocal)
                 {
@@ -533,8 +554,6 @@ public abstract partial class BasisHandHeldCameraInteractable
                 {
                     subject = ToSolveSubject(ResolveFollowSubject());
                 }
-                subject.Shifted = groupSubjects.Count != lastGroupCount;
-                lastGroupCount = groupSubjects.Count;
                 break;
             }
 

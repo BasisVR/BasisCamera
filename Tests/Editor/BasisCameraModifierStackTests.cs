@@ -183,6 +183,8 @@ namespace Basis.Tests.Camera
                 s => s.subject.facing = BasisCameraFacing.Body,
                 s => s.subject.followPoint = BasisCameraFollowPoint.Hips,
                 s => s.subject.groupIncludesLocal = !s.subject.groupIncludesLocal,
+                s => s.subject.groupLook = BasisCameraGroupLook.WholeGroup,
+                s => s.subject.talkerHold += 1f,
                 s => s.subject.aimHeightOffset += 1f,
                 s => s.subject.fixedPoint += Vector3.one,
                 s => s.positionModifier = BasisCameraPositionModifier.DollyTrack,

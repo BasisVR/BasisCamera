@@ -21,6 +21,7 @@ namespace Basis.BasisUI.HandHeldCamera
         // changes as the camera takes off and lands.
         public override int Order => 11;
 
+        public override BasisMenuGroup MenuGroup => BasisMenuGroup.World;
         public override bool Hidden => ResolveCamera() == null;
 
         [RuntimeInitializeOnLoadMethod]
@@ -94,6 +95,7 @@ namespace Basis.BasisUI.HandHeldCamera
             if (BasisMenuBase<BasisMainMenu>.Instance != null)
             {
                 BasisMenuBase<BasisMainMenu>.Instance.BindProvidersToButtons();
+                RefreshButton();
             }
         }
 

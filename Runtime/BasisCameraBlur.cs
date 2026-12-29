@@ -6,8 +6,9 @@ using UnityEngine.Rendering.Universal;
 
 /// <summary>
 /// Depth of field and bloom that cover the same share of the picture at every size. The pipeline's own reach a fixed number of
-/// pixels, so they shrink as the picture grows. A picture of 1080 lines is left to the pipeline; for any other the two are switched
-/// off while the camera renders and <see cref="BasisCameraBlurPass"/> draws them at the size a 1080 lines picture has.
+/// pixels, so they shrink as the picture grows. Bloom of a 1080 lines picture without blur is left to the pipeline; for anything else
+/// the two are switched off while the camera renders and <see cref="BasisCameraBlurPass"/> draws them at the size a 1080 lines picture has.
+/// It also keeps a person sharp from front to back, which the pipeline cannot, so it draws every blur: the picture is made the same way with and without one.
 /// Lines are the short side of the camera's texture: a picture taken upright is only turned afterwards and keeps its blur.
 /// </summary>
 [NoAutoStaticsCleanup]
@@ -31,22 +32,23 @@ public sealed class BasisCameraBlur
     }
 
     /// <summary>Whether the pass has to be added to this render.</summary>
-    public bool Begin(DepthOfField depth, Bloom bloom, int lines, out ScriptableRenderPass wanted)
+    /// <param name="sharp">How far everything is sharp in front of and behind the focus distance, in metres.</param>
+    public bool Begin(DepthOfField depth, Bloom bloom, int lines, Vector2 sharp, out ScriptableRenderPass wanted)
     {
         wanted = null;
-        if (openDepth != null || openBloom != null || lines <= 0 || lines == ReferenceLines)
+        if (openDepth != null || openBloom != null || lines <= 0)
         {
             return false;
         }
         bool blurs = depth != null && depth.active && depth.IsActive();
         bool glows = bloom != null && bloom.active && bloom.IsActive() && bloom.filter.value == BloomFilterMode.Gaussian;
-        if (!blurs && !glows || !Load(blurs ? depth.mode.value : DepthOfFieldMode.Off, glows))
+        if (!blurs && (!glows || lines == ReferenceLines) || !Load(blurs ? depth.mode.value : DepthOfFieldMode.Off, glows))
         {
             return false;
         }
 
         pass ??= new BasisCameraBlurPass();
-        pass.Setup(lines, material, blurs ? depth : null, blurs && depth.mode.value == DepthOfFieldMode.Gaussian ? gaussian : bokeh, glows ? bloom : null, bloomLevels);
+        pass.Setup(lines, material, blurs ? depth : null, blurs && depth.mode.value == DepthOfFieldMode.Gaussian ? gaussian : bokeh, glows ? bloom : null, bloomLevels, sharp);
         if (blurs)
         {
             openDepth = depth;

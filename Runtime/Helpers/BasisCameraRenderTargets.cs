@@ -1,5 +1,6 @@
 using Basis.Scripts.Common;
 using UnityEngine;
+using UnityEngine.AddressableAssets;
 using UnityEngine.Rendering;
 public static class BasisCameraRenderTargets
 {
@@ -63,12 +64,12 @@ public static class BasisCameraRenderTargets
         BasisProtectedTextures.Protect(overlay);
         return true;
     }
-    public static Material LoadOverlayMaterial(ref Material material, ref bool missing, string resource, string failure)
+    public static Material LoadOverlayMaterial(ref Material material, ref bool missing, string address, string failure)
     {
         if (material != null) return material;
         if (missing) return null;
 
-        Shader shader = Resources.Load<Shader>(resource);
+        Shader shader = Addressables.LoadAssetAsync<Shader>(address).WaitForCompletion();
         if (shader == null)
         {
             missing = true;

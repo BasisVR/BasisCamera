@@ -1942,6 +1942,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _positionDropdown?.SetResetDefault(BasisCameraModifiers.NameKey(stack.positionModifier));
             _rotationDropdown?.SetResetDefault(BasisCameraModifiers.NameKey(stack.rotationModifier));
 
+            _groupLookDropdown?.SetResetDefault(BasisCameraFollowSliders.GroupLooks[(int)stack.subject.groupLook]);
+            _talkerHoldSlider?.SetResetDefault(stack.subject.talkerHold);
             _bindingModeDropdown?.SetResetDefault(BindingModeKeys[(int)stack.follow.bindingMode]);
             _placeDampXSlider?.SetResetDefault(stack.follow.damping.x);
             _placeDampYSlider?.SetResetDefault(stack.follow.damping.y);
@@ -2085,6 +2087,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _placeDampYSlider?.SetValueWithoutNotify(stack.follow.damping.y);
             _placeDampZSlider?.SetValueWithoutNotify(stack.follow.damping.z);
             _distanceChangeSlider?.SetValueWithoutNotify(stack.follow.distanceChange * 100f);
+            _groupLookDropdown?.SetValueWithoutNotify(BasisCameraFollowSliders.GroupLooks[(int)stack.subject.groupLook]);
+            _talkerHoldSlider?.SetValueWithoutNotify(stack.subject.talkerHold);
             _moveStyleDropdown?.SetValueWithoutNotify(BasisCameraFollowSliders.StyleKeys[BasisCameraFollowSliders.IndexOf(stack.follow.moveStyle)]);
             _freeDistanceSlider?.SetValueWithoutNotify(stack.follow.freeDistance);
             _moveBounceSlider?.SetValueWithoutNotify(stack.follow.bounce * 100f);
@@ -2229,6 +2233,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _aimPointDropdown?.gameObject.SetActive(body);
             _followLookAtHeightSlider?.gameObject.SetActive(true);
             _targetGroupToggle?.gameObject.SetActive(group);
+            _groupLookDropdown?.gameObject.SetActive(group);
+            _talkerHoldSlider?.gameObject.SetActive(group && stack.subject.groupLook == BasisCameraGroupLook.ActiveTalker);
             if (_groupRefreshRow != null) _groupRefreshRow.gameObject.SetActive(group);
             if (_fixedPointRow != null) _fixedPointRow.gameObject.SetActive(fixedPoint);
 

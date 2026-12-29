@@ -28,10 +28,10 @@ namespace Basis.Tests.Camera
                 depth.active = bloom.active = true;
                 depth.mode.value = DepthOfFieldMode.Bokeh;
                 bloom.intensity.value = 1f;
-                Assert.That(blur.Begin(depth, bloom, 1080, out _), Is.False, "1080 lines are left to the pipeline.");
+                Assert.That(blur.Begin(null, bloom, 1080, Vector2.zero, out _), Is.False, "Bloom alone is left to the pipeline with 1080 lines.");
                 Assert.That(depth.active && bloom.active, Is.True);
 
-                if (blur.Begin(depth, bloom, 2160, out ScriptableRenderPass pass))
+                if (blur.Begin(depth, bloom, 2160, Vector2.zero, out ScriptableRenderPass pass))
                 {
                     Assert.That(pass, Is.Not.Null);
                     Assert.That(depth.active || bloom.active, Is.False);
@@ -41,7 +41,7 @@ namespace Basis.Tests.Camera
 
                 depth.active = false;
                 bloom.intensity.value = 0f;
-                Assert.That(blur.Begin(depth, bloom, 2160, out _), Is.False, "Off costs nothing.");
+                Assert.That(blur.Begin(depth, bloom, 2160, Vector2.zero, out _), Is.False, "Off costs nothing.");
                 blur.End();
                 Assert.That(depth.active, Is.False);
             }

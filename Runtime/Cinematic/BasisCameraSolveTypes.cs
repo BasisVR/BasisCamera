@@ -21,6 +21,12 @@ namespace Basis.Cinematics
 
         /// <summary>The place changed because something else is filmed (a point picked, a group's members), not because it moved.</summary>
         public bool Shifted;
+
+        /// <summary>The part of this frame's way that goes from one person to the next, which nobody walked.</summary>
+        public Vector3 Panned;
+
+        /// <summary>Still on the way from one person to the next, which Steady goes along with to the end.</summary>
+        public bool Panning;
     }
 
     /// <summary>

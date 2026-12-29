@@ -100,6 +100,7 @@ public partial class BasisHandHeldCamera
         {
             if (resolved) BasisCameraRenderTargets.Release(ref srgbResolveTexture);
             BasisCameraRenderTargets.Release(ref upright);
+            BasisRayTracedPhoto.Finished();
 
             if (request.hasError)
             {
@@ -137,10 +138,12 @@ public partial class BasisHandHeldCamera
         if (picture) BeginPassCapture();
         try
         {
+            BasisRayTracedPhoto.Begin(RayTracedPhotoQuality, captureCamera.pixelWidth, captureCamera.pixelHeight, picture);
             captureCamera.Render();
         }
         finally
         {
+            BasisRayTracedPhoto.Close();
             if (picture) EndPassCapture();
 #if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
             SMModuleGlobalIlluminationURP.EndCapture();

@@ -22,7 +22,7 @@ namespace Basis.BasisUI.HandHeldCamera
         [NoAutoStaticsCleanup] private static readonly int[] MsaaSampleCounts = { 1, 2, 4, 8 };
 
         // Index 0 follows the subject's depth automatically; index 1 uses the Focus Distance slider.
-        [NoAutoStaticsCleanup] private static readonly string[] FocusModeKeys = { "camera.focusAuto", "camera.focusManual" };
+        private static string[] FocusModeKeys => BasisCameraFocusModes.Keys;
         [NoAutoStaticsCleanup] private static readonly string[] DoFModeValues = { "Off", "Gaussian", "Bokeh" };
         [NoAutoStaticsCleanup] private static readonly string[] DoFModeKeys = { "ui.option.off", "camera.mode.gaussian", "camera.mode.bokeh" };
 
@@ -74,6 +74,7 @@ namespace Basis.BasisUI.HandHeldCamera
         public override string Title => StaticTitle;
         public override string IconAddress => AddressableAssets.Sprites.CameraSettings;
         public override int Order => 9;
+        public override BasisMenuGroup MenuGroup => BasisMenuGroup.World;
         public override bool Hidden => BasisHandHeldCameraRegistry.Count == 0;
 
         private BasisMenuPanel _panel;
@@ -249,10 +250,13 @@ namespace Basis.BasisUI.HandHeldCamera
         private BasisCameraFollowRoster _followRoster;
         private int _followRosterVersion;
         private PanelDropdown _focusModeDropdown;
+        private PanelToggle _keepSharpToggle;
         private PanelDropdown _followPointDropdown;
         private PanelDropdown _aimPointDropdown;
         private PanelSlider _followLookAtHeightSlider;
         private PanelToggle _targetGroupToggle;
+        private PanelDropdown _groupLookDropdown;
+        private PanelSlider _talkerHoldSlider;
 
         private PanelDropdown _resolutionDropdown;
         private PanelDropdown _formatDropdown;
@@ -400,7 +404,9 @@ namespace Basis.BasisUI.HandHeldCamera
         private bool? _lastResize;
         private bool? _lastCloseHides;
         private bool? _lastExposureOnCamera;
-        private bool? _lastFocusFollows;
+        private BasisCameraFocusMode? _lastFocusMode;
+        private bool? _lastKeepSharp;
+        private bool _lastFocusDriving;
         private bool? _lastPuckPreview;
         private float _lastMarkerScale = float.NaN;
 
@@ -870,6 +876,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _apertureSlider?.SetResetDefault(defaults.depthAperture);
             _apertureModeDropdown?.SetResetDefault(BasisCameraAperture.ModeKeys[defaults.apertureMode]);
             _focusSlider?.SetResetDefault(defaults.depthFocusDistance);
+            _focusModeDropdown?.SetResetDefault(FocusModeKeys[defaults.focusMode]);
+            _keepSharpToggle?.SetResetDefault(defaults.keepAvatarSharp);
             _dofFocalLengthSlider?.SetResetDefault(defaults.dofFocalLength);
             _dofBladeCountSlider?.SetResetDefault(defaults.dofBladeCount);
             _focusPeakingSensitivitySlider?.SetResetDefault(defaults.focusPeakingSensitivity * 100f);
@@ -1093,6 +1101,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _motionBlurQualityDropdown = null;
             _motionBlurModeDropdown = null;
             _focusModeDropdown = null;
+            _keepSharpToggle = null;
             _followTargetDropdown = null;
             _followTargetIds.Clear();
             _followTargetsBuilt = false;
@@ -1207,6 +1216,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _aimPointDropdown = null;
             _followLookAtHeightSlider = null;
             _targetGroupToggle = null;
+            _groupLookDropdown = null;
+            _talkerHoldSlider = null;
             _resolutionDropdown = null;
             _formatDropdown = null;
             _flyToggle = null;
@@ -1303,6 +1314,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _selfieToggle = null;
             ForgetRotateRow();
             ForgetUprightRows();
+            _rayTracedPhotoDropdown = null;
             ForgetTimeRows();
             _hideCameraToggle = null;
             _closeHidesToggle = null;
@@ -1341,7 +1353,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastAutoBrightnessMetering = -1;
             _lastCloseHides = null;
             _lastExposureOnCamera = null;
-            _lastFocusFollows = null;
+            _lastFocusMode = null;
+            _lastKeepSharp = null;
             _entries.Clear();
         }
 
@@ -1534,7 +1547,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _viewfinderGridOpacitySlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.grid.opacity"),
                 BasisCameraGrid.MinOpacity * 100f, BasisCameraGrid.MaxOpacity * 100f,
-                false, 0, ValueDisplayMode.Percentage));
+                false, 0, ValueDisplayMode.PercentageAsSet));
             _viewfinderGridOpacitySlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.grid.opacity.description"));
             _viewfinderGridOpacitySlider.OnValueChanged = v => _activeCamera?.SetViewfinderGridOpacity(v / 100f);
         }
@@ -1574,8 +1587,19 @@ namespace Basis.BasisUI.HandHeldCamera
             _focusModeDropdown.AssignLocalizedEntries(new List<string>(FocusModeKeys), new List<string>(FocusModeKeys));
             _focusModeDropdown.OnValueChanged = _ =>
             {
-                if (_activeCamera == null || _focusModeDropdown == null) return;
-                SetFocusFollowsSubject(_focusModeDropdown.Index == 0);
+                if (_activeCamera == null || _focusModeDropdown == null || _focusModeDropdown.Index < 0) return;
+                SetFocusMode((BasisCameraFocusMode)_focusModeDropdown.Index);
+            };
+
+            _keepSharpToggle = PanelToggle.CreateNewEntry(content);
+            _keepSharpToggle.Descriptor.SetTitle(BasisLocalization.Get(BasisCameraFocusModes.KeepSharpKey));
+            _keepSharpToggle.Descriptor.SetTooltip(BasisLocalization.Get(BasisCameraFocusModes.KeepSharpKey + ".description"));
+            _keepSharpToggle.OnValueChanged = on =>
+            {
+                if (_activeCamera != null)
+                {
+                    _activeCamera.keepAvatarSharp = on;
+                }
             };
 
             // Directly under the dropdown it explains, because the state it reports is invisible
@@ -1700,7 +1724,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _autoBrightnessTargetSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.autoBrightness.target"),
                 BasisCameraMetering.MinTarget * 100f, BasisCameraMetering.MaxTarget * 100f,
-                false, 0, ValueDisplayMode.Percentage));
+                false, 0, ValueDisplayMode.PercentageAsSet));
             _autoBrightnessTargetSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.autoBrightness.target.description"));
             _autoBrightnessTargetSlider.OnValueChanged = v => _activeCamera?.SetAutoBrightnessTarget(v / 100f);
 
@@ -1873,7 +1897,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _vignetteSmoothnessSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.vignetteSmoothness"),
                 BasisHandHeldCameraUI.MinVignetteSmoothness * 100f, BasisHandHeldCameraUI.MaxVignetteSmoothness * 100f,
-                false, 0, ValueDisplayMode.Percentage));
+                false, 0, ValueDisplayMode.PercentageAsSet));
             _vignetteSmoothnessSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.vignetteSmoothness.description"));
             _vignetteSmoothnessSlider.OnValueChanged = v => _activeCamera?.HandHeld.ChangeVignetteSmoothness(v / 100f);
 
@@ -1970,7 +1994,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _motionBlurClampSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
                 BasisLocalization.Get("camera.motionBlurClamp"),
                 BasisHandHeldCameraUI.MinMotionBlurClamp * 100f, BasisHandHeldCameraUI.MaxMotionBlurClamp * 100f,
-                false, 1, ValueDisplayMode.Percentage));
+                false, 1, ValueDisplayMode.PercentageAsSet));
             _motionBlurClampSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.motionBlurClamp.description"));
             _motionBlurClampSlider.OnValueChanged = v => _activeCamera?.HandHeld.ChangeMotionBlurClamp(v / 100f);
 
@@ -2386,7 +2410,7 @@ namespace Basis.BasisUI.HandHeldCamera
                 BasisLocalization.Get("camera.detachedMarker.size"),
                 BasisCameraDetachedMarkers.MinScale * 100f,
                 BasisCameraDetachedMarkers.MaxScale * 100f,
-                false, 0, ValueDisplayMode.Percentage));
+                false, 0, ValueDisplayMode.PercentageAsSet));
             _markerScaleSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.detachedMarker.size.description"));
             // The same number the two-hand pinch on the puck writes, which is why it is a share of
             // the marker's natural size rather than a distance: this is the desktop way to the
@@ -2470,6 +2494,32 @@ namespace Basis.BasisUI.HandHeldCamera
             {
                 if (_activeCamera == null) return;
                 _activeCamera.subjectSettings.groupIncludesLocal = v;
+            };
+
+            _groupLookDropdown = PanelDropdown.CreateNewEntry(content);
+            _groupLookDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.groupLookAt"));
+            _groupLookDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.groupLookAt.description"));
+            _groupLookDropdown.AssignLocalizedEntries(new List<string>(BasisCameraFollowSliders.GroupLooks), new List<string>(BasisCameraFollowSliders.GroupLooks), DescriptionKeys(BasisCameraFollowSliders.GroupLooks));
+            _groupLookDropdown.OnValueChanged = _ =>
+            {
+                if (_activeCamera == null || _groupLookDropdown == null || _groupLookDropdown.Index < 0)
+                {
+                    return;
+                }
+                _activeCamera.subjectSettings.groupLook = (BasisCameraGroupLook)_groupLookDropdown.Index;
+                RefreshModifierVisibility();
+            };
+
+            _talkerHoldSlider = PanelSlider.CreateNew(content);
+            _talkerHoldSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
+                BasisLocalization.Get("camera.talkerHold"), BasisCameraModifierStack.MinTalkerHold, BasisCameraModifierStack.MaxTalkerHold, false, 1, ValueDisplayMode.Raw));
+            _talkerHoldSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.talkerHold.description"));
+            _talkerHoldSlider.OnValueChanged = v =>
+            {
+                if (_activeCamera != null)
+                {
+                    _activeCamera.subjectSettings.talkerHold = v;
+                }
             };
 
             _groupRefreshRow = PanelElementDescriptor.BuildActionRow(content, "CameraGroupRow");
@@ -2938,6 +2988,7 @@ namespace Basis.BasisUI.HandHeldCamera
 
             BuildRotateRow(content);
             BuildUprightPicturesRow(content);
+            BuildRayTracedPhotoRow(content);
             BuildCountdownRow(content);
 
             // Desktop only: there is a real file browser to open, and the shot lands in a
@@ -3604,8 +3655,10 @@ namespace Basis.BasisUI.HandHeldCamera
                 RefreshDoFModeVisibility();
             }
 
-            _lastFocusFollows = _activeCamera.autoFocusFollowSubject;
-            _focusModeDropdown?.SetValueWithoutNotify(FocusModeKeys[_activeCamera.autoFocusFollowSubject ? 0 : 1]);
+            _lastFocusMode = _activeCamera.focusMode;
+            _focusModeDropdown?.SetValueWithoutNotify(FocusModeKeys[(int)_activeCamera.focusMode]);
+            _lastKeepSharp = _activeCamera.keepAvatarSharp;
+            _keepSharpToggle?.SetValueWithoutNotify(_activeCamera.keepAvatarSharp);
 
             _autoBrightnessToggle?.SetValueWithoutNotify(_activeCamera.autoBrightnessEnabled);
             _autoBrightnessTargetSlider?.SetValueWithoutNotify(_activeCamera.autoBrightnessTarget * 100f);
@@ -3783,6 +3836,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _capture360Toggle?.SetValueWithoutNotify(_activeCamera.capture360Enabled);
             _printPhotoToggle?.SetValueWithoutNotify(_activeCamera.printPhotoEnabled);
             SeedUprightRows();
+            SeedRayTracedPhotoRow();
             SeedTimeRows();
             _formatDropdown?.SetValueWithoutNotify(
                 _activeCamera.HandHeld.FormatIndex == BasisHandHeldCameraUI.FORMAT_EXR ? "EXR" : "PNG");
@@ -4230,6 +4284,7 @@ namespace Basis.BasisUI.HandHeldCamera
             SyncToggle(_selfieToggle, _activeCamera.HandHeld.IsSelfieMode, ref _lastSelfie);
             SyncRotateRow();
             SyncCountdownRow();
+            SyncRayTracedPhotoRow();
             // Fly is still reachable from middle click and the VR thumbstick, and auto-follow and
             // the mode presets switch it off from underneath — so the toggle has to follow the
             // camera rather than assume it is the only writer.
@@ -4311,13 +4366,18 @@ namespace Basis.BasisUI.HandHeldCamera
 
             // The prop carries its own Auto/Manual focus buttons, so this is a shared control like
             // the ones above — and it also decides whether the focus slider is on screen at all.
-            bool focusFollows = _activeCamera.autoFocusFollowSubject;
-            if (_lastFocusFollows != focusFollows)
+            BasisCameraFocusMode focusMode = _activeCamera.focusMode;
+            if (_lastFocusMode != focusMode)
             {
-                _lastFocusFollows = focusFollows;
-                _focusModeDropdown?.SetValueWithoutNotify(FocusModeKeys[focusFollows ? 0 : 1]);
+                _lastFocusMode = focusMode;
+                _focusModeDropdown?.SetValueWithoutNotify(FocusModeKeys[(int)focusMode]);
                 RefreshDoFModeVisibility();
             }
+            else if (_lastFocusDriving != _activeCamera.HandHeld.AutoFocusIsDriving)
+            {
+                RefreshDoFModeVisibility();
+            }
+            SyncToggle(_keepSharpToggle, _activeCamera.keepAvatarSharp, ref _lastKeepSharp);
 
             _activeCamera.HandHeld.SyncPropControlsFromState();
         }
@@ -4402,20 +4462,13 @@ namespace Basis.BasisUI.HandHeldCamera
         // The focus mode itself is owned by BasisHandHeldCameraUI, so the panel and the prop's own
         // Auto/Manual buttons cannot leave the two halves of it disagreeing. Follow = the depth of
         // field tracks the subject's distance every frame (UpdateAutoFocus); Manual = the
-        // focus-distance slider. Follow needs DoF on to show anything, so it forces it on.
-        private void SetFocusFollowsSubject(bool follows)
+        // focus-distance slider.
+        private void SetFocusMode(BasisCameraFocusMode mode)
         {
             if (_activeCamera == null) return;
 
-            _activeCamera.HandHeld.SetFocusFollowsSubject(follows);
-            if (follows)
-            {
-                _activeCamera.BasisDOFInteractionHandler?.SetDoFState(true);
-                SyncDoFEnabledToggle();
-                SeedDoFModeDropdown();
-            }
-
-            _focusModeDropdown?.SetValueWithoutNotify(FocusModeKeys[follows ? 0 : 1]);
+            _activeCamera.HandHeld.SetFocusMode(mode);
+            _lastFocusMode = mode;
             RefreshDoFModeVisibility();
         }
 
@@ -4465,6 +4518,8 @@ namespace Basis.BasisUI.HandHeldCamera
             // shrinks to the switch — the same thing the prop's HUD does with its own sliders.
             _dofModeDropdown?.gameObject.SetActive(enabled);
             _focusModeDropdown?.gameObject.SetActive(enabled);
+            _keepSharpToggle?.gameObject.SetActive(anyBlur && _activeCamera.focusMode != BasisCameraFocusMode.Manual);
+            _lastFocusDriving = _activeCamera.HandHeld.AutoFocusIsDriving;
             // Follow Subject only drives the focus while there is something to track; without that
             // the slider is the only way to focus, so it has to stay reachable.
             _focusSlider?.gameObject.SetActive(anyBlur && !_activeCamera.HandHeld.AutoFocusIsDriving);

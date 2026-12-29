@@ -534,7 +534,7 @@ public partial class BasisHandHeldCameraUI
     /// nothing to track leaves the slider as the only way to focus, so it has to stay reachable.
     /// </summary>
     public bool AutoFocusIsDriving =>
-        currentDepthMode == DepthMode.Auto && HHC != null && HHC.autoFocusFollowSubject && HHC.CanAutoFocusOnFollowSubject;
+        currentDepthMode == DepthMode.Auto && HHC != null && (HHC.autoFocusFollowSubject ? HHC.CanAutoFocusOnFollowSubject : HHC.focusMode == BasisCameraFocusMode.NearestPerson && HHC.IsFocusHeld);
 
     public void SetDepthMode(DepthMode mode)
     {
@@ -632,10 +632,14 @@ public partial class BasisHandHeldCameraUI
     /// camera that never focuses; Manual without clearing it shows the focus slider while
     /// auto-focus overwrites whatever the user drags it to, every frame.</para>
     /// </summary>
-    public void SetFocusFollowsSubject(bool follows)
+    public void SetFocusFollowsSubject(bool follows) => SetFocusMode(follows ? BasisCameraFocusMode.Subject : BasisCameraFocusMode.Manual);
+    public void SetFocusMode(BasisCameraFocusMode mode)
     {
-        if (HHC != null) HHC.autoFocusFollowSubject = follows;
-        SetDepthMode(follows ? DepthMode.Auto : DepthMode.Manual);
+        if (HHC != null)
+        {
+            HHC.SetFocusMode(mode);
+        }
+        SetDepthMode(BasisCameraFocusModes.IsAutomatic(mode) ? DepthMode.Auto : DepthMode.Manual);
     }
 
     private void UpdateResolutionSprites()
@@ -776,13 +780,15 @@ public partial class BasisHandHeldCameraUI
             depthAperture = HHC != null && HHC.ApertureMode != BasisCameraApertureMode.Manual ? HHC.OwnAperture : DepthApertureSlider != null ? DepthApertureSlider.value : 1f,
             apertureMode = HHC != null ? (int)HHC.ApertureMode : baseline.apertureMode,
             apertureFarBlur = HHC != null ? HHC.HeldFarBlur : baseline.apertureFarBlur,
-            depthFocusDistance = DepthFocusDistanceSlider != null ? DepthFocusDistanceSlider.value : 10f,
+            depthFocusDistance = HHC != null && HHC.IsFocusHeld && HHC.MetaData.depthOfField != null ? HHC.MetaData.depthOfField.focusDistance.value : DepthFocusDistanceSlider != null ? DepthFocusDistanceSlider.value : 10f,
             // depthIsActive owns whether DoF is on, so it has to be captured from the live effect.
             // It was never saved before, which only went unnoticed because loading re-derived the
             // on/off from dofMode instead.
             depthIsActive = HHC != null && HHC.MetaData.depthOfField != null && HHC.MetaData.depthOfField.active,
             // Applied on load but never captured, so the auto/manual focus choice reset every session.
             useManualFocus = currentDepthMode == DepthMode.Manual,
+            focusMode = HHC != null ? (int)HHC.focusMode : baseline.focusMode,
+            keepAvatarSharp = HHC != null ? HHC.keepAvatarSharp : baseline.keepAvatarSharp,
             focusPeaking = HHC != null && HHC.focusPeakingEnabled,
             focusPeakingSensitivity = HHC != null ? HHC.focusPeakingSensitivity : baseline.focusPeakingSensitivity,
             focusPeakingColour = HHC != null ? HHC.focusPeakingColour : baseline.focusPeakingColour,
@@ -949,6 +955,7 @@ public partial class BasisHandHeldCameraUI
             streamSenderName = HHC != null ? HHC.VideoOutputSettings.SenderName ?? string.Empty : baseline.streamSenderName,
             streamFit = HHC != null ? (int)HHC.StreamFit : baseline.streamFit,
             uprightPictures = HHC != null ? (int)HHC.UprightPictures : baseline.uprightPictures,
+            rayTracedPhotoQuality = HHC != null ? (int)HHC.RayTracedPhotoQuality : baseline.rayTracedPhotoQuality,
             photoCountdownSeconds = HHC != null ? HHC.PhotoCountdownSeconds : baseline.photoCountdownSeconds,
             buttonFadeAfter = HHC != null ? HHC.ButtonFadeAfter : baseline.buttonFadeAfter,
             buttonFadeTo = HHC != null ? HHC.ButtonFadeTo : baseline.buttonFadeTo,
@@ -1297,6 +1304,12 @@ public partial class BasisHandHeldCameraUI
             // The old default. Where the system cannot write an MKV, the recording is still an AVI.
             settings.videoFormat = (int)BasisVideoFormat.Mkv;
         }
+        if (settings.settingsVersion < 23)
+        {
+            // By hand was the old default, and a press on the world or the slider still work as they did then.
+            settings.focusMode = (int)(settings.useManualFocus && !settings.autoFocusFollowSubject ? BasisCameraFocusMode.PressedPerson : BasisCameraFocusMode.Subject);
+            settings.keepAvatarSharp = true;
+        }
         settings.modifiers.Sanitize();
         settings.settingsVersion = CameraSettings.CurrentVersion;
     }
@@ -1419,7 +1432,7 @@ public partial class BasisHandHeldCameraUI
             HHC.SetBackgroundMode((BasisCameraBackgroundMode)settings.backgroundMode);
 
             // Depth UI mode & cursor
-            SetDepthMode(settings.useManualFocus ? DepthMode.Manual : DepthMode.Auto);
+            SetFocusMode(BasisCameraFocusModes.Saved(settings));
             focusCursor?.SetActive(settings.depthIsActive);
 
             HHC.SetFocusPeakingSensitivity(settings.focusPeakingSensitivity);
@@ -1535,7 +1548,9 @@ public partial class BasisHandHeldCameraUI
         ChangeMotionBlurClamp(settings.motionBlurClamp);
         ChangeMotionBlur(settings.motionBlurIntensity);
 
-        HHC.autoFocusFollowSubject = settings.autoFocusFollowSubject;
+        HHC.SetFocusMode(BasisCameraFocusModes.Saved(settings));
+        HHC.ReleaseFocusPerson();
+        HHC.keepAvatarSharp = settings.keepAvatarSharp;
 
         HHC.ApplyModifierStack(settings.modifiers, takenOut: true);
         HHC.SetDetachedMarker((BasisCameraDetachedMarker)Mathf.Clamp(
@@ -1602,6 +1617,7 @@ public partial class BasisHandHeldCameraUI
 
         HHC.SetStreamFit(BasisCameraUpright.SanitizeStreamFit(settings.streamFit));
         HHC.SetUprightPictures(BasisCameraUpright.SanitizePictures(settings.uprightPictures));
+        HHC.SetRayTracedPhotoQuality(BasisRayTracedPhoto.Sanitize(settings.rayTracedPhotoQuality));
         HHC.SetPhotoCountdown(settings.photoCountdownSeconds);
         HHC.SetButtonFadeAfter(settings.buttonFadeAfter);
         HHC.SetButtonFadeTo(settings.buttonFadeTo);
@@ -1790,6 +1806,7 @@ public partial class BasisHandHeldCameraUI
     {
         if (HHC == null || HHC.MetaData.depthOfField == null) return;
 
+        HHC.TakeFocusByHand();
         HHC.ApplyFocusDistance(value);
         if (DOFFocusOutput != null) DOFFocusOutput.text = HHC.MetaData.depthOfField.focusDistance.value.ToString();
     }

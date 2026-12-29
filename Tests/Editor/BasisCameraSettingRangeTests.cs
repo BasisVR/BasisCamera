@@ -413,7 +413,7 @@ namespace Basis.Tests.Camera
         {
             // Index 0 means follow the subject and index 1 means manual; the handler is written
             // against exactly that.
-            Assert.That(BasisHandHeldCameraPanelProvider.FocusModeLabelsForTest.Length, Is.EqualTo(2));
+            Assert.That(BasisHandHeldCameraPanelProvider.FocusModeLabelsForTest.Length, Is.EqualTo(4));
         }
 
         [Test]

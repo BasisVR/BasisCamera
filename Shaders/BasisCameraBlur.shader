@@ -32,6 +32,8 @@ Shader "Hidden/Basis/Camera/Blur"
         float4 _BasisBlurSize;
         // Bokeh: focus distance, strength, widest radius, one line of the 1080 lines picture. Gaussian: start, end.
         float4 _BasisBlurLens;
+        // Bokeh: from where to where everything is sharp. Both are the focus distance while nobody is kept sharp.
+        float4 _BasisBlurSharp;
         // x: 0 none, 1 Gaussian, 2 bokeh. y: the alpha of the picture matters.
         float4 _BasisBlurUse;
         // x: strength, yzw: tint.
@@ -49,7 +51,8 @@ Shader "Hidden/Basis/Camera/Blur"
             float depth = EyeDepth(uv);
             if (_BasisBlurUse.x > 1.5)
             {
-                return clamp((1.0 - _BasisBlurLens.x / depth) * _BasisBlurLens.y, -1.0, 1.0);
+                // Counted from the nearer edge, so nothing steps where the blur begins, and far away it is as strong as without a zone.
+                return clamp((1.0 - clamp(depth, _BasisBlurSharp.x, _BasisBlurSharp.y) / depth) * _BasisBlurLens.y, -1.0, 1.0);
             }
             return saturate((depth - _BasisBlurLens.x) / (_BasisBlurLens.y - _BasisBlurLens.x));
         }

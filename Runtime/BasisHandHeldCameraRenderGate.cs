@@ -68,6 +68,8 @@ public partial class BasisHandHeldCamera
     private void OnEndCameraRendering(ScriptableRenderContext context, Camera renderingCamera)
     {
         if (!ReferenceEquals(renderingCamera, captureCamera)) return;
+        focusPick?.Draw();
+        lookAtPick?.Draw();
         BasisNamePlateViews.End();
         EndOwnEffects();
         grain.End();
@@ -81,7 +83,7 @@ public partial class BasisHandHeldCamera
     private void EnqueueBlur()
     {
         ScriptableRenderer renderer = CameraData != null && CameraData.renderPostProcessing ? CameraData.scriptableRenderer : null;
-        if (renderer != null && blur.Begin(MetaData?.depthOfField, MetaData?.bloom, Mathf.Min(captureCamera.pixelWidth, captureCamera.pixelHeight), out ScriptableRenderPass pass))
+        if (renderer != null && blur.Begin(MetaData?.depthOfField, MetaData?.bloom, Mathf.Min(captureCamera.pixelWidth, captureCamera.pixelHeight), SharpZone, out ScriptableRenderPass pass))
         {
             renderer.EnqueuePass(pass);
         }

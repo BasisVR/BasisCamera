@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Basis.Cinematics;
+using Basis.Scripts.Rendering;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
@@ -160,6 +161,8 @@ namespace Basis.Tests.Camera
                 dofFocalLength = 85f,
                 dofBladeCount = 7,
                 useManualFocus = false,
+                focusMode = (int)BasisCameraFocusMode.Subject,
+                keepAvatarSharp = false,
                 focusPeaking = true,
                 focusPeakingSensitivity = 0.72f,
                 focusPeakingColour = 2,
@@ -303,6 +306,7 @@ namespace Basis.Tests.Camera
                 directToScreen = true,
                 streamFit = (int)BasisCameraStreamFit.Fill,
                 uprightPictures = (int)BasisCameraUprightPictures.OnlyWithRotate,
+                rayTracedPhotoQuality = (int)BasisRayTracedPhotoQuality.Best,
                 photoCountdownSeconds = 10,
                 buttonFadeAfter = BasisCameraTimes.Never,
                 buttonFadeTo = 40,
@@ -423,6 +427,8 @@ namespace Basis.Tests.Camera
             stack.subject.followPoint = BasisCameraFollowPoint.Playspace;
             stack.subject.aimHeightOffset = -0.35f;
             stack.subject.groupIncludesLocal = false;
+            stack.subject.groupLook = BasisCameraGroupLook.ActiveTalker;
+            stack.subject.talkerHold = 4.5f;
             stack.subject.fixedPoint = new Vector3(3f, 1.5f, -2f);
 
             stack.AddEffect(BasisCameraEffectModifier.LookAhead);

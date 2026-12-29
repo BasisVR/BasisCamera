@@ -557,7 +557,7 @@ namespace Basis.HandheldCameraSystem
             }
             UnityEngine.Rendering.Universal.DepthOfField depthOfField = _camera.MetaData.depthOfField;
             bool automatic = ui.currentDepthMode == BasisHandHeldCameraUI.DepthMode.Auto, blurred = depthOfField != null && depthOfField.active;
-            _focusText = !blurred ? null : automatic ? "AF" : "MF";
+            _focusText = !blurred ? null : automatic || _camera.IsFocusHeld ? "AF" : "MF";
 
             _tabs.ShowTab(ZoomTab, _zoomText, _sprites);
             _tabs.ShowTab(FocusTab, _focusText, _sprites);
@@ -585,10 +585,6 @@ namespace Basis.HandheldCameraSystem
                     break;
                 case FocusTab:
                     _depthOfFieldSwitch.Tick(_theme, deltaTime);
-                    _focusAuto.ApplyState(new FocusableButtonState { label = "AF", labelKey = "camera.focusAuto", isFocused = automatic }, _sprites);
-                    _focusManual.ApplyState(new FocusableButtonState { label = "MF", labelKey = "camera.focusManual", isFocused = !automatic }, _sprites);
-                    _focusAuto.SetInteractable(blurred);
-                    _focusManual.SetInteractable(blurred);
                     if (depthOfField != null)
                     {
                         ShowSlider(_focusDistance, depthOfField.focusDistance.value, depthOfField.focusDistance.value, deltaTime);
@@ -756,6 +752,7 @@ namespace Basis.HandheldCameraSystem
             }
             _wasMarking = marking;
             _markLeft -= deltaTime;
+            FollowFocusMark(cursor);
             float mark = ScreenMotion.Approach(_focusMark.alpha, _markLeft > 0f, _markLeft > 0f ? ScreenMotion.Fast : ScreenMotion.Slow, deltaTime);
             if (_focusMark.alpha != mark)
             {

@@ -2,6 +2,7 @@ using Unity.Scripting.LifecycleManagement;
 using System.Text;
 using Basis;
 using Basis.BasisUI;
+using Basis.Scripts.Rendering;
 using UnityEngine;
 using CameraSettings = BasisHandHeldCameraUI.CameraSettings;
 
@@ -94,7 +95,8 @@ public static partial class BasisCameraSettingsReadout
         Row(BasisCameraAperture.TitleKey, BasisLocalization.Get(BasisCameraAperture.ModeKeys[(int)BasisCameraAperture.Sanitize(settings.apertureMode)]));
         Row("camera.focalLength", Number(settings.dofFocalLength) + " mm", BasisCameraPresetField.FocalLength);
         Row("camera.bokehBlades", settings.dofBladeCount.ToString());
-        Row("camera.focusMode", BasisLocalization.Get(settings.useManualFocus ? "camera.focusManual" : "camera.focusAuto"));
+        Row("camera.focusMode", BasisLocalization.Get(BasisCameraFocusModes.Keys[(int)BasisCameraFocusModes.Saved(settings)]));
+        Row(BasisCameraFocusModes.KeepSharpKey, OnOff(settings.keepAvatarSharp));
         Row("camera.focusDistance", Number(settings.depthFocusDistance));
 
         Section("camera.body");
@@ -211,6 +213,7 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.n360Capture", OnOff(settings.capture360), BasisCameraPresetField.Capture360);
         Row("camera.printPhoto", OnOff(settings.printPhoto));
         Row("camera.uprightPictures", BasisLocalization.Get(BasisCameraUpright.PictureKeys[(int)BasisCameraUpright.SanitizePictures(settings.uprightPictures)]));
+        Row("camera.rayTracedPhoto", BasisLocalization.Get(BasisHandHeldCamera.RayTracedPhotoKeys[(int)BasisRayTracedPhoto.Sanitize(settings.rayTracedPhotoQuality) - 1]));
         Row("camera.photoCountdown", BasisCameraTimes.SanitizeCountdown(settings.photoCountdownSeconds) + " s");
         Row("camera.flySpeed", Number(settings.flySpeed) + " m/s");
         Row("camera.flyClimbSpeed", Number(settings.flyClimbSpeed) + " m/s");
@@ -293,6 +296,8 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.aimPoint", BasisLocalization.Get(Basis.Cinematics.BasisCameraModifiers.NameKey(stack.subject.aimPoint)));
         Row("camera.lookAtHeightY", Number(stack.subject.aimHeightOffset));
         Row("camera.groupIncludesMe", OnOff(stack.subject.groupIncludesLocal));
+        Row("camera.groupLookAt", BasisLocalization.Get(Basis.Cinematics.BasisCameraFollowSliders.GroupLooks[(int)stack.subject.groupLook]));
+        Row("camera.talkerHold", Number(stack.subject.talkerHold) + " s");
         Row("camera.fixedPoint", Vector(stack.subject.fixedPoint));
 
         Section("camera.modifiers");
