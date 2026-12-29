@@ -1496,11 +1496,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         return true;
     }
 
-    /// <summary>
-    /// Unity Start override: sets up locks, desktop state, captures camera references,
-    /// subscribes to lifecycle events, and initializes constraints/fly controller.
-    /// </summary>
-    public new void Start()
+    private void InitializeCameraPickup()
     {
         base.Start();
 
@@ -1511,10 +1507,9 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         DesktopZoopSpeed = 0;
         DesktopRotateSpeed = 0;
 
-        CanSelfSteal = false;
-
-        // Desktop: lock player look/move for UI selection
-        AcquireCursorLock();
+        // Let the other hand target the body. OnInteractStart joins the hold before
+        // the pickup's normal self-steal path would drop the first hand.
+        CanSelfSteal = true;
 
         if (HHC.captureCamera == null)
         {
@@ -1528,7 +1523,12 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         {
             HHC.captureCamera.transform.GetLocalPositionAndRotation(out cameraStartingLocalPos, out cameraStartingLocalRot);
         }
+    }
 
+    public new void Start()
+    {
+        InitializeCameraPickup();
+        AcquireCursorLock();
         OnInteractStartEvent.AddListener( OnInteractDesktopTweak );
         BasisDeviceManagement.OnBootModeChanged += OnBootModeChanged;
 
@@ -1581,12 +1581,16 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// </summary>
     private void UpdateCamera()
     {
-        if (this == null || HHC == null)
+        if (this == null || HHC == null || !isActiveAndEnabled)
         {
             return;
         }
 
         bool inDesktop = BasisDeviceManagement.IsUserInDesktop();
+        if (!inDesktop && RequiresUpdateLoop)
+        {
+            UpdateCameraGrips();
+        }
         CheckCameraOrientation();
         TickDollyTrack();
 
@@ -2600,6 +2604,9 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             smoothDragMaxDistance * BasisHeightDriver.AvatarToDefaultRatioScaledWithAvatarScale,
             Time.deltaTime);
 
+        // The two grips fix the screen centre. Keep the angular damping and
+        // the capture camera's independent stabilization.
+        if (twoHanded) smoothDragPosition = targetPosition;
         transform.SetPositionAndRotation(smoothDragPosition, smoothDragRotation);
     }
 
@@ -2686,6 +2693,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     /// </summary>
     public override void OnDestroy()
     {
+        if (RequiresUpdateLoop) Drop();
         BasisDeviceManagement.OnBootModeChanged -= OnBootModeChanged;
         OnInteractStartEvent.RemoveListener(OnInteractDesktopTweak);
         BasisLocalPlayer.OnPlayersHeightChangedNextFrame -= OnHeightChanged;

@@ -168,7 +168,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
     }
     public void OnPickupUseCapture(BasisPickUpUseMode mode)
     {
-        if (mode == BasisPickUpUseMode.OnPickUpUseDown) PrimaryAction();
+        if (mode == BasisPickUpUseMode.OnPickUpUseDown && !AwaitShutterRelease) PrimaryAction();
     }
     private void OnEnable()
     {
