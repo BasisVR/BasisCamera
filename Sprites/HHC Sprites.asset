@@ -17,6 +17,8 @@ MonoBehaviour:
     value: {fileID: 21300000, guid: 4ac48dad0d5ef904fb2686d90913dcea, type: 3}
   - key: Mode/Video
     value: {fileID: 21300000, guid: b2ca6e19df25ddc4292a901d1046c87c, type: 3}
+  - key: Mode/Photogrammetry
+    value: {fileID: 21300000, guid: 7b5f630f512be5cd922bece2e2683cbf, type: 3}
   - key: Feature/Resolution
     value: {fileID: 21300000, guid: 4572b440807c3e347bbc6b6548711016, type: 3}
   - key: Feature/Selfie
@@ -31,8 +33,16 @@ MonoBehaviour:
     value: {fileID: 21300000, guid: b13992e6b204ca94b984aab8438763db, type: 3}
   - key: Feature/Grid
     value: {fileID: 21300000, guid: 1df3c8d0142347c7933906a02e2a4815, type: 3}
+  - key: Feature/Rotate
+    value: {fileID: 21300000, guid: 1279be61c5374ed8972d2f18774bb96a, type: 3}
+  - key: Feature/DirectToScreen
+    value: {fileID: 21300000, guid: 204d905624484cd9aee8936a6e034276, type: 3}
   - key: Feature/Timer
     value: {fileID: 21300000, guid: be9acfdae047483cbcec73e607672c54, type: 3}
+  - key: Feature/Distance
+    value: {fileID: 21300000, guid: 0f6796123e8353cd4ad67aeee77bc115, type: 3}
+  - key: Feature/Angle
+    value: {fileID: 21300000, guid: be8700e18c3c15d4b452f5ee723023a8, type: 3}
   - key: Action/Settings
     value: {fileID: 21300000, guid: b6b1e29876ffb3a47a4ad5782c848574, type: 3}
   - key: Action/Close
@@ -51,3 +61,9 @@ MonoBehaviour:
     value: {fileID: 21300000, guid: b2d6dcbde0c34c7f9ce88bb1c3203315, type: 3}
   - key: Setting/Layers
     value: {fileID: 21300000, guid: 47036d7f39114a7e8e7c05ab71a9084a, type: 3}
+  - key: Setting/Position
+    value: {fileID: 21300000, guid: 956785e0f0854973987e35a6c957c25d, type: 3}
+  - key: Setting/Rotation
+    value: {fileID: 21300000, guid: f590c6ff9bcb485991a8caa0b1ca0ab1, type: 3}
+  - key: Setting/Who
+    value: {fileID: 21300000, guid: 1fba1fcd68925608a9f2b3c58438e8f7, type: 3}

@@ -16,11 +16,11 @@ namespace Basis.Cinematics
         public Quaternion Yaw;
         public float Scale;
 
-        /// <summary>Bounding radius used when framing. One subject is roughly shoulder width.</summary>
-        public float Radius;
-
         /// <summary>Pre-smoothed. A raw frame delta makes look-ahead jitter.</summary>
         public Vector3 Velocity;
+
+        /// <summary>The place changed because something else is filmed (a point picked, a group's members), not because it moved.</summary>
+        public bool Shifted;
     }
 
     /// <summary>
@@ -41,8 +41,11 @@ namespace Basis.Cinematics
     public struct BasisCameraSolveContext
     {
         public BasisCameraSubject Subject;
+        /// <summary>From the bottom to the top of the picture as it is held, like the aspect.</summary>
         public float Fov;
         public float Aspect;
+        /// <summary>The camera is a quarter turn round, so a field of view set for the lens itself runs across the picture.</summary>
+        public bool OnItsSide;
         public float DeltaTime;
         public float Time;
 
@@ -60,6 +63,11 @@ namespace Basis.Cinematics
         public Vector3 OperatorMove;
         public float OperatorYaw, OperatorPitch;
         public float OperatorReturnDelay;
+
+        /// <summary>Its marker is in somebody's hand and says where the camera is; only the aim is solved.</summary>
+        public bool IsHeld;
+        public Vector3 HeldPosition;
+        public Quaternion HeldRotation;
 
         public BasisCameraOcclusionProbe OcclusionProbe;
         public BasisCameraSweepProbe SweepProbe;

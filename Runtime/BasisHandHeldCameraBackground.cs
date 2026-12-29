@@ -32,6 +32,11 @@ public partial class BasisHandHeldCamera
             if (captureCamera != null) captureCamera.cullingMask = value;
         }
     }
+    /// <summary>
+    /// Whether this camera draws the names over people. They share their layer with other world panels,
+    /// so this is switched around the camera's own draw and works whatever the layers say.
+    /// </summary>
+    public bool ShowNamePlates { get; set; }
     public bool IsCaptureLayerEnabled(int layer)
     {
         if (captureCamera == null || layer < 0 || layer > 31) return false;

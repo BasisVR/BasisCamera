@@ -21,7 +21,6 @@ namespace Basis.Tests.Camera
                 GroundPos = anchor - Vector3.up * 1.6f,
                 Yaw = BasisCameraDamping.Yaw(yawDegrees),
                 Scale = scale,
-                Radius = 0.45f,
             };
 
         public static BasisCameraSolveContext Context(BasisCameraSubject subject, float deltaTime = 1f / 60f)
@@ -49,49 +48,26 @@ namespace Basis.Tests.Camera
                 positionModifier = modifier,
                 rotationModifier = BasisCameraRotationModifier.Hold,
             };
+            stack.follow.moveStyle = BasisCameraMoveStyle.Smooth;
             stack.follow.damping = Vector3.zero;
-            stack.framing.damping = Vector3.zero;
             stack.dolly.damping = 0f;
-            stack.orbit.headingDamping = 0f;
-            stack.orbit.verticalDamping = 0f;
             return stack;
         }
 
         /// <summary>Writes the placement offset onto whichever block the fitted modifier reads.</summary>
         public static void Offset(BasisCameraModifierStack stack, Vector3 offset)
         {
-            if (stack.positionModifier == BasisCameraPositionModifier.FrameSubject)
-            {
-                stack.framing.directionOffset = offset;
-            }
-            else
-            {
-                stack.follow.positionOffset = offset;
-            }
+            stack.follow.positionOffset = offset;
         }
 
         public static void Binding(BasisCameraModifierStack stack, BasisCameraBindingMode mode)
         {
-            if (stack.positionModifier == BasisCameraPositionModifier.FrameSubject)
-            {
-                stack.framing.bindingMode = mode;
-            }
-            else
-            {
-                stack.follow.bindingMode = mode;
-            }
+            stack.follow.bindingMode = mode;
         }
 
         public static void Damping(BasisCameraModifierStack stack, Vector3 damping)
         {
-            if (stack.positionModifier == BasisCameraPositionModifier.FrameSubject)
-            {
-                stack.framing.damping = damping;
-            }
-            else
-            {
-                stack.follow.damping = damping;
-            }
+            stack.follow.damping = damping;
         }
 
         /// <summary>Runs the stack to rest so the assertion sees its settled pose, not its first step.</summary>
@@ -270,9 +246,9 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void ALockedOffCameraIgnoresTheSubjectEntirely()
+        public void ACameraNobodyMovesIgnoresTheSubjectEntirely()
         {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FreeFly);
 
             BasisCameraModifierState state = StackFixture.State();
             state.Seed(new Vector3(3f, 2f, 1f), Quaternion.identity, 40f);
@@ -342,169 +318,6 @@ namespace Basis.Tests.Camera
             public VectorComparer(float tolerance) => _tolerance = tolerance;
             public bool Equals(Vector3 a, Vector3 b) => Vector3.Distance(a, b) <= _tolerance;
             public int GetHashCode(Vector3 v) => v.GetHashCode();
-        }
-    }
-
-    public class BasisCameraFramingModifierTests
-    {
-        [Test]
-        public void TheCameraSitsAtTheDistanceThatHoldsTheSubjectAtTheRequestedSize()
-        {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FrameSubject);
-            StackFixture.Offset(stack, new Vector3(0f, 0f, 3f));
-            stack.framing.screenFraction = 0.35f;
-            stack.framing.minDistance = 0.1f;
-            stack.framing.maxDistance = 50f;
-
-            BasisCameraSolveContext context = StackFixture.Context();
-            BasisCameraPose pose = StackFixture.Settle(stack, StackFixture.State(), context);
-
-            float expected = BasisCameraFraming.DistanceToFit(0.45f, context.Fov, context.Aspect, 0.35f);
-            Assert.That(pose.Position.magnitude, Is.EqualTo(expected).Within(1e-3f));
-        }
-
-        [Test]
-        public void ABiggerSubjectPushesTheCameraBack()
-        {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FrameSubject);
-            StackFixture.Offset(stack, new Vector3(0f, 0f, 3f));
-            stack.framing.minDistance = 0.1f;
-            stack.framing.maxDistance = 50f;
-
-            BasisCameraSubject small = StackFixture.Subject();
-            BasisCameraSubject big = StackFixture.Subject();
-            big.Radius = 1.8f;
-
-            float near = StackFixture.Settle(stack, StackFixture.State(), StackFixture.Context(small)).Position.magnitude;
-            float far = StackFixture.Settle(stack, StackFixture.State(), StackFixture.Context(big)).Position.magnitude;
-
-            Assert.That(far, Is.GreaterThan(near));
-        }
-
-        [Test]
-        public void TheDistanceIsClampedBetweenTheAuthoredLimits()
-        {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FrameSubject);
-            StackFixture.Offset(stack, new Vector3(0f, 0f, 3f));
-            stack.framing.screenFraction = 0.01f;
-            stack.framing.minDistance = 0.5f;
-            stack.framing.maxDistance = 4f;
-
-            BasisCameraPose pose = StackFixture.Settle(stack, StackFixture.State(), StackFixture.Context());
-
-            Assert.That(pose.Position.magnitude, Is.EqualTo(4f).Within(1e-3f));
-        }
-
-        [Test]
-        public void ZoomFramingHoldsTheCameraStillAndChangesTheLensInstead()
-        {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FrameSubject);
-            StackFixture.Offset(stack, new Vector3(0f, 0f, 3f));
-            stack.framing.usesZoom = true;
-            stack.framing.damping = Vector3.zero;
-
-            BasisCameraSolveContext context = StackFixture.Context();
-            BasisCameraPose pose = StackFixture.Settle(stack, StackFixture.State(), context);
-
-            Assert.That(pose.Position, Is.EqualTo(new Vector3(0f, 0f, 3f))
-                .Using(BasisCameraFollowModifierTests.Vec(1e-3f)),
-                "Zoom framing must not dolly.");
-            Assert.That(pose.Fov, Is.Not.EqualTo(context.Fov).Within(1e-3f), "The lens should have been driven.");
-            Assert.That(stack.DrivesLens, Is.True);
-        }
-
-        [Test]
-        public void SimpleFollowBinding_FramesFromTheBearingTheCameraIsAlreadyOn()
-        {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FrameSubject);
-            StackFixture.Offset(stack, new Vector3(1.2f, 0f, 3f));
-            StackFixture.Binding(stack, BasisCameraBindingMode.SimpleFollow);
-            stack.framing.minDistance = 0.1f;
-            stack.framing.maxDistance = 50f;
-
-            BasisCameraModifierState state = StackFixture.State();
-            state.Seed(new Vector3(-3f, 0f, 0f), Quaternion.identity, 40f);
-
-            BasisCameraPose pose = StackFixture.Settle(stack, state, StackFixture.Context());
-
-            Assert.That(pose.Position.z, Is.EqualTo(0f).Within(1e-3f));
-            Assert.That(pose.Position.x, Is.LessThan(0f),
-                "The direction offset's own bearing must not drag the framing round the subject.");
-        }
-
-        [Test]
-        public void ZeroOffsetDoesNotDivideByZero()
-        {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FrameSubject);
-            StackFixture.Offset(stack, Vector3.zero);
-
-            BasisCameraPose pose = StackFixture.Settle(stack, StackFixture.State(), StackFixture.Context());
-
-            Assert.That(float.IsNaN(pose.Position.x), Is.False);
-            Assert.That(pose.Position, Is.EqualTo(Vector3.zero)
-                .Using(BasisCameraFollowModifierTests.Vec(1e-4f)));
-        }
-    }
-
-    public class BasisCameraOrbitModifierTests
-    {
-        [Test]
-        public void TheCameraSitsOnTheRingTheVerticalAxisSelects()
-        {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.Orbit);
-            stack.orbit.verticalAxis = 1f;
-            stack.orbit.followSubjectHeading = false;
-            stack.orbit.heading = 0f;
-
-            BasisCameraPose pose = StackFixture.Settle(stack, StackFixture.State(), StackFixture.Context());
-
-            Assert.That(pose.Position.y, Is.EqualTo(stack.orbit.top.height).Within(1e-2f));
-        }
-
-        [Test]
-        public void SweepingUpRaisesTheCamera()
-        {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.Orbit);
-            stack.orbit.followSubjectHeading = false;
-
-            stack.orbit.verticalAxis = 0f;
-            float low = StackFixture.Settle(stack, StackFixture.State(), StackFixture.Context()).Position.y;
-
-            stack.orbit.verticalAxis = 1f;
-            float high = StackFixture.Settle(stack, StackFixture.State(), StackFixture.Context()).Position.y;
-
-            Assert.That(high, Is.GreaterThan(low));
-        }
-
-        [Test]
-        public void HeadingWalksTheCameraRoundTheSubject()
-        {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.Orbit);
-            stack.orbit.followSubjectHeading = false;
-
-            stack.orbit.heading = 0f;
-            Vector3 front = StackFixture.Settle(stack, StackFixture.State(), StackFixture.Context()).Position;
-
-            stack.orbit.heading = 180f;
-            Vector3 back = StackFixture.Settle(stack, StackFixture.State(), StackFixture.Context()).Position;
-
-            Assert.That(Vector3.Distance(front, back), Is.GreaterThan(1f),
-                "Half a turn should put the camera on the other side.");
-        }
-
-        [Test]
-        public void TheVerticalSweepIsDampedWhenAskedTo()
-        {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.Orbit);
-            stack.orbit.followSubjectHeading = false;
-            stack.orbit.verticalDamping = 1f;
-            stack.orbit.verticalAxis = 1f;
-
-            BasisCameraModifierState state = StackFixture.State();
-            BasisCameraModifierSolver.Solve(stack, state, StackFixture.Context());
-
-            Assert.That(state.VerticalAxis, Is.GreaterThan(0f), "It should have started sweeping.");
-            Assert.That(state.VerticalAxis, Is.LessThan(1f), "One damped frame must not arrive.");
         }
     }
 
@@ -822,7 +635,7 @@ namespace Basis.Tests.Camera
         {
             // One point is a place, not a path. The tangent's own fallback is world forward, and
             // snapping the shot there would be worse than leaving it where the operator put it.
-            BasisCameraModifierStack stack = TrackAimStack(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = TrackAimStack(BasisCameraPositionModifier.FreeFly);
 
             BasisCameraModifierState state = StackFixture.State();
             state.Seed(Vector3.zero, BasisCameraDamping.Yaw(45f), 40f);
@@ -836,7 +649,7 @@ namespace Basis.Tests.Camera
         [Test]
         public void NoTrackAtAllIsHandledLikeAShortOne()
         {
-            BasisCameraModifierStack stack = TrackAimStack(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = TrackAimStack(BasisCameraPositionModifier.FreeFly);
 
             BasisCameraModifierState state = StackFixture.State();
             state.Seed(Vector3.zero, BasisCameraDamping.Yaw(45f), 40f);
@@ -997,6 +810,8 @@ namespace Basis.Tests.Camera
             BasisCameraModifierStack steady = SteadyStack();
             BasisCameraModifierStack raw = SteadyStack();
             raw.RemoveEffect(BasisCameraEffectModifier.SteadySubject);
+            // Moving steadily would ignore the wobble by itself.
+            steady.follow.moveStyle = raw.follow.moveStyle = BasisCameraMoveStyle.Smooth;
 
             BasisCameraModifierState steadyState = StackFixture.State();
             BasisCameraModifierState rawState = StackFixture.State();
@@ -1099,9 +914,9 @@ namespace Basis.Tests.Camera
         [Test]
         public void TheFilterSurvivesTheModifiersThatResetSubjectHistoryEveryFrame()
         {
-            // Orbit calls ResetSubjectHistory on every solve. If the settled anchor were cleared
+            // A dolly calls ResetSubjectHistory on every solve. If the settled anchor were cleared
             // there too, the filter would re-seed each frame and the effect would do nothing.
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.Orbit);
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.DollyTrack);
             stack.steady.smoothing = 0.5f;
             stack.AddEffect(BasisCameraEffectModifier.SteadySubject);
 
@@ -1318,7 +1133,7 @@ namespace Basis.Tests.Camera
     {
         private static BasisCameraModifierStack RigWeightStack()
         {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FreeFly);
             stack.rigWeight.responsiveness = 3f;
             stack.rigWeight.bounce = 1f;
             stack.AddEffect(BasisCameraEffectModifier.RigWeight);
@@ -1465,7 +1280,7 @@ namespace Basis.Tests.Camera
         {
             BasisCameraModifierStack stack = new BasisCameraModifierStack
             {
-                positionModifier = BasisCameraPositionModifier.LockedOff,
+                positionModifier = BasisCameraPositionModifier.FreeFly,
                 rotationModifier = BasisCameraRotationModifier.Hold,
             };
             BasisCameraModifierState state = StackFixture.State();
@@ -1510,7 +1325,7 @@ namespace Basis.Tests.Camera
         [Test]
         public void HoldKeepsWhateverRotationItAlreadyHad()
         {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FreeFly);
 
             BasisCameraModifierState state = StackFixture.State();
             state.Seed(Vector3.zero, BasisCameraDamping.Yaw(45f), 40f);
@@ -1541,7 +1356,7 @@ namespace Basis.Tests.Camera
         [Test]
         public void TheLensOverrideDrivesTheFieldOfView()
         {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FreeFly);
             stack.lens.fov = 90f;
             stack.lens.damping = 0f;
             stack.AddEffect(BasisCameraEffectModifier.LensOverride);
@@ -1555,7 +1370,7 @@ namespace Basis.Tests.Camera
         [Test]
         public void WithoutTheOverrideTheOperatorsLensIsLeftAlone()
         {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FreeFly);
             stack.lens.fov = 90f;
 
             BasisCameraSolveContext context = StackFixture.Context();
@@ -1574,7 +1389,7 @@ namespace Basis.Tests.Camera
             // The wander has to be an offset on the finished pose, never folded back into the pose
             // the next frame continues from. Accumulated, it random-walks the camera away from
             // wherever it was put — which is exactly what a hand-flown camera with shake fitted is.
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FreeFly);
             stack.shake = BasisCameraNoiseSettings.ForProfile(BasisCameraNoiseProfile.Shaky);
             stack.AddEffect(BasisCameraEffectModifier.Shake);
 
@@ -1596,7 +1411,7 @@ namespace Basis.Tests.Camera
         [Test]
         public void ShakeMovesTheOutputItLeavesTheStateAlone()
         {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FreeFly);
             stack.shake = BasisCameraNoiseSettings.ForProfile(BasisCameraNoiseProfile.Shaky);
             stack.AddEffect(BasisCameraEffectModifier.Shake);
 
@@ -1781,33 +1596,9 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void AnOrbitIsPushedOffItsRingOnlyWhileTheStickIsHeld()
-        {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.Orbit);
-            BasisCameraModifierState state = StackFixture.State();
-            state.Seed(Vector3.zero, Quaternion.identity, 40f);
-            BasisCameraPose onRing = BasisCameraModifierSolver.Solve(stack, state, StackFixture.Context());
-
-            BasisCameraPose pushed = default;
-            for (int Frame = 0; Frame < 20; Frame++)
-            {
-                pushed = BasisCameraModifierSolver.Solve(stack, state, Pushed(new Vector3(0f, 0.1f, 0f)));
-            }
-            Assert.That(pushed.Position.y - onRing.Position.y, Is.EqualTo(2f).Within(1e-3f),
-                "A modifier with no memory of its own still gives way to the operator.");
-
-            BasisCameraPose released = default;
-            for (int Frame = 0; Frame < 600; Frame++)
-            {
-                released = BasisCameraModifierSolver.Solve(stack, state, StackFixture.Context());
-            }
-            Assert.That(Vector3.Distance(released.Position, onRing.Position), Is.LessThan(1e-2f));
-        }
-
-        [Test]
         public void LookAtSubjectIsSteeredWhileInputIsGivenAndReaimsWhenItStops()
         {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FreeFly);
             stack.rotationModifier = BasisCameraRotationModifier.LookAtSubject;
             stack.lookAt.damping = Vector3.zero;
             BasisCameraModifierState state = StackFixture.State();
@@ -1832,7 +1623,7 @@ namespace Basis.Tests.Camera
         [Test]
         public void SteeringNeverPitchesPastVertical()
         {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FreeFly);
             BasisCameraModifierState state = StackFixture.State();
             state.Seed(Vector3.zero, Quaternion.identity, 40f);
 
@@ -1845,7 +1636,7 @@ namespace Basis.Tests.Camera
         [Test]
         public void SteeringLevelsARolledCamera()
         {
-            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.LockedOff);
+            BasisCameraModifierStack stack = StackFixture.PositionOnly(BasisCameraPositionModifier.FreeFly);
             BasisCameraModifierState state = StackFixture.State();
             state.Seed(Vector3.zero, BasisCameraDamping.Roll(20f), 40f);
 

@@ -30,6 +30,7 @@ Shader "Hidden/Basis/Camera/Passes"
         float _BasisPassData;
         float4 _BasisPassTargetSize;
         float4x4 _BasisPassWorldToView;
+        float4 _BasisPassTurn;
 
         float BasisPassEyeDepth(float rawDepth)
         {
@@ -53,6 +54,12 @@ Shader "Hidden/Basis/Camera/Passes"
         #else
             return rawDepth >= 1.0;
         #endif
+        }
+
+        // Directions in the picture, as they are once it is saved upright.
+        float2 BasisPassTurned(float2 direction)
+        {
+            return float2(dot(_BasisPassTurn.xy, direction), dot(_BasisPassTurn.zw, direction));
         }
 
         float4 BasisPassDisplay(float3 encoded)
@@ -110,6 +117,7 @@ Shader "Hidden/Basis/Camera/Passes"
                 float length2 = dot(normalWS, normalWS);
                 if (BasisPassIsSky(rawDepth) || length2 < 1e-6) { return float4(0.0, 0.0, 0.0, 1.0); }
                 float3 normalVS = normalize(mul((float3x3)_BasisPassWorldToView, normalWS * rsqrt(length2)));
+                normalVS.xy = BasisPassTurned(normalVS.xy);
                 if (_BasisPassData > 0.5) { return float4(normalVS, 1.0); }
                 return BasisPassDisplay(normalVS * 0.5 + 0.5);
             }
@@ -132,7 +140,7 @@ Shader "Hidden/Basis/Camera/Passes"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float2 velocity = SAMPLE_TEXTURE2D_X_LOD(_MotionVectorTexture, sampler_PointClamp, UnityStereoTransformScreenSpaceTex(input.texcoord), 0).xy;
-                float2 pixels = velocity * _BasisPassTargetSize.xy;
+                float2 pixels = BasisPassTurned(velocity * _BasisPassTargetSize.xy);
                 if (_BasisPassData > 0.5) { return float4(pixels, 0.0, 1.0); }
                 float speed = saturate(length(pixels) / max(_BasisPassTargetSize.x * 0.025, 1.0));
                 float hue = atan2(pixels.y, pixels.x) * (0.5 * INV_PI) + 0.5;

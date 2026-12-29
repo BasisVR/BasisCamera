@@ -60,10 +60,8 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void ManagedLayers_AreRefusedSoTheCameraCannotUndermineItself()
+        public void UnnamedLayers_AreRefused()
         {
-            // The camera drives the overlay and prop-HUD layers itself. Exposing them as toggles
-            // would let the user leak the prop's own interface into the shot.
             for (int layer = 0; layer < 32; layer++)
             {
                 if (BasisCameraCaptureLayers.IsUserTogglable(layer)) continue;
@@ -72,7 +70,7 @@ namespace Basis.Tests.Camera
                 _rig.Camera.SetCaptureLayerEnabled(layer, !_rig.Camera.IsCaptureLayerEnabled(layer));
 
                 Assert.That(_rig.CaptureCamera.cullingMask, Is.EqualTo(before),
-                    $"Layer {layer} is managed by the camera and must refuse the write.");
+                    $"Layer {layer} has no name and must refuse the write.");
             }
         }
 
@@ -114,7 +112,7 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void TheDetachedMarkerLives_OnALayerNoBackgroundOrToggleCanPutBackInTheShot()
+        public void TheDetachedMarkerLives_OnALayerNoBackgroundOrMenuPutsBackInTheShot()
         {
             // Both detached markers — the puck and the wireframe gizmo — sit on the camera's own
             // axis, the puck out in front of the lens, so the only thing keeping them out of a
@@ -122,10 +120,10 @@ namespace Basis.Tests.Camera
             // parked behind the near plane instead, which the batched gizmo draw (a frame behind
             // its producer) and any 360 capture both defeat.
             int marker = BasisCameraCaptureLayers.Marker;
-            Assert.That(marker, Is.GreaterThanOrEqualTo(0), "This project no longer defines the OverlayUI layer.");
+            Assert.That(marker, Is.GreaterThanOrEqualTo(0), "This project no longer defines the HandHeldCameraUI layer.");
 
-            Assert.That(BasisCameraCaptureLayers.IsUserTogglable(marker), Is.False,
-                "A marker layer the Render Layers list exposes is one the operator can switch back into the shot.");
+            int menus = LayerMask.NameToLayer("OverlayUI");
+            Assert.That(marker, Is.Not.EqualTo(menus), "Showing the menus would put the markers in the shot.");
 
             // The rig's camera is a bare Camera, so stand in for the prefab's mask: the shipped
             // capture camera ships with this bit already clear. What is under test is that
@@ -134,7 +132,7 @@ namespace Basis.Tests.Camera
             foreach (BasisCameraBackgroundMode mode in System.Enum.GetValues(typeof(BasisCameraBackgroundMode)))
             {
                 _rig.Camera.SetBackgroundMode(mode);
-                _rig.Camera.SetCaptureLayerEnabled(marker, true);
+                _rig.Camera.SetCaptureLayerEnabled(menus, true);
 
                 Assert.That(_rig.CaptureCamera.cullingMask & (1 << marker), Is.Zero,
                     $"The marker layer came back into the culling mask under {mode}.");
@@ -501,13 +499,13 @@ namespace Basis.Tests.Camera
             // The offsets are edited with follow off as often as on — the panel is where a shot
             // gets set up before it is switched on.
             _rig.Camera.Modifiers.follow.positionOffset = new Vector3(1f, 2f, 3f);
-            _rig.Camera.subjectSettings.anchorToBody = false;
+            _rig.Camera.subjectSettings.followPoint = BasisCameraFollowPoint.Playspace;
 
             _rig.Camera.SetPositionModifier(BasisCameraPositionModifier.FollowSubject);
             _rig.Camera.SetPositionModifier(BasisCameraPositionModifier.FreeFly);
 
             Assert.That(_rig.Camera.Modifiers.follow.positionOffset, Is.EqualTo(new Vector3(1f, 2f, 3f)));
-            Assert.That(_rig.Camera.subjectSettings.anchorToBody, Is.False);
+            Assert.That(_rig.Camera.subjectSettings.followPoint, Is.EqualTo(BasisCameraFollowPoint.Playspace));
         }
 
         // ---------- Output ----------

@@ -109,6 +109,7 @@ namespace Basis
             LastFileName = null;
             LastFailure = null;
             State = BasisCameraRecordingState.Recording;
+            HandheldCameraSystem.CaptureModes.PhotogrammetryStarted();
             return true;
         }
 
@@ -258,6 +259,7 @@ namespace Basis
 
             ReleaseTarget();
             State = BasisCameraRecordingState.Idle;
+            HandheldCameraSystem.CaptureModes.PhotogrammetryEnded();
         }
 
         private void ReleaseTarget()

@@ -316,17 +316,78 @@ namespace Basis.Tests.Camera
             var sparse = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>("{\"fov\":50}");
 
             Assert.That(sparse.fov, Is.EqualTo(50f).Within(1e-4f), "what the file does say wins");
-            Assert.That(sparse.modifiers.subject.anchorToBody, Is.EqualTo(defaults.modifiers.subject.anchorToBody));
+            Assert.That(sparse.modifiers.subject.followPoint, Is.EqualTo(defaults.modifiers.subject.followPoint));
             Assert.That(sparse.modifiers.follow.positionOffset, Is.EqualTo(defaults.modifiers.follow.positionOffset));
             Assert.That(sparse.depthAperture, Is.EqualTo(defaults.depthAperture).Within(1e-4f));
-            Assert.That(sparse.modifiers.subject.framingRadius, Is.EqualTo(defaults.modifiers.subject.framingRadius).Within(1e-4f));
             Assert.That(sparse.backgroundCustomColor, Is.EqualTo(defaults.backgroundCustomColor));
 
             // A value the file does state still overrides the constructor, including a falsy one —
             // otherwise "off" could never be saved.
-            var explicitlyOff = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>(
-                "{\"modifiers\":{\"subject\":{\"anchorToBody\":false}}}");
-            Assert.That(explicitlyOff.modifiers.subject.anchorToBody, Is.False);
+            const string off = "{\"settingsVersion\":16,\"modifiers\":{\"subject\":{\"anchorToBody\":false}}}";
+            var explicitlyOff = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>(off);
+            BasisHandHeldCameraUI.UpgradeLegacyFollowForTest(explicitlyOff, off);
+            Assert.That(explicitlyOff.modifiers.subject.followPoint, Is.EqualTo(BasisCameraFollowPoint.Playspace));
+
+            const string hips = "{\"settingsVersion\":16,\"modifiers\":{\"subject\":{\"anchorToBody\":false,\"followPoint\":2}}}";
+            var saved = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>(hips);
+            BasisHandHeldCameraUI.UpgradeLegacyFollowForTest(saved, hips);
+            Assert.That(saved.modifiers.subject.followPoint, Is.EqualTo(BasisCameraFollowPoint.Hips));
+        }
+
+        [Test]
+        public void ReturnAfterFlying_IsOffByDefaultAndInOlderFiles()
+        {
+            Assert.That(new BasisHandHeldCameraUI.CameraSettings().flyReturns, Is.False);
+
+            var older = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>("{\"settingsVersion\":16,\"flyReturns\":true}");
+            BasisHandHeldCameraUI.MigrateSettingsForTest(older);
+            Assert.That(older.flyReturns, Is.False);
+
+            var chosen = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>("{\"settingsVersion\":17,\"flyReturns\":true}");
+            BasisHandHeldCameraUI.MigrateSettingsForTest(chosen);
+            Assert.That(chosen.flyReturns, Is.True);
+        }
+
+        [TestCase(19, 0.25f, 0f)]
+        [TestCase(19, 0.3f, 0.3f)]
+        [TestCase(20, 0.25f, 0.25f)]
+        public void TheOldDefaultOfDistanceWhileMovingBecomesNone(int version, float saved, float loaded)
+        {
+            var settings = new BasisHandHeldCameraUI.CameraSettings { settingsVersion = version };
+            settings.modifiers.follow.distanceChange = saved;
+            BasisHandHeldCameraUI.MigrateSettingsForTest(settings);
+            Assert.That(settings.modifiers.follow.distanceChange, Is.EqualTo(loaded));
+        }
+
+        /// <summary>Own presets are read by the same steps, so this covers them too.</summary>
+        [Test]
+        public void ACameraSavedBeforeTheStyles_MovesAsItDid()
+        {
+            var fresh = new BasisHandHeldCameraUI.CameraSettings().modifiers;
+            Assert.That((fresh.follow.moveStyle, fresh.turn.style), Is.EqualTo((BasisCameraMoveStyle.Steady, BasisCameraMoveStyle.Smooth)));
+
+            foreach (string text in new[]
+            {
+                "{\"settingsVersion\":1}",
+                "{\"settingsVersion\":18}",
+                "{\"settingsVersion\":18,\"modifiers\":{\"configured\":true,\"positionModifier\":1,\"rotationModifier\":1,\"follow\":{\"damping\":{\"x\":1.0,\"y\":1.0,\"z\":1.0},\"teleportDistance\":10.0},\"lookAt\":{\"damping\":{\"x\":1.0,\"y\":1.0,\"z\":2.0}}}}",
+            })
+            {
+                var older = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>(text);
+                BasisHandHeldCameraUI.MigrateSettingsForTest(older);
+                // Only a camera nobody has tuned takes the new default.
+                bool tuned = text.Contains("damping");
+                Assert.That(older.modifiers.follow.damping, Is.EqualTo(tuned ? Vector3.one : fresh.follow.damping), text);
+                Assert.That((older.modifiers.follow.moveStyle, older.modifiers.turn.style, older.modifiers.turn.maxSpeed), Is.EqualTo((tuned ? BasisCameraMoveStyle.Simple : BasisCameraMoveStyle.Steady, BasisCameraMoveStyle.Simple, 0f)), text);
+                Assert.That((older.modifiers.follow.freeDistance, older.modifiers.turn.freeAngle), Is.EqualTo((fresh.follow.freeDistance, fresh.turn.freeAngle)), text);
+            }
+
+            var chosen = new BasisHandHeldCameraUI.CameraSettings();
+            chosen.modifiers.follow.moveStyle = BasisCameraMoveStyle.Weighted;
+            chosen.modifiers.turn.style = BasisCameraMoveStyle.Steady;
+            var restored = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>(JsonUtility.ToJson(chosen));
+            BasisHandHeldCameraUI.MigrateSettingsForTest(restored);
+            Assert.That((restored.modifiers.follow.moveStyle, restored.modifiers.turn.style), Is.EqualTo((BasisCameraMoveStyle.Weighted, BasisCameraMoveStyle.Steady)));
         }
 
         [Test]
@@ -359,8 +420,6 @@ namespace Basis.Tests.Camera
                 Is.InRange(BasisHandHeldCameraUI.MinAperture, BasisHandHeldCameraUI.MaxAperture),
                 "An aperture outside URP's range is dead slider travel.");
             Assert.That(loaded.dofFocalLength, Is.GreaterThan(0f), "A zero lens divides through zero.");
-            Assert.That(loaded.modifiers.subject.framingRadius, Is.GreaterThan(0f),
-                "A zero framing radius dollies the camera into the subject's face.");
             Assert.That(loaded.backgroundCustomColor.a, Is.GreaterThan(0f),
                 "A transparent custom background is not a background.");
         }
@@ -560,9 +619,8 @@ namespace Basis.Tests.Camera
             Assert.That(loaded.modifiers.follow.positionOffset, Is.EqualTo(new Vector3(2.5f, 1.5f, 3.5f)));
             Assert.That(loaded.modifiers.follow.lateralTracking, Is.EqualTo(0.9f).Within(1e-4f));
             Assert.That(loaded.modifiers.lookAt.rotationOffset, Is.EqualTo(new Vector3(7f, -9f, 0f)));
-            Assert.That(loaded.modifiers.subject.anchorToBody, Is.False);
+            Assert.That(loaded.modifiers.subject.followPoint, Is.EqualTo(BasisCameraFollowPoint.Playspace));
             Assert.That(loaded.modifiers.subject.aimHeightOffset, Is.EqualTo(-0.42f).Within(1e-4f));
-            Assert.That(loaded.modifiers.subject.framingRadius, Is.EqualTo(0.75f).Within(1e-4f));
             Assert.That(loaded.settingsVersion, Is.EqualTo(BasisHandHeldCameraUI.CameraSettings.CurrentVersion));
         }
 
@@ -658,6 +716,9 @@ namespace Basis.Tests.Camera
                 case List<Basis.HandheldCameraSystem.CameraExtensionSettings> kept:
                     return b is List<Basis.HandheldCameraSystem.CameraExtensionSettings> back && kept.Count == back.Count &&
                            kept.TrueForAll(k => back.Exists(o => o.id == k.id && o.saved == k.saved));
+                case List<Basis.HandheldCameraSystem.CameraEffectValue> effects:
+                    return b is List<Basis.HandheldCameraSystem.CameraEffectValue> same && effects.Count == same.Count &&
+                           effects.TrueForAll(k => same.Exists(o => o.id == k.id && Mathf.Abs(o.value - k.value) < 1e-3f));
                 default: return a.Equals(b);
             }
         }

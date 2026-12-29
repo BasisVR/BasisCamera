@@ -386,7 +386,7 @@ namespace Basis.Tests.Camera
         public void TheAimPointDropdownHasOneLabelPerPoint()
         {
             Assert.That(BasisHandHeldCameraPanelProvider.AimPointKeysForTest.Length,
-                Is.EqualTo(Enum.GetValues(typeof(Basis.Cinematics.BasisCameraAimPoint)).Length),
+                Is.EqualTo(Basis.Cinematics.BasisCameraModifiers.AimPoints.Length),
                 "The dropdown indexes the aim-point catalogue, so a missing label makes a point unreachable.");
         }
 

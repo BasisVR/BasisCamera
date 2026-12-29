@@ -4,17 +4,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Unity.Collections;
-using UnityEngine;
-using UnityEngine.Experimental.Rendering;
 namespace Basis
 {
-    public sealed class BasisVideoRecorderSession : IBasisFrameRecorderSession
+    public sealed class BasisVideoRecorderSession : IBasisFrameRecorderSession, IBasisMeasuredSession
     {
+        private const double GridSlack = 0.75;
         private static readonly int EncodeThreads = Math.Max(1, Math.Min(4, Environment.ProcessorCount / 2));
         private sealed class EncodeSlot
         {
             public readonly ManualResetEventSlim Done = new ManualResetEventSlim(false);
             public byte[] Rgba, Jpeg;
+            public int JpegLength;
+            public BasisJpegEncoder Encoder;
             public double Timestamp;
             public volatile string Error;
         }
@@ -35,12 +36,17 @@ namespace Basis
         private byte[] audioScratch;
         private Thread worker;
         private int framesQueued, framesEncoded;
-        private volatile bool completeAdding, finished;
+        private volatile bool completeAdding, finished, full;
+        private volatile float measuredFrameRate;
+        private byte[] lastJpeg;
+        private int lastJpegLength;
         private volatile string failureMessage;
         public string FinalPath { get; }
         public int FramesQueued => Volatile.Read(ref framesQueued);
         public int FramesEncoded => Volatile.Read(ref framesEncoded);
         public bool IsFinished => finished;
+        public bool IsFull => full;
+        public float MeasuredFrameRate => measuredFrameRate;
         public string FailureMessage => failureMessage;
         public BasisVideoRecorderSession(int width, int height, int quality, int frameRate, string finalPath, BasisRecordingAudioBuffer audio = null, double audioStartTime = 0)
         {
@@ -154,8 +160,10 @@ namespace Basis
                     }
                     lastTimestamp = ready.Timestamp;
 
-                    writer.WriteFrame(ready.Jpeg, ready.Jpeg.Length);
-                    Interlocked.Increment(ref framesEncoded);
+                    WriteOnGrid(writer, ready, ready.Timestamp - firstTimestamp);
+                    if (writer.IsFull) full = true;
+                    int encoded = Interlocked.Increment(ref framesEncoded);
+                    if (lastTimestamp > firstTimestamp) measuredFrameRate = (float)((encoded - 1) / (lastTimestamp - firstTimestamp));
                     RecycleSlot(ready);
                     DrainAudio(writer);
                 }
@@ -164,8 +172,7 @@ namespace Basis
 
                 if (failureMessage == null)
                 {
-                    double? measuredFps = writer.FrameCount >= 2 && lastTimestamp > firstTimestamp ? (writer.FrameCount - 1) / (lastTimestamp - firstTimestamp) : (double?)null;
-                    writer.Finish(measuredFps);
+                    writer.Finish();
                     file.Flush();
                     file.Dispose();
                     file = null;
@@ -187,7 +194,16 @@ namespace Basis
             }
             finally
             {
-                while (inFlight.Count > 0) inFlight.Dequeue().Done.Wait();
+                while (inFlight.Count > 0)
+                {
+                    EncodeSlot left = inFlight.Dequeue();
+                    left.Done.Wait();
+                    left.Encoder?.Dispose();
+                }
+                while (slotPool.TryPop(out EncodeSlot spare))
+                {
+                    spare.Encoder?.Dispose();
+                }
                 try { file?.Dispose(); } catch (Exception) { }
                 if (!success)
                 {
@@ -197,12 +213,33 @@ namespace Basis
                 finished = true;
             }
         }
+        /// <summary>
+        /// An AVI has one fixed rate, so a picture that came late is preceded by copies of the one before it, and one that has no place left
+        /// in time is left out. A picture stays within three quarters of an interval of its real moment.
+        /// </summary>
+        private void WriteOnGrid(BasisMjpegAviWriter writer, EncodeSlot slot, double seconds)
+        {
+            double place = seconds * Math.Max(1, nominalFrameRate);
+            if (lastJpeg != null)
+            {
+                while (place - writer.FrameCount > GridSlack && !writer.IsFull)
+                {
+                    writer.WriteFrame(lastJpeg, lastJpegLength);
+                }
+                if (writer.FrameCount - place > GridSlack)
+                {
+                    return;
+                }
+            }
+            writer.WriteFrame(slot.Jpeg, slot.JpegLength);
+            (lastJpeg, slot.Jpeg) = (slot.Jpeg, lastJpeg);
+            lastJpegLength = slot.JpegLength;
+        }
         private EncodeSlot DispatchEncode(QueuedFrame frame)
         {
             if (!slotPool.TryPop(out EncodeSlot slot)) slot = new EncodeSlot();
             slot.Rgba = frame.Rgba;
             slot.Timestamp = frame.Timestamp;
-            slot.Jpeg = null;
             slot.Error = null;
             slot.Done.Reset();
             ThreadPool.QueueUserWorkItem(EncodeSlotWork, slot);
@@ -213,8 +250,8 @@ namespace Basis
             var slot = (EncodeSlot)state;
             try
             {
-                slot.Jpeg = ImageConversion.EncodeArrayToJPG(slot.Rgba, GraphicsFormat.R8G8B8A8_SRGB, (uint)width, (uint)height, 0, quality);
-                if (slot.Jpeg == null || slot.Jpeg.Length == 0) slot.Error = "JPEG encode returned nothing.";
+                slot.Encoder ??= new BasisJpegEncoder(width, height, quality);
+                slot.JpegLength = slot.Encoder.Encode(slot.Rgba, ref slot.Jpeg);
             }
             catch (Exception e)
             {
@@ -229,7 +266,6 @@ namespace Basis
         {
             bufferPool.Push(slot.Rgba);
             slot.Rgba = null;
-            slot.Jpeg = null;
             slotPool.Push(slot);
         }
         private void DrainAudio(BasisMjpegAviWriter writer)

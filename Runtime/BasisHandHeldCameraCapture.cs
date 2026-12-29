@@ -40,8 +40,9 @@ public partial class BasisHandHeldCamera
 
         if (BasisCameraShutter.CaptureBlocked("Timer")) return;
 
-        if (BasisNetworkConnection.LocalPlayerIsConnected) BasisNetworkPIPCameraDriver.SendCountdown(TimerSeconds);
-        countdownRoutine = StartCoroutine(DelayedAction(TimerSeconds));
+        CountdownLength = PhotoCountdownSeconds;
+        if (BasisNetworkConnection.LocalPlayerIsConnected) BasisNetworkPIPCameraDriver.SendCountdown((byte)CountdownLength);
+        countdownRoutine = StartCoroutine(DelayedAction(CountdownLength));
     }
     public void CancelTimer()
     {
@@ -57,20 +58,33 @@ public partial class BasisHandHeldCamera
     public IEnumerator TakeScreenshot(TextureFormat textureFormat, RenderTextureFormat renderFormat = RenderTextureFormat.ARGBFloat)
     {
         captureInFlight = true;
+        float liveAspect = captureCamera.aspect;
         SetResolution(captureWidth, captureHeight, AntialiasingQuality.High, renderFormat);
         yield return new WaitForEndOfFrame();
+        if (HasMotionBlur && captureCamera.aspect != liveAspect)
+        {
+            // The first frame in another shape has no frame before it, and so no movement to blur.
+            captureCamera.transform.GetPositionAndRotation(out Vector3 firstPosition, out Quaternion firstRotation);
+            RenderCapture(firstPosition, firstRotation, false);
+            yield return new WaitForEndOfFrame();
+        }
 
         captureCamera.transform.GetPositionAndRotation(out Vector3 heldPosition, out Quaternion heldRotation);
 #if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
-        if (SMModuleGlobalIlluminationURP.CaptureIsPathTraced(captureCamera, CaptureGlobalIllumination)) yield return WaitForCaptureLight(heldPosition, heldRotation);
+        if (SMModuleGlobalIlluminationURP.CaptureIsPathTraced(captureCamera, CaptureGlobalIllumination, WantedEffect(BasisCameraEffect.GlobalIllumination))) yield return WaitForCaptureLight(heldPosition, heldRotation);
 #endif
         ToggleToneMapping(CaptureTonemapping);
         RenderCapture(heldPosition, heldRotation, true);
 
         BasisHandHeldCameraPhotoMetadata.PhotoMetadata photoMetadata = BasisHandHeldCameraPhotoMetadata.CollectMetadata(captureCamera, transform);
+        if (photoMetadata != null && ApertureIsAutomatic) photoMetadata.FNumber = MetaData.depthOfField.aperture.value;
         string stamp = BasisCameraPhotoFolder.Timestamp();
         RenderTexture shot = CaptureOutputTexture;
         bool picture = ReferenceEquals(shot, renderTexture);
+        int turns = PictureTurns;
+        photoMetadata?.Turn(turns, (float)shot.width / shot.height);
+        RenderTexture upright = turns != 0 ? BasisCameraUpright.TurnedCopy(shot, turns) : null;
+        if (upright != null) shot = upright;
         bool resolved = BasisCameraCaptureFormats.NeedsSrgbResolve(textureFormat, shot);
         if (resolved)
         {
@@ -80,11 +94,12 @@ public partial class BasisHandHeldCamera
         RenderTexture readbackSource = resolved ? srgbResolveTexture : shot;
 
         BasisCameraRenderTargets.EnsureReadback(ref pooledScreenshot, readbackSource.width, readbackSource.height, textureFormat);
-        SaveSeparatePasses(stamp, photoMetadata);
+        SaveSeparatePasses(stamp, photoMetadata, turns);
 
         AsyncGPUReadback.Request(readbackSource, 0, request =>
         {
             if (resolved) BasisCameraRenderTargets.Release(ref srgbResolveTexture);
+            BasisCameraRenderTargets.Release(ref upright);
 
             if (request.hasError)
             {
@@ -111,11 +126,13 @@ public partial class BasisHandHeldCamera
 
         bool headWasNormal = BasisLocalAvatarDriver.IsNormalHead;
         BasisLocalAvatarDriver.ScaleHeadToNormal();
+        BeginOwnEffects();
+        captureHoldsEffects = ownEffectsOpen;
 #if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
         SMModuleGlobalIlluminationURP.BeginCapture(captureCamera, CaptureGlobalIllumination);
 #endif
 #if BASIS_HAS_RTAO && !UNITY_ANDROID && !UNITY_WEBGL
-        BasisRTAOIntegration.BeginCapture(captureCamera, OverrideRTAO ? RTAOOverride : (BasisRTAOCaptureOverride?)null);
+        BasisRTAOIntegration.BeginCapture(captureCamera, CaptureRTAO);
 #endif
         if (picture) BeginPassCapture();
         try
@@ -131,12 +148,14 @@ public partial class BasisHandHeldCamera
 #if BASIS_HAS_RTAO && !UNITY_ANDROID && !UNITY_WEBGL
             BasisRTAOIntegration.EndCapture();
 #endif
+            captureHoldsEffects = false;
+            EndOwnEffects();
             if (!headWasNormal) BasisLocalAvatarDriver.ScaleHeadToZero();
             if (hold) lens.SetPositionAndRotation(position, rotation);
         }
     }
 #if BASIS_HAS_GI && !UNITY_ANDROID && !UNITY_WEBGL
-    private BasisGlobalIlluminationCaptureOverride? CaptureGlobalIllumination => OverrideGlobalIllumination ? GlobalIlluminationOverride : (BasisGlobalIlluminationCaptureOverride?)null;
+    private BasisGlobalIlluminationCaptureOverride? CaptureGlobalIllumination => OverrideGlobalIllumination && EffectUse(BasisCameraEffect.GlobalIllumination) != BasisCameraEffectUse.Off ? GlobalIlluminationOverride : (BasisGlobalIlluminationCaptureOverride?)null;
     private IEnumerator WaitForCaptureLight(Vector3 heldPosition, Quaternion heldRotation)
     {
         // The live view stands still meanwhile: rendered at its own trace size it would take the photo's targets away again.

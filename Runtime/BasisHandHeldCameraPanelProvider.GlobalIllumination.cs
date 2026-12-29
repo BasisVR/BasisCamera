@@ -54,7 +54,12 @@ namespace Basis.BasisUI.HandHeldCamera
             _giSection = PanelSectionToggle.CreateNewEntry(parent);
             _giGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _giSection, parent, BasisLocalization.Get("camera.section.globalIllumination"), false);
-            RectTransform content = _giGroup.ContentParent;
+            DeferRows(_giSection, _giGroup, BuildGlobalIlluminationRows);
+        }
+
+        private void BuildGlobalIlluminationRows(RectTransform content)
+        {
+            BuildEffectUseRow(content, BasisCameraEffect.GlobalIllumination);
 
             _giOverrideToggle = PanelToggle.CreateNewEntry(content);
             _giOverrideToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.gi.override"));
@@ -242,8 +247,6 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             if (_activeCamera == null) return;
 
-            bool giSupported = Basis.Scripts.Rendering.BasisLightingSolutions.BasisGlobalIllumination;
-            _giOverrideToggle?.SetInteractable(giSupported, giSupported ? null : BasisLocalization.Get("camera.gi.override.disabled"));
             _giOverrideToggle?.SetValueWithoutNotify(_activeCamera.OverrideGlobalIllumination);
 
             BasisGlobalIlluminationCaptureOverride gi = _activeCamera.GlobalIlluminationOverride;
@@ -278,7 +281,11 @@ namespace Basis.BasisUI.HandHeldCamera
         /// <summary>Every control below the master toggle follows it, the same as focus peaking and the viewfinder grid.</summary>
         private void RefreshGlobalIlluminationVisibility()
         {
-            bool overriding = _activeCamera != null && _activeCamera.OverrideGlobalIllumination;
+            BasisCameraEffectUse use = _activeCamera != null ? _activeCamera.EffectUse(BasisCameraEffect.GlobalIllumination) : BasisCameraEffectUse.LikeSettings;
+            bool giSupported = use == BasisCameraEffectUse.On ? BasisHandHeldCamera.CanDrawEffect(BasisCameraEffect.GlobalIllumination) : Basis.Scripts.Rendering.BasisLightingSolutions.BasisGlobalIllumination;
+            _giOverrideToggle?.SetInteractable(giSupported, giSupported ? null : BasisLocalization.Get("camera.gi.override.disabled"));
+            _giOverrideToggle?.gameObject.SetActive(use != BasisCameraEffectUse.Off);
+            bool overriding = _activeCamera != null && _activeCamera.OverrideGlobalIllumination && _activeCamera.EffectUse(BasisCameraEffect.GlobalIllumination) != BasisCameraEffectUse.Off;
 
             _giModeDropdown?.gameObject.SetActive(overriding);
             _giLayersDropdown?.gameObject.SetActive(overriding);
@@ -294,7 +301,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _giRayReuseToggle?.gameObject.SetActive(overriding);
             _giEmittersToggle?.gameObject.SetActive(overriding);
             _giEmitterIntensitySlider?.gameObject.SetActive(overriding);
-            _giSpecularToggle?.gameObject.SetActive(overriding);
+            _giSpecularToggle?.gameObject.SetActive(overriding && _activeCamera.EffectUse(BasisCameraEffect.Reflections) == BasisCameraEffectUse.LikeSettings);
             _giObscuranceRadiusSlider?.gameObject.SetActive(overriding);
             _giFadeDistanceSlider?.gameObject.SetActive(overriding);
             _giNormalBiasSlider?.gameObject.SetActive(overriding);
@@ -319,7 +326,7 @@ namespace Basis.BasisUI.HandHeldCamera
         /// </summary>
         private void ApplyGlobalIlluminationModeGating()
         {
-            bool overriding = _activeCamera != null && _activeCamera.OverrideGlobalIllumination;
+            bool overriding = _activeCamera != null && _activeCamera.OverrideGlobalIllumination && _activeCamera.EffectUse(BasisCameraEffect.GlobalIllumination) != BasisCameraEffectUse.Off;
             bool rayTraced = overriding && _giModeDropdown != null &&
                 _giModeDropdown.Value == SMModuleGlobalIlluminationURP.ModeOptions[1];
 

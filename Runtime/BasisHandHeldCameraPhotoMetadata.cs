@@ -67,6 +67,33 @@ public static partial class BasisHandHeldCameraPhotoMetadata
         public int PanoPerEyeHeight;
         public float PanoHeadingDegrees;
 
+        /// <summary>The picture is turned upright after this was collected: its lens and the boxes in it turn along.</summary>
+        /// <param name="aspect">The picture's before it is turned.</param>
+        public void Turn(int turns, float aspect)
+        {
+            if (BasisCameraUpright.IsOnItsSide(turns))
+            {
+                FieldOfView = Basis.Cinematics.BasisCameraFraming.FovAcross(FieldOfView, aspect);
+                (SensorWidthMm, SensorHeightMm) = (SensorHeightMm, SensorWidthMm);
+            }
+            for (int i = 0; i < People.Count; i++)
+            {
+                TaggedPerson person = People[i];
+                if (!person.HasBox)
+                {
+                    continue;
+                }
+                (person.X, person.Y, person.W, person.H) = (turns & 3) switch
+                {
+                    1 => (1f - person.Y - person.H, person.X, person.H, person.W),
+                    2 => (1f - person.X - person.W, 1f - person.Y - person.H, person.W, person.H),
+                    3 => (person.Y, 1f - person.X - person.W, person.H, person.W),
+                    _ => (person.X, person.Y, person.W, person.H)
+                };
+                People[i] = person;
+            }
+        }
+
         public bool HasAnything()
         {
             return People.Count > 0 || HasCamera || HasCaptureInfo || HasPhotographer || HasWorld || HasPano;

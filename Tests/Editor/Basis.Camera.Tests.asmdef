@@ -6,6 +6,7 @@
         "Basis Framework",
         "BasisNetworkCore",
         "BasisCommon",
+        "BasisSettings",
         "BasisSDK",
         "BasisGizmos",
         "Unity.TextMeshPro",

@@ -220,7 +220,7 @@ public partial class BasisHandHeldCamera
         renderPassesPass ??= new BasisCameraPassesPass();
         bool data = passCaptureRender && passCaptureData;
         int subjects = BasisCameraCaptureLayers.SubjectMask(captureCamera.cullingMask) & captureCamera.cullingMask;
-        BasisCameraPassSet ready = renderPassesPass.Setup(passMaterial, passMaskMaterial, renderTexture, passCaptureRender ? capturePassTextures : passTextures, wanted, subjects, PassDepthRange, data, captureCamera.transform.rotation);
+        BasisCameraPassSet ready = renderPassesPass.Setup(passMaterial, passMaskMaterial, renderTexture, passCaptureRender ? capturePassTextures : passTextures, wanted, subjects, PassDepthRange, data, captureCamera.transform.rotation, PictureTurns);
         if (ready == BasisCameraPassSet.None) return;
 
         renderer.EnqueuePass(renderPassesPass);
@@ -262,7 +262,7 @@ public partial class BasisHandHeldCamera
         passCaptureSet = BasisCameraPassSet.None;
         capturePassesRendered = BasisCameraPassSet.None;
     }
-    private void SaveSeparatePasses(string stamp, BasisHandHeldCameraPhotoMetadata.PhotoMetadata photoMetadata)
+    private void SaveSeparatePasses(string stamp, BasisHandHeldCameraPhotoMetadata.PhotoMetadata photoMetadata, int turns)
     {
         if (!SeparatePasses || (capturePassesRendered & SeparatePassSet) == BasisCameraPassSet.None) return;
 
@@ -274,12 +274,13 @@ public partial class BasisHandHeldCamera
             RenderTexture source = capturePassTextures[Index];
             if (!IsSeparatePass(pass) || !BasisCameraPasses.Contains(capturePassesRendered, pass) || !BasisCameraPasses.Matches(source, renderTexture, exr)) continue;
 
-            RenderTexture copy = BasisCameraRenderTargets.Create(source.width, source.height, BasisCameraPasses.TargetFormat(exr), 0, 1, !exr, "BasisPassCapture");
-            Graphics.Blit(source, copy);
+            bool side = BasisCameraUpright.IsOnItsSide(turns);
+            int width = side ? source.height : source.width, height = side ? source.width : source.height;
+            RenderTexture copy = BasisCameraRenderTargets.Create(width, height, BasisCameraPasses.TargetFormat(exr), 0, 1, !exr, "BasisPassCapture");
+            BasisCameraUpright.Blit(source, copy, turns, false);
 
             string suffix = BasisCameraPasses.Suffixes[Index];
-            string path = BasisCameraPhotoFolder.PathFor(BasisCameraPasses.FileName($"Screenshot_{stamp}_{source.width}x{source.height}.{extension}", pass));
-            int width = source.width, height = source.height;
+            string path = BasisCameraPhotoFolder.PathFor(BasisCameraPasses.FileName($"Screenshot_{stamp}_{width}x{height}.{extension}", pass));
             AsyncGPUReadback.Request(copy, 0, request =>
             {
                 RenderTexture finished = copy;
@@ -425,13 +426,7 @@ public partial class BasisHandHeldCamera
             RenderTexture source = passTextures[Index], target = passStreamTextures[Index];
             if (sink == null || target == null || source == null || !BasisCameraPasses.Contains(livePassesRendered, (BasisCameraPass)Index)) continue;
 
-            BasisCameraRenderTargets.GetBlitCrop(source, target, out Vector2 scale, out Vector2 offset);
-            if (BasisCameraVideoPlatform.FlipsRows)
-            {
-                scale.y = -scale.y;
-                offset.y += -scale.y;
-            }
-            Graphics.Blit(source, target, scale, offset);
+            BlitToStream(source, target, BasisCameraVideoPlatform.FlipsRows);
             sink.PushFrame(target, false);
         }
     }
@@ -463,8 +458,7 @@ public partial class BasisHandHeldCamera
             passWebTextures[index] = target = BasisCameraRenderTargets.Create(settings.Width, settings.Height, RenderTextureFormat.ARGB32, 0, 1, true, "BasisWebVideoOutput" + BasisCameraPasses.Suffixes[index]);
         }
 
-        BasisCameraRenderTargets.GetBlitCrop(source, target, out Vector2 scale, out Vector2 offset);
-        Graphics.Blit(source, target, scale, offset);
+        BlitToStream(source, target, false);
         sink.PushFrame(target, settings.WebQuality);
     }
     private void StopPassVideoSinks()

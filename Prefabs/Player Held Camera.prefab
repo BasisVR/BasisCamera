@@ -1879,7 +1879,7 @@ Camera:
     height: 1
   near clip plane: 0.01
   far clip plane: 1000
-  field of view: 90
+  field of view: 40
   orthographic: 0
   orthographic size: 5
   m_Depth: 0
@@ -3861,9 +3861,9 @@ MonoBehaviour:
   - {fileID: 252984467176850151}
   - {fileID: 4175486309699622058}
   _zoomStepAngles:
-  - 90
-  - 60
-  - 35
+  - 70
+  - 50
+  - 40
   _focusDistance: {fileID: 8970783136460104802}
   _aperture: {fileID: 772258128310751544}
   _exposure: {fileID: 6055265779306700920}

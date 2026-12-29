@@ -34,8 +34,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _photogrammetrySection = PanelSectionToggle.CreateNewEntry(parent);
             _photogrammetryGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _photogrammetrySection, parent, BasisLocalization.Get("camera.photogrammetry"), false);
-            RectTransform content = _photogrammetryGroup.ContentParent;
+            DeferRows(_photogrammetrySection, _photogrammetryGroup, BuildPhotogrammetryRows);
+        }
 
+        private void BuildPhotogrammetryRows(RectTransform content)
+        {
             RectTransform recordRow = PanelElementDescriptor.BuildActionRow(content, "CameraPhotogrammetryRecordRow");
             _photogrammetryRecordButton = PanelButton.CreateNew(recordRow);
             _photogrammetryRecordButton.Descriptor.SetTitle(BasisLocalization.Get("camera.photogrammetry.record"));

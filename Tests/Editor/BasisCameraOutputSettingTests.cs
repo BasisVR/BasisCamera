@@ -425,6 +425,69 @@ namespace Basis.Tests.Camera
                 "A 120fps source on a 30fps stream should publish exactly one frame in four.");
         }
 
+        [TestCase(0f, new int[0])]
+        [TestCase(71.9f, new[] { 24, 36, 72 })]
+        [TestCase(80f, new[] { 40, 80 })]
+        [TestCase(90f, new[] { 30, 45, 90 })]
+        [TestCase(120f, new[] { 24, 30, 40, 60, 120 })]
+        [TestCase(144f, new[] { 24, 36, 48, 72 })]
+        public void EvenFrameRatesDivideTheHeadsets(float headsetHz, int[] expected)
+        {
+            int[] rates = new int[BasisCameraRecordingLimits.MaxEvenFrameRates];
+            int count = BasisCameraRecordingLimits.EvenFrameRates(headsetHz, rates);
+            System.Array.Resize(ref rates, count);
+            Assert.That(rates, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void StreamPacing_KeepsTheRateAtEveryHeadsetRate()
+        {
+            foreach (int headsetRate in new[] { 72, 80, 90, 120, 144 })
+            {
+                foreach (int streamRate in new[] { 24, 30, 60 })
+                {
+                    BasisStreamFramePacer pacer = default;
+                    int published = CountPublished(ref pacer, headsetRate * 20, 1f / headsetRate, streamRate);
+
+                    Assert.That(published, Is.EqualTo(streamRate * 20).Within(1),
+                        $"{streamRate} pictures a second from {headsetRate} Hz: frames taken a little early must not add up to more than the rate.");
+                }
+            }
+        }
+
+        [Test]
+        public void StreamPacing_StaysEvenAtTheRatesThatDivideTheHeadsets()
+        {
+            int[] rates = new int[BasisCameraRecordingLimits.MaxEvenFrameRates];
+            foreach (int headsetRate in new[] { 72, 80, 90, 120, 144 })
+            {
+                int count = BasisCameraRecordingLimits.EvenFrameRates(headsetRate, rates);
+                for (int Index = 0; Index < count; Index++)
+                {
+                    foreach (float off in new[] { 0.999f, 1.001f })
+                    {
+                        // Frame times that wobble, a headset a little off its rate and a missed frame now and then.
+                        BasisStreamFramePacer pacer = default;
+                        int apart = headsetRate / rates[Index], last = -1, uneven = 0, missed = 0;
+                        for (int Tick = 0; Tick < headsetRate * 60; Tick++)
+                        {
+                            float deltaTime = (1f + (Tick % 2 == 0 ? 0.04f : -0.04f)) * off / headsetRate;
+                            if (Tick % 401 == 400)
+                            {
+                                deltaTime += 1f / headsetRate;
+                                missed++;
+                            }
+                            if (!pacer.AllowThisFrame(deltaTime, rates[Index], true, true)) continue;
+                            if (last >= 0 && Tick - last != apart) uneven++;
+                            last = Tick;
+                        }
+
+                        Assert.That(uneven, Is.LessThanOrEqualTo(missed * 2), $"{rates[Index]} pictures a second from {headsetRate} Hz");
+                    }
+                }
+            }
+        }
+
         [Test]
         public void StreamPacing_DoesNotChargeForASlotTheSinkCouldNotTake()
         {

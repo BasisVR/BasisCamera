@@ -12,6 +12,8 @@ public static partial class BasisCameraRenderRate
     private static bool savedLimit;
     private static float savedHz, appliedHz;
     public static bool IsPinnedByRecording => pinHolders > 0;
+    /// <summary>The display's own rate while a recording holds the camera to it, which may lie above the slider's range.</summary>
+    public static float RecordingHz { get; private set; }
     public static float Floor(float hz, bool consuming, float consumerHz) => consuming && consumerHz > 0f ? Mathf.Max(hz, consumerHz) : hz;
     public static void Pin()
     {
@@ -19,7 +21,8 @@ public static partial class BasisCameraRenderRate
 
         savedLimit = BasisSettingsDefaults.LimitHandHeldCameraRate.RawValue;
         savedHz = BasisSettingsDefaults.HandHeldCameraRenderHz.RawValue;
-        appliedHz = Mathf.Clamp(DisplayRefreshHz(), MinHz, MaxHz);
+        RecordingHz = DisplayRefreshHz();
+        appliedHz = Mathf.Clamp(RecordingHz, MinHz, MaxHz);
         BasisSettingsDefaults.HandHeldCameraRenderHz.SetValueWithoutNotify(appliedHz);
         BasisSettingsDefaults.LimitHandHeldCameraRate.SetValueWithoutNotify(true);
     }
@@ -30,8 +33,10 @@ public static partial class BasisCameraRenderRate
         BasisSettingsDefaults.LimitHandHeldCameraRate.SetValueWithoutNotify(savedLimit);
         if (Mathf.Approximately(BasisSettingsDefaults.HandHeldCameraRenderHz.RawValue, appliedHz)) BasisSettingsDefaults.HandHeldCameraRenderHz.SetValueWithoutNotify(savedHz);
     }
-    private static float DisplayRefreshHz()
+    /// <summary>The headset's refresh rate, false outside VR or while it is not known.</summary>
+    public static bool TryGetHeadsetHz(out float headsetHz)
     {
+        headsetHz = 0f;
         if (XRSettings.isDeviceActive)
         {
             SubsystemManager.GetSubsystems(displays);
@@ -39,9 +44,14 @@ public static partial class BasisCameraRenderRate
             {
                 XRDisplaySubsystem display = displays[Index];
                 if (display == null || !display.running) continue;
-                if (display.TryGetDisplayRefreshRate(out float headsetHz) && headsetHz > 0f) return headsetHz;
+                if (display.TryGetDisplayRefreshRate(out headsetHz) && headsetHz > 0f) return true;
             }
         }
+        return false;
+    }
+    private static float DisplayRefreshHz()
+    {
+        if (TryGetHeadsetHz(out float headsetHz)) return headsetHz;
 
         double screenHz = Screen.currentResolution.refreshRateRatio.value;
         return screenHz > 0.0 ? (float)screenHz : 60f;

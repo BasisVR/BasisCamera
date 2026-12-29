@@ -18,6 +18,8 @@ namespace Basis.HandheldCameraSystem
         private float _alpha, _dotSpace;
 
         public TMP_Text Label => _label;
+        /// <summary>How much of it shows while it changes places.</summary>
+        internal float Shown { get; set; } = 1f;
         public float Width { get; private set; }
         public float Height => ((RectTransform)transform).rect.height;
 
@@ -34,9 +36,9 @@ namespace Basis.HandheldCameraSystem
         public void Tick(CameraScreenTheme theme, bool visible, bool recording, float deltaTime)
         {
             _alpha = ScreenMotion.Approach(_alpha, visible, ScreenMotion.Fast, deltaTime);
-            if (_group.alpha != _alpha)
+            if (_group.alpha != _alpha * Shown)
             {
-                _group.alpha = _alpha;
+                _group.alpha = _alpha * Shown;
             }
             if (_alpha == 0f)
             {

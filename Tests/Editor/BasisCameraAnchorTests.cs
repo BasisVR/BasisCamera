@@ -521,12 +521,46 @@ namespace Basis.Tests.Camera
         public void TakingTheAnchorSlotOffStopsTheRide()
         {
             _camera.SetPositionModifier(BasisCameraPositionModifier.AttachedToAnchor);
-            _camera.SetPositionModifier(BasisCameraPositionModifier.LockedOff);
+            _camera.SetRotationModifier(BasisCameraRotationModifier.LookAtSubject);
+            _camera.SetPositionModifier(BasisCameraPositionModifier.FreeFly);
             Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
 
             _camera.SetPositionModifier(BasisCameraPositionModifier.AttachedToAnchor);
+            _camera.SetRotationModifier(BasisCameraRotationModifier.Hold);
             _camera.SetPositionModifier(BasisCameraPositionModifier.FreeFly);
             Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.HandHeld));
+        }
+
+        /// <summary>Whoever is followed or looked at leaves: the camera stands where it was, in Free Fly, until something is chosen.</summary>
+        [TestCase(BasisCameraFollowMode.Follow, BasisCameraRotationModifier.LookAtSubject)]
+        [TestCase(BasisCameraFollowMode.Follow, BasisCameraRotationModifier.Hold)]
+        [TestCase(BasisCameraFollowMode.Follow, BasisCameraRotationModifier.MatchSubject)]
+        [TestCase(BasisCameraFollowMode.Free, BasisCameraRotationModifier.LookAtSubject)]
+        public void WhoeverIsFollowedLeaves_AndTheCameraStaysOut(BasisCameraFollowMode mode, BasisCameraRotationModifier aim)
+        {
+            _camera.SetFollowMode(mode);
+            _camera.SetAim(aim);
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace));
+            _camera.FollowedLeftForTest();
+            Assert.That((_camera.FollowMode, _camera.Modifiers.rotationModifier), Is.EqualTo(((BasisCameraFollowMode?)BasisCameraFollowMode.Free, BasisCameraRotationModifier.Hold)));
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace), "not back into the hand");
+            _camera.AddModifierEffect(BasisCameraEffectModifier.Shake);
+            _camera.RemoveModifierEffect(BasisCameraEffectModifier.Shake);
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.WorldSpace), "nor by something else that changes");
+            Assert.That(_camera.SavedModifiersForTest().rotationModifier, Is.EqualTo(aim), "what was chosen is what is saved");
+
+            _camera.SetFollowMode(BasisCameraFollowMode.Free);
+            Assert.That(_camera.PinSpace, Is.EqualTo(CameraPinSpace.HandHeld), "Free Fly chosen by hand");
+        }
+
+        [Test]
+        public void WhoeverIsFollowedLeaves_AndSomebodyElseIsFollowedTheSameWay()
+        {
+            _camera.SetFollowMode(BasisCameraFollowMode.Follow);
+            _camera.SetAim(BasisCameraRotationModifier.LookAtSubject);
+            _camera.FollowedLeftForTest();
+            _camera.FollowYou();
+            Assert.That((_camera.FollowMode, _camera.Modifiers.rotationModifier), Is.EqualTo(((BasisCameraFollowMode?)BasisCameraFollowMode.Follow, BasisCameraRotationModifier.LookAtSubject)));
         }
 
         [Test]

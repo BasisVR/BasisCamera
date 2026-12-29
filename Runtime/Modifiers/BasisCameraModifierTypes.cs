@@ -13,14 +13,9 @@ namespace Basis.Cinematics
         FreeFly = 0,
         /// <summary>Hold an offset from the subject.</summary>
         FollowSubject = 1,
-        /// <summary>Ride a ring around the subject, sweeping between a low, waist and high rig.</summary>
-        Orbit = 2,
         /// <summary>Ride the track built from placed waypoints.</summary>
         DollyTrack = 3,
-        /// <summary>Dolly in or out to hold the subject at a chosen size in frame.</summary>
-        FrameSubject = 4,
-        /// <summary>Stay where it was put — a locked-off tripod.</summary>
-        LockedOff = 5,
+        // 2, 4 and 5 are in saved files: BasisCameraModifierStack.Sanitize.
         /// <summary>Hold its place on the anchor and go wherever that goes.</summary>
         AttachedToAnchor = 6,
         /// <summary>Stand at the world position typed into the panel.</summary>
@@ -41,8 +36,20 @@ namespace Basis.Cinematics
         FixedPoint = 2,
     }
 
+    /// <summary>Which part of a player the camera moves with. Its height is the hips' plus the calibrated gap for all but Playspace.</summary>
+    public enum BasisCameraFollowPoint
+    {
+        /// <summary>The chest: the head turning on it moves it by next to nothing.</summary>
+        Body = 0,
+        Head = 1,
+        Hips = 2,
+        /// <summary>The player root, which does not move with steps taken in the room.</summary>
+        Playspace = 3,
+    }
+
     public enum BasisCameraAimPoint
     {
+        /// <summary>What was the default, and is still in saved files: read as <see cref="Head"/>.</summary>
         Normal = 0,
         Head = 1,
         Hips = 2,
@@ -50,6 +57,8 @@ namespace Basis.Cinematics
         RightHand = 4,
         LeftFoot = 5,
         RightFoot = 6,
+        Chest = 7,
+        LowerBack = 8,
     }
 
     /// <summary>How the dolly modifier decides where along its track the camera sits.</summary>
@@ -167,13 +176,22 @@ namespace Basis.Cinematics
             BasisCameraSubjectModifier.FixedPoint,
         };
 
+        public static readonly BasisCameraFollowPoint[] FollowPoints =
+        {
+            BasisCameraFollowPoint.Body,
+            BasisCameraFollowPoint.Head,
+            BasisCameraFollowPoint.Hips,
+            BasisCameraFollowPoint.Playspace,
+        };
+
         public static readonly BasisCameraAimPoint[] AimPoints =
         {
-            BasisCameraAimPoint.Normal,
             BasisCameraAimPoint.Head,
+            BasisCameraAimPoint.Chest,
             BasisCameraAimPoint.LeftHand,
             BasisCameraAimPoint.RightHand,
             BasisCameraAimPoint.Hips,
+            BasisCameraAimPoint.LowerBack,
             BasisCameraAimPoint.LeftFoot,
             BasisCameraAimPoint.RightFoot,
         };
@@ -182,10 +200,7 @@ namespace Basis.Cinematics
         {
             BasisCameraPositionModifier.FreeFly,
             BasisCameraPositionModifier.FollowSubject,
-            BasisCameraPositionModifier.Orbit,
             BasisCameraPositionModifier.DollyTrack,
-            BasisCameraPositionModifier.FrameSubject,
-            BasisCameraPositionModifier.LockedOff,
             BasisCameraPositionModifier.AttachedToAnchor,
             BasisCameraPositionModifier.Custom,
         };
@@ -252,13 +267,25 @@ namespace Basis.Cinematics
         {
             switch (aim)
             {
-                case BasisCameraAimPoint.Head: return "camera.aimPoint.head";
                 case BasisCameraAimPoint.LeftHand: return "camera.aimPoint.leftHand";
                 case BasisCameraAimPoint.RightHand: return "camera.aimPoint.rightHand";
                 case BasisCameraAimPoint.Hips: return "camera.aimPoint.hips";
+                case BasisCameraAimPoint.Chest: return "camera.aimPoint.chest";
+                case BasisCameraAimPoint.LowerBack: return "camera.aimPoint.lowerBack";
                 case BasisCameraAimPoint.LeftFoot: return "camera.aimPoint.leftFoot";
                 case BasisCameraAimPoint.RightFoot: return "camera.aimPoint.rightFoot";
-                default: return "camera.aimPoint.normal";
+                default: return "camera.aimPoint.head";
+            }
+        }
+
+        public static string NameKey(BasisCameraFollowPoint point)
+        {
+            switch (point)
+            {
+                case BasisCameraFollowPoint.Head: return "camera.followPoint.head";
+                case BasisCameraFollowPoint.Hips: return "camera.followPoint.hips";
+                case BasisCameraFollowPoint.Playspace: return "camera.followPoint.playspace";
+                default: return "camera.followPoint.body";
             }
         }
 
@@ -269,10 +296,7 @@ namespace Basis.Cinematics
             switch (modifier)
             {
                 case BasisCameraPositionModifier.FollowSubject: return "camera.modifier.followSubject";
-                case BasisCameraPositionModifier.Orbit: return "camera.modifier.orbit";
                 case BasisCameraPositionModifier.DollyTrack: return "camera.modifier.dollyTrack";
-                case BasisCameraPositionModifier.FrameSubject: return "camera.modifier.frameSubject";
-                case BasisCameraPositionModifier.LockedOff: return "camera.modifier.lockedOff";
                 case BasisCameraPositionModifier.AttachedToAnchor: return "camera.modifier.attachedToAnchor";
                 case BasisCameraPositionModifier.Custom: return "camera.modifier.customPosition";
                 default: return "camera.modifier.freeFly";
@@ -341,8 +365,6 @@ namespace Basis.Cinematics
             switch (modifier)
             {
                 case BasisCameraPositionModifier.FollowSubject:
-                case BasisCameraPositionModifier.Orbit:
-                case BasisCameraPositionModifier.FrameSubject:
                     return true;
                 default:
                     return false;

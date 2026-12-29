@@ -9,7 +9,7 @@ namespace Basis.HandheldCameraSystem
     [RequireComponent(typeof(Button))]
     public class FocusableButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler
     {
-        private const float IconAlone = 72f, IconWithLabel = 58f, IconLift = 17f, LabelDrop = -36f, LabelAlone = 44f, LabelWithIcon = 34f, LabelWide = 32f, WideMargin = 20f;
+        private const float IconAlone = 72f, IconWithLabel = 58f, IconLift = 17f, LabelDrop = -36f, LabelAlone = 44f, LabelWithIcon = 34f, LabelWide = 32f, LeastWide = 18f, WideMargin = 20f, ArrowRoom = 26f, ArrowSide = 15f, ArrowWidth = 4f;
         private const float HoverScale = 1.0125f, PressScale = 0.92f, IconHoverScale = 1.1f, DisabledAlpha = 0.35f;
 
         [SerializeField] protected Button _button;
@@ -28,6 +28,8 @@ namespace Basis.HandheldCameraSystem
         private float _hover, _press, _focus, _enabled = 1f;
         private readonly PointersOver _pointers = new PointersOver();
         private bool _hasState, _settled, _wide;
+        private RectTransform _arrow;
+        private readonly ScreenShape[] _arrowSides = new ScreenShape[2];
 
         public Button button => _button;
         public Button.ButtonClickedEvent onClick => _button.onClick;
@@ -95,8 +97,9 @@ namespace Basis.HandheldCameraSystem
             _iconElement.rectTransform.anchoredPosition = new Vector2(0f, hasLabel ? IconLift : 0f);
             _labelElement.text = state.label;
             _labelElement.enabled = hasLabel;
+            _labelElement.overflowMode = TextOverflowModes.Ellipsis;
             _labelElement.fontSizeMax = _wide ? LabelWide : hasIcon ? LabelWithIcon : LabelAlone;
-            _labelElement.rectTransform.anchoredPosition = new Vector2(0f, hasIcon ? LabelDrop : 0f);
+            _labelElement.rectTransform.anchoredPosition = new Vector2(_arrow != null ? -ArrowRoom * 0.5f / _content.localScale.x : 0f, hasIcon ? LabelDrop : 0f);
         }
         public void SetInteractable(bool interactable)
         {
@@ -114,8 +117,47 @@ namespace Basis.HandheldCameraSystem
             LayoutElement layout = GetComponent<LayoutElement>();
             layout.minWidth = layout.preferredWidth = size.x;
             layout.minHeight = layout.preferredHeight = size.y;
-            _labelElement.rectTransform.sizeDelta = (size - Vector2.one * WideMargin) / _content.localScale.x;
+            SizeLabel(size);
             _labelElement.textWrappingMode = TextWrappingModes.Normal;
+            _labelElement.fontSizeMin = LeastWide;
+        }
+        /// <summary>A size of its own for this place. Unlike <see cref="Widen"/> it does not make room for words.</summary>
+        internal void Resize(Vector2 size)
+        {
+            ((RectTransform)transform).sizeDelta = size;
+            if (_wide)
+            {
+                SizeLabel(size);
+            }
+        }
+        private void SizeLabel(Vector2 size) => _labelElement.rectTransform.sizeDelta = (size - new Vector2(_arrow != null ? WideMargin + ArrowRoom : WideMargin, WideMargin)) / _content.localScale.x;
+        /// <summary>Marks a wide button as one that opens a list: an arrow at its end, pointing up while the list is open.</summary>
+        internal void ShowArrow(bool open)
+        {
+            if (_arrow == null)
+            {
+                GameObject arrow = new GameObject("Arrow", typeof(RectTransform)) { layer = gameObject.layer };
+                _arrow = (RectTransform)arrow.transform;
+                _arrow.SetParent(transform, false);
+                _arrow.anchorMin = _arrow.anchorMax = new Vector2(1f, 0.5f);
+                _arrow.anchoredPosition = new Vector2(-ArrowRoom, 0f);
+                _arrow.sizeDelta = Vector2.zero;
+                for (int Index = 0; Index < _arrowSides.Length; Index++)
+                {
+                    float side = Index * 2f - 1f;
+                    GameObject line = new GameObject("Line", typeof(RectTransform), typeof(CanvasRenderer)) { layer = gameObject.layer };
+                    RectTransform rect = (RectTransform)line.transform;
+                    rect.SetParent(_arrow, false);
+                    rect.sizeDelta = new Vector2(ArrowSide, ArrowWidth);
+                    rect.anchoredPosition = new Vector2(side * (ArrowSide - ArrowWidth) * 0.3536f, 0f);
+                    rect.localRotation = Quaternion.Euler(0f, 0f, side * 45f);
+                    _arrowSides[Index] = line.AddComponent<ScreenShape>();
+                    _arrowSides[Index].Style(ArrowWidth * 0.5f, 0f, 0f, ScreenShape.Fill.Plain);
+                    _arrowSides[Index].raycastTarget = false;
+                }
+                _settled = false;
+            }
+            _arrow.localScale = new Vector3(1f, open ? -1f : 1f, 1f);
         }
         public void SetContentRotation(Quaternion rotation)
         {
@@ -151,6 +193,10 @@ namespace Basis.HandheldCameraSystem
             Color content = ScreenMotion.WithAlpha(theme.Text, Mathf.Lerp(DisabledAlpha, 1f, _enabled));
             _iconElement.color = content;
             _labelElement.color = content;
+            if (_arrow != null)
+            {
+                _arrowSides[0].color = _arrowSides[1].color = content;
+            }
 
             _settled = _scale.Value == target && _scale.Velocity == 0f && _hover == (hovered ? 1f : 0f) && _press == (IsPressed ? 1f : 0f) && _focus == (_state.isFocused ? 1f : 0f) && _enabled == (interactable ? 1f : 0f);
         }

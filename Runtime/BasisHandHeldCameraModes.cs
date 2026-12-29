@@ -28,10 +28,11 @@ public partial class BasisHandHeldCamera
         if (preset.DrivesSubject)
         {
             autoFocusFollowSubject = preset.AutoFocusSubject;
-            subjectSettings.anchorToBody = preset.AnchorToBody;
+            subjectSettings.followPoint = preset.FollowPoint;
         }
 
         SetBody(preset.Body, freshLoad: true);
+        TakeLookOf(mode);
 
         SetFieldOfView(preset.Fov);
         ApplyPresetOptics(preset);
@@ -84,9 +85,9 @@ public partial class BasisHandHeldCamera
             depthOfField.active = preset.DoFEnabled;
 
             depthOfField.aperture.overrideState = true;
-            depthOfField.aperture.value = preset.Aperture;
             depthOfField.focalLength.overrideState = true;
             depthOfField.focalLength.value = preset.FocalLength;
+            SetOwnAperture(preset.Aperture);
 
             BasisDOFInteractionHandler?.SetDoFState(preset.DoFEnabled);
         }

@@ -73,25 +73,31 @@ namespace Basis.Tests.Camera
             BasisCameraModifierStack stack = new BasisCameraModifierStack();
             stack.ResetToDefaults();
             stack.follow.bindingMode = (BasisCameraBindingMode)99;
-            stack.framing.bindingMode = (BasisCameraBindingMode)(-1);
             stack.shake.profile = (BasisCameraNoiseProfile)99;
 
             stack.Sanitize();
 
             Assert.That(stack.follow.bindingMode, Is.EqualTo(BasisCameraBindingMode.SubjectYaw));
-            Assert.That(stack.framing.bindingMode, Is.EqualTo(BasisCameraBindingMode.SubjectYaw));
             Assert.That(stack.shake.profile, Is.EqualTo(BasisCameraNoiseProfile.Handheld));
         }
 
         [Test]
-        public void SanitizeDropsAnUnknownAimPoint()
+        public void AnUnknownAimPointAndTheOldNormalBecomeTheHead()
         {
             BasisCameraModifierStack stack = new BasisCameraModifierStack();
-            stack.subject.aimPoint = (BasisCameraAimPoint)99;
-
-            stack.Sanitize();
-
-            Assert.That(stack.subject.aimPoint, Is.EqualTo(BasisCameraAimPoint.Normal));
+            Assert.That(stack.subject.aimPoint, Is.EqualTo(BasisCameraAimPoint.Head));
+            foreach (int saved in new[] { 99, (int)BasisCameraAimPoint.Normal })
+            {
+                stack.subject.aimPoint = (BasisCameraAimPoint)saved;
+                stack.Sanitize();
+                Assert.That(stack.subject.aimPoint, Is.EqualTo(BasisCameraAimPoint.Head), saved.ToString());
+            }
+            foreach (BasisCameraAimPoint aim in BasisCameraModifiers.AimPoints)
+            {
+                stack.subject.aimPoint = aim;
+                stack.Sanitize();
+                Assert.That(stack.subject.aimPoint, Is.EqualTo(aim));
+            }
         }
 
         [Test]
@@ -120,7 +126,6 @@ namespace Basis.Tests.Camera
             stack.follow.damping = new Vector3(-1f, -2f, -3f);
             stack.follow.teleportDistance = 0f;
             stack.follow.lateralTracking = 5f;
-            stack.framing.maxDistance = 0.01f;
             stack.occlusion.probeRadius = 0f;
             stack.lens.fov = 500f;
 
@@ -130,7 +135,6 @@ namespace Basis.Tests.Camera
             Assert.That(stack.follow.teleportDistance, Is.GreaterThan(0f),
                 "A zero snap distance would make the camera cut every frame.");
             Assert.That(stack.follow.lateralTracking, Is.EqualTo(1f));
-            Assert.That(stack.framing.maxDistance, Is.GreaterThanOrEqualTo(stack.framing.minDistance));
             Assert.That(stack.occlusion.probeRadius, Is.GreaterThan(0f));
             Assert.That(stack.lens.fov, Is.LessThanOrEqualTo(120f));
         }
@@ -177,43 +181,36 @@ namespace Basis.Tests.Camera
                 s => s.subject.modifier = BasisCameraSubjectModifier.FixedPoint,
                 s => s.subject.aimPoint = BasisCameraAimPoint.LeftHand,
                 s => s.subject.facing = BasisCameraFacing.Body,
-                s => s.subject.anchorToBody = !s.subject.anchorToBody,
+                s => s.subject.followPoint = BasisCameraFollowPoint.Hips,
                 s => s.subject.groupIncludesLocal = !s.subject.groupIncludesLocal,
                 s => s.subject.aimHeightOffset += 1f,
-                s => s.subject.framingRadius += 0.5f,
                 s => s.subject.fixedPoint += Vector3.one,
-                s => s.positionModifier = BasisCameraPositionModifier.LockedOff,
+                s => s.positionModifier = BasisCameraPositionModifier.DollyTrack,
                 s => s.rotationModifier = BasisCameraRotationModifier.MatchSubject,
                 s => s.AddEffect(BasisCameraEffectModifier.AvoidOcclusion),
                 s => s.follow.positionOffset += Vector3.one,
                 s => s.follow.bindingMode = BasisCameraBindingMode.SubjectYaw,
                 s => s.follow.damping += Vector3.one,
                 s => s.follow.lateralTracking = 0.1f,
+                s => s.follow.distanceChange = 0.1f,
                 s => s.follow.teleportDistance += 5f,
                 s => s.follow.direction += 10f,
-                s => s.framing.direction += 10f,
-                s => s.framing.directionOffset += Vector3.one,
-                s => s.framing.screenFraction = 0.9f,
-                s => s.framing.usesZoom = !s.framing.usesZoom,
-                s => s.framing.minDistance += 1f,
-                s => s.framing.maxDistance += 1f,
-                s => s.framing.teleportDistance += 1f,
+                s => s.follow.orbitSpeed = 12f,
+                s => s.follow.moveStyle = BasisCameraMoveStyle.Simple,
+                s => s.follow.freeDistance += 0.5f,
+                s => s.follow.bounce = 0.1f,
+                s => s.turn.style = BasisCameraMoveStyle.Simple,
+                s => s.turn.freeAngle += 1f,
+                s => s.turn.maxSpeed += 10f,
                 s => s.dolly.position += 1f,
                 s => s.dolly.mode = BasisCameraDollyMode.FollowSubject,
                 s => s.dolly.playing = !s.dolly.playing,
                 s => s.dolly.damping += 1f,
                 s => s.dolly.speed += 1f,
                 s => s.dolly.offset += Vector3.one,
-                s => s.orbit.heading += 10f,
-                s => s.orbit.verticalAxis = 0.1f,
-                s => s.orbit.headingDamping += 1f,
-                s => s.orbit.verticalDamping += 1f,
-                s => s.orbit.followSubjectHeading = !s.orbit.followSubjectHeading,
-                s => s.orbit.top = new BasisCameraOrbitRig(9f, 9f),
-                s => s.orbit.middle = new BasisCameraOrbitRig(9f, 9f),
-                s => s.orbit.bottom = new BasisCameraOrbitRig(9f, 9f),
                 s => s.lookAt.rotationOffset += Vector3.one,
                 s => s.lookAt.damping += Vector3.one,
+                s => s.lookAt.panning = BasisCameraPanning.Vertical,
                 s => s.lookAt.softness = 0.2f,
                 s => s.compose.composer.screenX = 0.9f,
                 s => s.compose.composer.screenY = 0.9f,
@@ -300,7 +297,7 @@ namespace Basis.Tests.Camera
             Assert.That(BasisCameraModifiers.SubjectModifiers.Length,
                 Is.EqualTo(Enum.GetValues(typeof(BasisCameraSubjectModifier)).Length));
             Assert.That(BasisCameraModifiers.AimPoints.Length,
-                Is.EqualTo(Enum.GetValues(typeof(BasisCameraAimPoint)).Length));
+                Is.EqualTo(Enum.GetValues(typeof(BasisCameraAimPoint)).Length - 1), "all but Normal");
         }
 
         [Test]
@@ -322,11 +319,8 @@ namespace Basis.Tests.Camera
         public void OnlyTheModifiersThatFilmSomebodyNeedASubject()
         {
             Assert.That(BasisCameraModifiers.NeedsSubject(BasisCameraPositionModifier.FollowSubject), Is.True);
-            Assert.That(BasisCameraModifiers.NeedsSubject(BasisCameraPositionModifier.Orbit), Is.True);
-            Assert.That(BasisCameraModifiers.NeedsSubject(BasisCameraPositionModifier.FrameSubject), Is.True);
 
             Assert.That(BasisCameraModifiers.NeedsSubject(BasisCameraPositionModifier.FreeFly), Is.False);
-            Assert.That(BasisCameraModifiers.NeedsSubject(BasisCameraPositionModifier.LockedOff), Is.False);
             Assert.That(BasisCameraModifiers.NeedsSubject(BasisCameraPositionModifier.DollyTrack), Is.False,
                 "A track is authored in the world, so it rides whether or not anybody is being filmed.");
 
@@ -359,7 +353,6 @@ namespace Basis.Tests.Camera
                 autoFollowPlayspace = false,
                 autoFollowLookAtHeightOffset = -0.5f,
                 autoFollowLateralTracking = 0.25f,
-                subjectFramingRadius = 0.9f,
             };
 
             BasisCameraModifierStack stack = new BasisCameraModifierStack();
@@ -368,24 +361,58 @@ namespace Basis.Tests.Camera
             Assert.That(stack.follow.positionOffset, Is.EqualTo(new Vector3(1f, 2f, 3f)));
             Assert.That(stack.follow.lateralTracking, Is.EqualTo(0.25f).Within(1e-4f));
             Assert.That(stack.lookAt.rotationOffset, Is.EqualTo(new Vector3(4f, 5f, 6f)));
-            Assert.That(stack.subject.anchorToBody, Is.False);
+            Assert.That(stack.subject.followPoint, Is.EqualTo(BasisCameraFollowPoint.Playspace));
             Assert.That(stack.subject.aimHeightOffset, Is.EqualTo(-0.5f).Within(1e-4f));
-            Assert.That(stack.subject.framingRadius, Is.EqualTo(0.9f).Within(1e-4f));
 
             Assert.That(stack.DrivesAnything, Is.False,
                 "Whether follow was armed was never saved, so an upgraded file must stay put.");
         }
 
         [Test]
-        public void ALegacyFramingRadiusOfZeroIsNotCarriedOver()
+        public void SavedHoldSubjectSizeFollowsFromTheSameSide_AndSavedStayPutFliesFree()
         {
-            // Zero would dolly the camera into the subject's face the moment Frame Subject was used.
-            BasisCameraLegacyFollow legacy = new BasisCameraLegacyFollow { subjectFramingRadius = 0f };
+            const string saved = "{\"configured\":true,\"positionModifier\":4,\"rotationModifier\":1,\"framing\":{\"directionOffset\":{\"x\":1.5,\"y\":0.4,\"z\":-3},\"direction\":30,\"bindingMode\":1,\"screenFraction\":0.5,\"usesZoom\":true}}";
+            BasisCameraModifierStack stack = JsonUtility.FromJson<BasisCameraModifierStack>(saved);
+            BasisCameraModifierStack taken = new BasisCameraModifierStack();
+            taken.CopyFrom(stack);
+            stack.Sanitize();
+            Assert.That(BasisCameraModifierStack.Matches(taken, stack), Is.True);
+            Assert.That(stack.positionModifier, Is.EqualTo(BasisCameraPositionModifier.FollowSubject));
+            Assert.That(stack.rotationModifier, Is.EqualTo(BasisCameraRotationModifier.LookAtSubject));
+            Assert.That(stack.follow.positionOffset, Is.EqualTo(new Vector3(1.5f, 0.4f, -3f)));
+            Assert.That(stack.follow.direction, Is.EqualTo(30f));
+            Assert.That(stack.follow.bindingMode, Is.EqualTo(BasisCameraBindingMode.WorldSpace));
 
-            BasisCameraModifierStack stack = new BasisCameraModifierStack();
-            legacy.ApplyTo(stack);
+            // Once: what is chosen from here on is not overwritten.
+            stack.follow.positionOffset = Vector3.one;
+            stack.Sanitize();
+            Assert.That(stack.follow.positionOffset, Is.EqualTo(Vector3.one));
 
-            Assert.That(stack.subject.framingRadius, Is.GreaterThan(0f));
+            stack = JsonUtility.FromJson<BasisCameraModifierStack>("{\"configured\":true,\"positionModifier\":4}");
+            stack.Sanitize();
+            Assert.That(stack.positionModifier, Is.EqualTo(BasisCameraPositionModifier.FollowSubject));
+            Assert.That(stack.follow.positionOffset, Is.EqualTo(BasisCameraFollowSettings.Default.positionOffset), "a file without the offset keeps the usual one");
+
+            stack = JsonUtility.FromJson<BasisCameraModifierStack>("{\"configured\":true,\"positionModifier\":5,\"rotationModifier\":1}");
+            stack.Sanitize();
+            Assert.That(stack.positionModifier, Is.EqualTo(BasisCameraPositionModifier.FreeFly));
+            Assert.That(stack.rotationModifier, Is.EqualTo(BasisCameraRotationModifier.LookAtSubject));
+        }
+
+        [TestCase(true, BasisCameraBindingMode.SubjectYaw)]
+        [TestCase(false, BasisCameraBindingMode.WorldSpace)]
+        public void ASavedOrbitFollowsFromWhereItStood(bool turnsWithThem, BasisCameraBindingMode binding)
+        {
+            string saved = "{\"configured\":true,\"positionModifier\":2,\"rotationModifier\":1,\"follow\":{\"positionOffset\":{\"x\":1,\"y\":0,\"z\":2}},\"orbit\":{\"top\":{\"height\":2,\"radius\":1},\"middle\":{\"height\":0.5,\"radius\":2.5},\"bottom\":{\"height\":-1,\"radius\":1.5},\"verticalAxis\":0.5,\"heading\":210,\"followSubjectHeading\":" + (turnsWithThem ? "true" : "false") + "}}";
+            BasisCameraModifierStack stack = JsonUtility.FromJson<BasisCameraModifierStack>(saved);
+            stack.Sanitize();
+            Assert.That((stack.positionModifier, stack.rotationModifier, stack.follow.bindingMode), Is.EqualTo((BasisCameraPositionModifier.FollowSubject, BasisCameraRotationModifier.LookAtSubject, binding)));
+            Assert.That(Vector3.Distance(stack.follow.positionOffset, new Vector3(0f, 0.5f, 2.5f)), Is.LessThan(1e-4f));
+            Assert.That((stack.follow.direction, stack.follow.orbitSpeed), Is.EqualTo((-150f, 0f)));
+
+            stack = JsonUtility.FromJson<BasisCameraModifierStack>("{\"configured\":true,\"positionModifier\":2}");
+            stack.Sanitize();
+            Assert.That(Vector3.Distance(stack.follow.positionOffset, new Vector3(0f, 0.1f, 1.8f)), Is.LessThan(1e-4f), "a file without the rings has the usual ones");
         }
 
         [Test]
@@ -442,7 +469,7 @@ namespace Basis.Tests.Camera
         {
             BasisCameraModifierStack stack = new BasisCameraModifierStack
             {
-                positionModifier = BasisCameraPositionModifier.Orbit,
+                positionModifier = BasisCameraPositionModifier.FollowSubject,
                 rotationModifier = BasisCameraRotationModifier.MatchSubject,
             };
             stack.subject.modifier = BasisCameraSubjectModifier.FixedPoint;
@@ -450,8 +477,8 @@ namespace Basis.Tests.Camera
             stack.Sanitize();
 
             Assert.That(stack.rotationModifier, Is.EqualTo(BasisCameraRotationModifier.Hold));
-            Assert.That(stack.positionModifier, Is.EqualTo(BasisCameraPositionModifier.Orbit),
-                "A place can still be orbited; it just cannot be faced.");
+            Assert.That(stack.positionModifier, Is.EqualTo(BasisCameraPositionModifier.FollowSubject),
+                "A place can still be followed; it just cannot be faced.");
         }
     }
 }

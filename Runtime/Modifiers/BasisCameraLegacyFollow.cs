@@ -21,7 +21,6 @@ namespace Basis.Cinematics
         public bool autoFollowPlayspace;
         public float autoFollowLookAtHeightOffset;
         public float autoFollowLateralTracking;
-        public float subjectFramingRadius;
 
         public BasisCameraLegacyFollow()
         {
@@ -30,7 +29,6 @@ namespace Basis.Cinematics
             autoFollowPlayspace = true;
             autoFollowLookAtHeightOffset = 0f;
             autoFollowLateralTracking = 0.5f;
-            subjectFramingRadius = 0.45f;
         }
 
         /// <summary>
@@ -49,9 +47,8 @@ namespace Basis.Cinematics
             stack.follow.lateralTracking = Mathf.Clamp01(autoFollowLateralTracking);
             stack.lookAt.rotationOffset = autoFollowRotationOffset;
 
-            stack.subject.anchorToBody = autoFollowPlayspace;
+            stack.subject.followPoint = BasisCameraLegacyAnchor.FollowPoint(autoFollowPlayspace);
             stack.subject.aimHeightOffset = autoFollowLookAtHeightOffset;
-            stack.subject.framingRadius = subjectFramingRadius > 0f ? subjectFramingRadius : 0.45f;
 
             stack.Sanitize();
         }
@@ -77,6 +74,40 @@ namespace Basis.Cinematics
                 legacy = null;
             }
             return legacy != null;
+        }
+    }
+
+    /// <summary>What the camera moved with while that was one switch: on for the body, off for the playspace.</summary>
+    [Serializable]
+    public class BasisCameraLegacyAnchor
+    {
+        private const int NotSaved = -1;
+
+        [Serializable]
+        public class Stack
+        {
+            public Subject subject = new Subject();
+        }
+
+        [Serializable]
+        public class Subject
+        {
+            public bool anchorToBody = true;
+            public int followPoint = NotSaved;
+        }
+
+        public Stack modifiers = new Stack();
+
+        public static BasisCameraFollowPoint FollowPoint(bool anchorToBody) => anchorToBody ? BasisCameraFollowPoint.Body : BasisCameraFollowPoint.Playspace;
+
+        /// <summary>Carries the switch of a settings file that has no follow point yet onto its stack.</summary>
+        public static void Apply(string json, BasisCameraModifierStack stack)
+        {
+            BasisCameraLegacyAnchor saved = JsonUtility.FromJson<BasisCameraLegacyAnchor>(json);
+            if (saved?.modifiers?.subject != null && saved.modifiers.subject.followPoint == NotSaved)
+            {
+                stack.subject.followPoint = FollowPoint(saved.modifiers.subject.anchorToBody);
+            }
         }
     }
 

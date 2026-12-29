@@ -773,7 +773,9 @@ public partial class BasisHandHeldCameraUI
             bloomThreshold = bloom != null ? bloom.threshold.value : 0.5f,
             contrast = colorAdjustments != null ? colorAdjustments.contrast.value : 1f,
             saturation = colorAdjustments != null ? colorAdjustments.saturation.value : 1f,
-            depthAperture = DepthApertureSlider != null ? DepthApertureSlider.value : 1f,
+            depthAperture = HHC != null && HHC.ApertureMode != BasisCameraApertureMode.Manual ? HHC.OwnAperture : DepthApertureSlider != null ? DepthApertureSlider.value : 1f,
+            apertureMode = HHC != null ? (int)HHC.ApertureMode : baseline.apertureMode,
+            apertureFarBlur = HHC != null ? HHC.HeldFarBlur : baseline.apertureFarBlur,
             depthFocusDistance = DepthFocusDistanceSlider != null ? DepthFocusDistanceSlider.value : 10f,
             // depthIsActive owns whether DoF is on, so it has to be captured from the live effect.
             // It was never saved before, which only went unnoticed because loading re-derived the
@@ -830,6 +832,10 @@ public partial class BasisHandHeldCameraUI
             giFireflyClamp = baseline.giFireflyClamp,
             giReflectionProbes = baseline.giReflectionProbes,
             giMirrors = baseline.giMirrors,
+            fogUse = HHC != null ? (HHC.FogOff ? 1 : 0) : baseline.fogUse,
+            ambientOcclusionUse = HHC != null ? (int)HHC.EffectUse(BasisCameraEffect.AmbientOcclusion) : baseline.ambientOcclusionUse,
+            reflectionsUse = HHC != null ? (int)HHC.EffectUse(BasisCameraEffect.Reflections) : baseline.reflectionsUse,
+            globalIlluminationUse = HHC != null ? (int)HHC.EffectUse(BasisCameraEffect.GlobalIllumination) : baseline.globalIlluminationUse,
             // Ray Traced Ambient Occlusion is platform-gated the same way, for the same reason.
             overrideRTAO = baseline.overrideRTAO,
             rtaoMode = baseline.rtaoMode,
@@ -851,6 +857,7 @@ public partial class BasisHandHeldCameraUI
             vignette = HHC != null && HHC.MetaData.vignette != null ? HHC.MetaData.vignette.intensity.value : 0f,
             chromaticAberration = HHC != null && HHC.MetaData.chromaticAberration != null ? HHC.MetaData.chromaticAberration.intensity.value : 0f,
             filmGrain = HHC != null && HHC.MetaData.filmGrain != null ? HHC.MetaData.filmGrain.intensity.value : 0f,
+            filmGrainScale = 1,
             filmGrainType = HHC != null && HHC.MetaData.filmGrain != null ? (int)HHC.MetaData.filmGrain.type.value : baseline.filmGrainType,
             filmGrainResponse = HHC != null && HHC.MetaData.filmGrain != null ? HHC.MetaData.filmGrain.response.value : baseline.filmGrainResponse,
             bloomTint = HHC != null && HHC.MetaData.bloom != null ? HHC.MetaData.bloom.tint.value : baseline.bloomTint,
@@ -876,7 +883,7 @@ public partial class BasisHandHeldCameraUI
             motionBlurQuality = HHC != null && HHC.MetaData.motionBlur != null ? (int)HHC.MetaData.motionBlur.quality.value : baseline.motionBlurQuality,
             motionBlurMode = HHC != null && HHC.MetaData.motionBlur != null ? (int)HHC.MetaData.motionBlur.mode.value : baseline.motionBlurMode,
             autoFocusFollowSubject = HHC != null && HHC.autoFocusFollowSubject,
-            modifiers = HHC != null ? HHC.Modifiers.Clone() : new BasisCameraModifierStack(),
+            modifiers = HHC != null ? HHC.SavedModifiers() : new BasisCameraModifierStack(),
             detachedMarker = HHC != null ? (int)HHC.detachedMarker : (int)BasisCameraDetachedMarker.Puck,
             detachedMarkerScale = HHC != null ? HHC.DetachedMarkerScale : baseline.detachedMarkerScale,
             puckSharing = HHC != null && HHC.puckShared ? 1 : 0,
@@ -903,7 +910,7 @@ public partial class BasisHandHeldCameraUI
             flyTurnSpeed = HHC != null ? HHC.vrFlyTurnSpeed : baseline.flyTurnSpeed,
             flyMouseSensitivity = HHC != null ? HHC.mouseSensitivity : baseline.flyMouseSensitivity,
             flyMomentum = HHC == null || HHC.useMomentum,
-            flyReturns = HHC == null || HHC.flyReturns,
+            flyReturns = HHC != null ? HHC.flyReturns : baseline.flyReturns,
             flyReturnDelay = HHC != null ? HHC.flyReturnDelay : baseline.flyReturnDelay,
             flyMovementFollowsPitch = HHC == null || HHC.vrFlyMovementFollowsPitch,
             showFlyOnMainMenu = HHC != null && HHC.showFlyOnMainMenu,
@@ -926,6 +933,7 @@ public partial class BasisHandHeldCameraUI
             videoFrameRate = HHC != null ? HHC.VideoRecordingFrameRate : baseline.videoFrameRate,
             videoWidth = HHC != null ? HHC.VideoRecordingWidth : baseline.videoWidth,
             videoQuality = HHC != null ? HHC.VideoRecordingQuality : baseline.videoQuality,
+            videoFormat = HHC != null ? (int)HHC.VideoRecordingFormat : baseline.videoFormat,
             videoTimeLimit = HHC == null || HHC.VideoRecordingTimeLimit,
             videoContinuousClips = HHC != null && HHC.VideoContinuousClips,
             photogrammetryDistanceMeters = HHC != null ? HHC.PhotogrammetryDistanceMeters : baseline.photogrammetryDistanceMeters,
@@ -939,8 +947,15 @@ public partial class BasisHandHeldCameraUI
             streamQuality = HHC != null ? HHC.VideoOutputSettings.WebQuality : baseline.streamQuality,
             streamPort = HHC != null ? HHC.VideoOutputSettings.WebPort : baseline.streamPort,
             streamSenderName = HHC != null ? HHC.VideoOutputSettings.SenderName ?? string.Empty : baseline.streamSenderName,
+            streamFit = HHC != null ? (int)HHC.StreamFit : baseline.streamFit,
+            uprightPictures = HHC != null ? (int)HHC.UprightPictures : baseline.uprightPictures,
+            photoCountdownSeconds = HHC != null ? HHC.PhotoCountdownSeconds : baseline.photoCountdownSeconds,
+            buttonFadeAfter = HHC != null ? HHC.ButtonFadeAfter : baseline.buttonFadeAfter,
+            buttonFadeTo = HHC != null ? HHC.ButtonFadeTo : baseline.buttonFadeTo,
+            drawerCloseAfter = HHC != null ? HHC.DrawerCloseAfter : baseline.drawerCloseAfter,
             directToScreen = HHC != null && HHC.DirectToScreen,
             directToScreenFit = HHC != null ? (int)HHC.DirectToScreenFit : baseline.directToScreenFit,
+            directToScreenResolution = HHC != null ? (int)HHC.DirectToScreenResolution : baseline.directToScreenResolution,
             directToScreenAlignX = HHC != null ? HHC.DirectToScreenAlignment.x : baseline.directToScreenAlignX,
             directToScreenAlignY = HHC != null ? HHC.DirectToScreenAlignment.y : baseline.directToScreenAlignY,
             directToScreenDisplay = HHC != null ? HHC.DirectToScreenDisplay : baseline.directToScreenDisplay,
@@ -1021,6 +1036,18 @@ public partial class BasisHandHeldCameraUI
 #endif
 
         settings.extensions = HHC != null ? HHC.SaveExtensionSettings() : baseline.extensions;
+        if (HHC != null)
+        {
+            HHC.SaveLook(settings);
+        }
+        else
+        {
+            settings.lookId = baseline.lookId;
+            settings.lookStrength = baseline.lookStrength;
+            settings.photoStamp = baseline.photoStamp;
+            settings.photoBorder = baseline.photoBorder;
+            settings.effectValues = baseline.effectValues;
+        }
         return settings;
     }
 
@@ -1045,6 +1072,7 @@ public partial class BasisHandHeldCameraUI
         try
         {
             ApplySettings(new CameraSettings());
+            HHC?.SetQuarterTurns(0);
             BasisDebug.Log("Settings have been reset to default values.");
         }
         catch (Exception ex)
@@ -1067,16 +1095,22 @@ public partial class BasisHandHeldCameraUI
         try
         {
             string json = await BasisFiles.ReadAllTextAsync(path);
-            var loaded = JsonUtility.FromJson<CameraSettings>(json);
-            UpgradeLegacyFollow(loaded, json);
-            MigrateSettings(loaded);
-            ApplySettings(loaded);
+            ApplySettings(ReadSettings(json));
         }
         catch (Exception ex)
         {
             BasisDebug.LogError($"[LoadSettings] Failed to load settings: {ex.Message}");
             ApplySettings(new CameraSettings());
         }
+    }
+
+    /// <summary>Settings from the text they are saved as, brought up to date.</summary>
+    private static CameraSettings ReadSettings(string json)
+    {
+        var loaded = JsonUtility.FromJson<CameraSettings>(json);
+        UpgradeLegacyFollow(loaded, json);
+        MigrateSettings(loaded);
+        return loaded;
     }
 
     /// <summary>
@@ -1092,12 +1126,18 @@ public partial class BasisHandHeldCameraUI
     /// </summary>
     private static void UpgradeLegacyFollow(CameraSettings settings, string json)
     {
-        if (settings == null || settings.settingsVersion >= BasisCameraLegacyFollow.UpgradedAtVersion)
+        if (settings == null)
         {
             return;
         }
 
         settings.modifiers ??= new BasisCameraModifierStack();
+        if (settings.settingsVersion >= BasisCameraLegacyFollow.UpgradedAtVersion)
+        {
+            BasisCameraLegacyAnchor.Apply(json, settings.modifiers);
+            return;
+        }
+
         if (BasisCameraLegacyFollow.TryRead(json, out BasisCameraLegacyFollow legacy))
         {
             legacy.ApplyTo(settings.modifiers);
@@ -1140,12 +1180,9 @@ public partial class BasisHandHeldCameraUI
 
         if (settings.settingsVersion < 6)
         {
-            // Both zero-fill to values that are not just wrong but harmful: a transparent black
-            // custom background, and a zero framing radius that would dolly the camera into the
-            // subject's face the moment Framing mode was picked.
+            // Zero-fills to a transparent black custom background.
             var defaults = new CameraSettings();
             settings.backgroundCustomColor = defaults.backgroundCustomColor;
-            settings.modifiers.subject.framingRadius = defaults.modifiers.subject.framingRadius;
         }
 
         if (settings.settingsVersion < 7)
@@ -1170,9 +1207,6 @@ public partial class BasisHandHeldCameraUI
             // file said. LoadSettings hands the legacy block over separately; a file reaching here
             // without one keeps those defaults, which is the shipped configuration.
             settings.modifiers ??= new BasisCameraModifierStack();
-            settings.modifiers.subject.framingRadius = settings.modifiers.subject.framingRadius > 0f
-                ? settings.modifiers.subject.framingRadius
-                : new CameraSettings().modifiers.subject.framingRadius;
         }
 
         if (settings.settingsVersion < 12)
@@ -1220,7 +1254,49 @@ public partial class BasisHandHeldCameraUI
             settings.showExposureOnCamera = true;
         }
 
+        if (settings.settingsVersion < 17)
+        {
+            // Every older file holds the old default, on, whether or not anyone chose it.
+            settings.flyReturns = false;
+        }
+
+        if (settings.filmGrainScale < 1)
+        {
+            settings.filmGrain = BasisCameraModePresets.GrainFromFormer(settings.filmGrain, settings.filmGrainType, settings.filmGrainResponse);
+            settings.filmGrainScale = 1;
+        }
+
+        if (settings.settingsVersion < 18 && settings.videoFrameRate == 30 && settings.videoQuality == 80 && settings.videoWidth == 1920)
+        {
+            // All three still at the old defaults: nobody has set up their recordings. One of them changed, and all of them stay.
+            var defaults = new CameraSettings();
+            settings.videoFrameRate = defaults.videoFrameRate;
+            settings.videoQuality = defaults.videoQuality;
+        }
+
         settings.modifiers ??= new BasisCameraModifierStack();
+        if (settings.settingsVersion < 19)
+        {
+            // What there was before a new camera starts out Smooth, so that a saved camera moves as it did.
+            settings.modifiers.UseSimpleStyles();
+        }
+        if (settings.settingsVersion < 20 && settings.modifiers.follow.distanceChange == 0.25f)
+        {
+            // The old default: near the player it showed as the camera going in and out with every few steps.
+            settings.modifiers.follow.distanceChange = 0f;
+        }
+        if (settings.settingsVersion < 21 && settings.modifiers.follow.damping == new Vector3(0.35f, 0.5f, 0.5f)
+            && (settings.settingsVersion < 19 || settings.modifiers.follow.moveStyle == BasisCameraMoveStyle.Smooth))
+        {
+            // Still at the old defaults, which nobody chose.
+            settings.modifiers.follow.damping = BasisCameraFollowSettings.Default.damping;
+            settings.modifiers.follow.moveStyle = BasisCameraFollowSettings.Default.moveStyle;
+        }
+        if (settings.settingsVersion < 22 && settings.videoFormat == (int)BasisVideoFormat.Avi)
+        {
+            // The old default. Where the system cannot write an MKV, the recording is still an AVI.
+            settings.videoFormat = (int)BasisVideoFormat.Mkv;
+        }
         settings.modifiers.Sanitize();
         settings.settingsVersion = CameraSettings.CurrentVersion;
     }
@@ -1359,6 +1435,7 @@ public partial class BasisHandHeldCameraUI
             // has the last word over the resolution list — and the mode compares the body, so a
             // camera whose body had not landed yet would be judged as the wrong kind of camera.
             HHC.RestoreBody(settings.cameraBody, settings.exposuresRemaining, settings.flashEnabled);
+            HHC.RestoreLook(settings);
 
             // Last: the mode is a statement about everything above it, so it can only be restored
             // once all of it has landed. Restoring earlier would have the re-derive compare the
@@ -1406,7 +1483,6 @@ public partial class BasisHandHeldCameraUI
 
         if (HHC.MetaData.depthOfField != null)
         {
-            HHC.MetaData.depthOfField.aperture.value = Mathf.Clamp(settings.depthAperture, MinAperture, MaxAperture);
             // Focal length before focus: the minimum focus distance is derived from it.
             ChangeDoFFocalLength(settings.dofFocalLength);
             // Style first, then the on/off — ApplyDoFModeOnly deliberately does not touch active,
@@ -1414,6 +1490,7 @@ public partial class BasisHandHeldCameraUI
             ApplyDoFModeOnly(settings.dofMode);
             HHC.MetaData.depthOfField.active = settings.depthIsActive;
             HHC.ApplyFocusDistance(settings.depthFocusDistance);
+            HHC.RestoreAperture(settings.apertureMode, settings.depthAperture, settings.apertureFarBlur);
             ChangeDoFBladeCount(settings.dofBladeCount);
         }
 
@@ -1514,6 +1591,7 @@ public partial class BasisHandHeldCameraUI
         HHC.SetVideoRecordingFrameRate(settings.videoFrameRate);
         HHC.SetVideoRecordingWidth(settings.videoWidth);
         HHC.SetVideoRecordingQuality(settings.videoQuality);
+        HHC.SetVideoRecordingFormat(BasisVideoFormats.Sanitize(settings.videoFormat));
         HHC.VideoRecordingTimeLimit = settings.videoTimeLimit;
         HHC.VideoContinuousClips = settings.videoContinuousClips;
         HHC.SetPhotogrammetryDistance(settings.photogrammetryDistanceMeters);
@@ -1522,10 +1600,18 @@ public partial class BasisHandHeldCameraUI
         HHC.SetPhotogrammetryPathSettleSeconds(settings.photogrammetryPathSettleSeconds);
         HHC.ApplyStreamSettings((BasisVideoTransport)settings.streamTransport, settings.streamWidth, settings.streamHeight, settings.streamFrameRate, settings.streamQuality, settings.streamPort, settings.streamSenderName);
 
+        HHC.SetStreamFit(BasisCameraUpright.SanitizeStreamFit(settings.streamFit));
+        HHC.SetUprightPictures(BasisCameraUpright.SanitizePictures(settings.uprightPictures));
+        HHC.SetPhotoCountdown(settings.photoCountdownSeconds);
+        HHC.SetButtonFadeAfter(settings.buttonFadeAfter);
+        HHC.SetButtonFadeTo(settings.buttonFadeTo);
+        HHC.SetDrawerCloseAfter(settings.drawerCloseAfter);
+
         // After the body, which this defers to: a file that names a film body and asks for the
         // monitor loads with the setting kept and the window left alone, as the panel then says.
         // The fit and alignment first, so the window is taken over already placed.
         HHC.SetDirectToScreenFit(BasisCameraDirectToScreen.SanitizeFit(settings.directToScreenFit));
+        HHC.SetDirectToScreenResolution(BasisCameraDirectToScreen.SanitizeResolution(settings.directToScreenResolution));
         HHC.SetDirectToScreenAlignment(settings.directToScreenAlignX, settings.directToScreenAlignY);
         HHC.SetDirectToScreenDisplay(settings.directToScreenDisplay);
         HHC.SetDirectToScreen(settings.directToScreen);
@@ -1592,6 +1678,11 @@ public partial class BasisHandHeldCameraUI
         HHC.SetRTAOOverrideSpecularRelief(settings.rtaoSpecularRelief);
         HHC.SetOverrideRTAO(settings.overrideRTAO);
 #endif
+
+        HHC.SetFogOff(settings.fogUse == 1);
+        HHC.SetEffectUse(BasisCameraEffect.AmbientOcclusion, BasisCameraEffects.Sanitize(settings.ambientOcclusionUse));
+        HHC.SetEffectUse(BasisCameraEffect.Reflections, BasisCameraEffects.Sanitize(settings.reflectionsUse));
+        HHC.SetEffectUse(BasisCameraEffect.GlobalIllumination, BasisCameraEffects.Sanitize(settings.globalIlluminationUse));
     }
 
     /// <summary>
@@ -1707,7 +1798,7 @@ public partial class BasisHandHeldCameraUI
     {
         if (HHC.MetaData.depthOfField != null)
         {
-            HHC.MetaData.depthOfField.aperture.value = Mathf.Clamp(value, MinAperture, MaxAperture);
+            HHC.MoveAperture(value);
             if (DepthApertureOutput != null) DepthApertureOutput.text = HHC.MetaData.depthOfField.aperture.value.ToString();
         }
     }

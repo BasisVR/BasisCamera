@@ -142,13 +142,13 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
-        public void ThePreviewLivesOnALayerNoCaptureCanPutBackInTheShot()
+        public void ThePreviewLivesOnTheCamerasOwnLayer()
         {
             // It is parked out along the lens axis, square in front of the camera, so the layer is
             // the only thing keeping it out of the picture — the same bargain the puck makes.
             int marker = BasisCameraCaptureLayers.Marker;
-            Assert.That(marker, Is.GreaterThanOrEqualTo(0), "This project no longer defines the OverlayUI layer.");
-            Assert.That(BasisCameraCaptureLayers.IsUserTogglable(marker), Is.False);
+            Assert.That(marker, Is.GreaterThanOrEqualTo(0), "This project no longer defines the HandHeldCameraUI layer.");
+            Assert.That(marker, Is.Not.EqualTo(LayerMask.NameToLayer("OverlayUI")), "Showing the menus would put it back in the shot.");
         }
 
         [Test]

@@ -80,6 +80,7 @@ namespace Basis.HandheldCameraSystem
             }
             _addedDrawers.Clear();
             BuildExposure();
+            BuildFocus();
             IReadOnlyList<CameraDrawerPage> pages = CameraDrawers.All;
             for (int Index = 0; Index < pages.Count; Index++)
             {
@@ -89,7 +90,7 @@ namespace Basis.HandheldCameraSystem
         private void AddDrawer(CameraDrawerPage page)
         {
             CameraDrawer drawer = Instantiate(_drawerPrefab, _leftSide);
-            CameraDrawerContent content = new CameraDrawerContent(_camera, this, (RectTransform)drawer.transform, _sliderPrefab, _drawerButtonPrefab);
+            CameraDrawerContent content = new CameraDrawerContent(_camera, this, new CameraDrawerParts((RectTransform)drawer.transform), (RectTransform)drawer.transform, _sliderPrefab, _drawerButtonPrefab);
             try
             {
                 page.Build(content);
@@ -104,9 +105,6 @@ namespace Basis.HandheldCameraSystem
             _backdrop.Assign(drawer);
             _backdrop.Assign(tab);
             _theme.Add(drawer.GetComponent<ScreenShape>(), CameraScreenTheme.Role.Panel);
-            Quaternion rotation = Quaternion.Euler(0f, 0f, _angle);
-            content.SetContentRotation(rotation);
-            tab.SetContentRotation(rotation);
             _tabs.Add(tab, drawer);
             _addedDrawers.Add(new AddedDrawer { page = page, drawer = drawer, tab = tab, content = content });
         }
@@ -136,6 +134,10 @@ namespace Basis.HandheldCameraSystem
                     {
                         added.content.Tick(deltaTime);
                     }
+                    else
+                    {
+                        added.content.CloseList();
+                    }
                 }
                 catch (Exception e)
                 {
@@ -145,14 +147,6 @@ namespace Basis.HandheldCameraSystem
                 }
             }
         }
-        private void RotateAddedDrawers(Quaternion rotation)
-        {
-            for (int Index = 0; Index < _addedDrawers.Count; Index++)
-            {
-                _addedDrawers[Index].content.SetContentRotation(rotation);
-            }
-            _exposureContent?.SetContentRotation(rotation);
-        }
         private void RefreshAddedDrawers(bool resetPointer)
         {
             for (int Index = 0; Index < _addedDrawers.Count; Index++)
@@ -160,6 +154,7 @@ namespace Basis.HandheldCameraSystem
                 _addedDrawers[Index].content.Refresh(resetPointer);
             }
             _exposureContent?.Refresh(resetPointer);
+            _focusContent?.Refresh(resetPointer);
         }
         private FocusableButton FindHoveredInAddedDrawer()
         {

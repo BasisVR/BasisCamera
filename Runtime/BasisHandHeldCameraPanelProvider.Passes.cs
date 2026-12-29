@@ -21,7 +21,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _passesSection = PanelSectionToggle.CreateNewEntry(parent);
             _passesGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _passesSection, parent, BasisLocalization.Get("camera.passes"), false);
-            RectTransform content = _passesGroup.ContentParent;
+            DeferRows(_passesSection, _passesGroup, BuildRenderPassesRows);
+        }
+
+        private void BuildRenderPassesRows(RectTransform content)
+        {
             BasisHandHeldCameraUI.CameraSettings defaults = new BasisHandHeldCameraUI.CameraSettings();
 
             _passOutputDropdown = PanelDropdown.CreateNewEntry(content);

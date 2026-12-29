@@ -50,6 +50,15 @@ namespace Basis.HandheldCameraSystem
             get => _glow;
             set => Set(ref _glow, value);
         }
+        /// <summary>For a shape made in code.</summary>
+        internal void Style(float radius, float soft, float rim, Fill fill)
+        {
+            _radius = radius;
+            _soft = soft;
+            _rim = rim;
+            _fill = fill;
+            SetVerticesDirty();
+        }
         private void Set(ref float field, float value)
         {
             if (field == value)

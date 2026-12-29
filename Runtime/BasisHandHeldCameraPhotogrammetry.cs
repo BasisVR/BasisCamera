@@ -14,6 +14,12 @@ public partial class BasisHandHeldCamera
     private float photogrammetryDistanceMeters = 0.3f, photogrammetryAngleDegrees = 15f, photogrammetryPathSettleSeconds = 0.5f;
     private int photogrammetryWidth = 1280;
     private bool isRecordingPhotogrammetryPath, isReplayingPhotogrammetryPath;
+    private RenderTexture photogrammetryFeed;
+    private Vector3 photogrammetryFeedPosition;
+    private Quaternion photogrammetryFeedRotation;
+    private float photogrammetryFeedFieldOfView;
+    private int photogrammetryFeedFrames;
+    private string photogrammetryFolder;
     public float PhotogrammetryDistanceMeters => photogrammetryDistanceMeters;
     public float PhotogrammetryAngleDegrees => photogrammetryAngleDegrees;
     public float PhotogrammetryPathSettleSeconds => photogrammetryPathSettleSeconds;
@@ -56,13 +62,27 @@ public partial class BasisHandHeldCamera
     {
         if (isReplayingPhotogrammetryPath || photogrammetrySession.State != BasisCameraRecordingState.Recording) return false;
 
-        captureCamera.transform.GetPositionAndRotation(out Vector3 position, out Quaternion rotation);
-        if (!photogrammetrySession.TryCapture(renderTexture, position, rotation, captureCamera.fieldOfView)) return false;
+        if (!TryCapturePhotogrammetryFeed()) return false;
 
-        lastPhotogrammetryPosition = position;
-        lastPhotogrammetryRotation = rotation;
+        lastPhotogrammetryPosition = photogrammetryFeedPosition;
+        lastPhotogrammetryRotation = photogrammetryFeedRotation;
         return true;
     }
+    /// <summary>
+    /// A photo shows the feed's last frame, so the pose that goes with it is the one that frame was rendered from.
+    /// The projection gives the field of view as well, which on a physical camera also depends on the gate fit.
+    /// </summary>
+    private void NotePhotogrammetryRender()
+    {
+        if (!IsPhotogrammetryActive || captureCamera.targetTexture != renderTexture) return;
+
+        captureCamera.transform.GetPositionAndRotation(out photogrammetryFeedPosition, out photogrammetryFeedRotation);
+        photogrammetryFeedFieldOfView = 2f * Mathf.Atan(1f / Mathf.Max(0.0001f, Mathf.Abs(captureCamera.projectionMatrix.m11))) * Mathf.Rad2Deg;
+        photogrammetryFeed = renderTexture;
+        photogrammetryFeedFrames++;
+    }
+    private bool HasPhotogrammetryFeed => photogrammetryFeed != null && photogrammetryFeed == renderTexture;
+    private bool TryCapturePhotogrammetryFeed() => HasPhotogrammetryFeed && photogrammetrySession.TryCapture(renderTexture, photogrammetryFeedPosition, photogrammetryFeedRotation, photogrammetryFeedFieldOfView);
     public bool StartRecordingPhotogrammetryPath()
     {
         if (isRecordingPhotogrammetryPath || isReplayingPhotogrammetryPath || photogrammetrySession.State != BasisCameraRecordingState.Idle || captureCamera == null) return false;
@@ -102,7 +122,16 @@ public partial class BasisHandHeldCamera
     private bool TryStartPhotogrammetryCapture(out int width, out int height)
     {
         if (!TryBeginClipRecording("Photogrammetry", photogrammetryWidth, BasisCameraRecordingLimits.MinPhotogrammetryWidth, BasisCameraRecordingLimits.MaxPhotogrammetryWidth, out width, out height, out string timestamp)) return false;
-        return photogrammetrySession.Start(width, height, Path.Combine(BasisCameraPhotoFolder.Location, "Photogrammetry", timestamp));
+        string root = Path.Combine(BasisCameraPhotoFolder.Location, "Photogrammetry"), folder = Path.Combine(root, timestamp);
+        for (int Number = 2; Directory.Exists(folder); Number++)
+        {
+            folder = Path.Combine(root, timestamp + "_" + Number);
+        }
+        if (!photogrammetrySession.Start(width, height, folder)) return false;
+
+        photogrammetryFolder = folder;
+        photogrammetryFeed = null;
+        return true;
     }
     private void TickPhotogrammetry()
     {
@@ -112,16 +141,9 @@ public partial class BasisHandHeldCamera
             {
                 StopPhotogrammetrySession();
             }
-            else
+            else if (HasPhotogrammetryFeed && BasisPhotogrammetryPose.ShouldCapture(lastPhotogrammetryPosition, lastPhotogrammetryRotation, photogrammetryFeedPosition, photogrammetryFeedRotation, photogrammetryDistanceMeters, photogrammetryAngleDegrees))
             {
-                captureCamera.transform.GetPositionAndRotation(out Vector3 position, out Quaternion rotation);
-                bool due = BasisPhotogrammetryPose.ShouldCapture(lastPhotogrammetryPosition, lastPhotogrammetryRotation, position, rotation, photogrammetryDistanceMeters, photogrammetryAngleDegrees);
-
-                if (due && photogrammetrySession.TryCapture(renderTexture, position, rotation, captureCamera.fieldOfView))
-                {
-                    lastPhotogrammetryPosition = position;
-                    lastPhotogrammetryRotation = rotation;
-                }
+                CapturePhotogrammetryFrameNow();
             }
         }
 
@@ -136,7 +158,12 @@ public partial class BasisHandHeldCamera
             }
         }
 
+        bool active = IsPhotogrammetryActive;
         photogrammetrySession.Tick();
+        if (active && !IsPhotogrammetryActive && photogrammetrySession.FramesEncoded > 0)
+        {
+            FinishLastSession(photogrammetryFolder);
+        }
     }
     private void ShutdownPhotogrammetry()
     {
@@ -146,6 +173,7 @@ public partial class BasisHandHeldCamera
             photogrammetryPathReplayCoroutine = null;
             isReplayingPhotogrammetryPath = false;
         }
+        isRecordingPhotogrammetryPath = false;
         photogrammetrySession.Shutdown();
     }
     private IEnumerator PhotogrammetryPathReplayRoutine(List<BasisPhotogrammetryPathPoint> route)
@@ -166,10 +194,12 @@ public partial class BasisHandHeldCamera
             }
             if (BasisNetworkModeration.CameraCaptureBlockedLocally) break;
 
+            int seen = photogrammetryFeedFrames;
             captureCamera.transform.SetPositionAndRotation(point.Position, point.Rotation);
-            while (!photogrammetrySession.TryCapture(renderTexture, point.Position, point.Rotation, captureCamera.fieldOfView))
+            while (!BasisNetworkModeration.CameraCaptureBlockedLocally && (photogrammetryFeedFrames == seen || !TryCapturePhotogrammetryFeed()))
             {
                 yield return null;
+                captureCamera.transform.SetPositionAndRotation(point.Position, point.Rotation);
             }
         }
 

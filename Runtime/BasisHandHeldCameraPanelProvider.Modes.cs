@@ -79,12 +79,14 @@ namespace Basis.BasisUI.HandHeldCamera
             BuildModeList();
             _modeDropdown.OnValueChanged = _ => OnModeSelected();
 
+            BuildOwnPresetSection(parent);
+
             _readoutSection = PanelSectionToggle.CreateNewEntry(parent);
             _readoutGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _readoutSection, parent, BasisLocalization.Get("camera.userMode.readout"), false);
-            BuildSettingsReadout(_readoutGroup.ContentParent);
+            DeferRows(_readoutSection, _readoutGroup, BuildSettingsReadout, hasDefaults: false);
             PanelSectionToggleHelpers.FinalizeCollapsibleGroup(
-                _readoutSection, _readoutGroup, false, OnSectionExpanded);
+                _readoutSection, _readoutGroup, false, OnReadoutExpanded);
         }
 
         /// <summary>
@@ -149,7 +151,7 @@ namespace Basis.BasisUI.HandHeldCamera
         /// </summary>
         private void RebuildModeLayout(PanelElementDescriptor group)
         {
-            if (group == null || _modePageContent == null) return;
+            if (_modePageContent == null || DeferLayout(group)) return;
 
             PanelElementDescriptor.RebuildLayoutChain(group.ContentParent, _modePageContent);
         }
@@ -167,6 +169,18 @@ namespace Basis.BasisUI.HandHeldCamera
             _readoutCard.SetTitle(string.Empty);
             if (_readoutCard.IconBackground != null) _readoutCard.IconBackground.SetActive(false);
             ReleaseControlSlot(_readoutCard);
+        }
+
+        /// <summary>The readout is a text of every setting, so it is only kept up to date while it can be read.</summary>
+        private bool ReadoutIsShown => _readoutCard != null && _readoutCard.gameObject.activeInHierarchy;
+
+        private void OnReadoutExpanded(bool visible)
+        {
+            if (visible && _activeCamera != null && _activeCamera.HandHeld != null)
+            {
+                RefreshReadout(_activeCamera.HandHeld.CaptureSettings());
+            }
+            OnSectionExpanded(visible);
         }
 
         /// <summary>
@@ -272,7 +286,11 @@ namespace Basis.BasisUI.HandHeldCamera
 
             bool changed = _activeCamera.RefreshCameraMode();
 
-            if (--_modeCheckCountdown <= 0)
+            if (!ReadoutIsShown)
+            {
+                _modeCheckCountdown = 0;
+            }
+            else if (--_modeCheckCountdown <= 0)
             {
                 _modeCheckCountdown = ModeCheckInterval;
                 if (_activeCamera.HandHeld != null) RefreshReadout(_activeCamera.HandHeld.CaptureSettings());
@@ -284,6 +302,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private void ClearModeReferences()
         {
             ClearBodyReferences();
+            ClearOwnPresetReferences();
 
             _modeDropdown = null;
             _lastShownKey = null;

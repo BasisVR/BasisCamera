@@ -132,6 +132,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         BasisCullingCameraRegistry.Unregister(captureCamera);
         BasisMirrorViewerRegistry.Unregister(captureCamera);
         ShutdownDirectToScreen();
+        ReleaseUpright();
         ReleaseRenderPasses();
         BasisCameraRenderTargets.Release(ref renderTexture);
         ReleaseFocusPeaking();
@@ -155,6 +156,10 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         BasisDeviceManagement.OnBootModeChanged -= OnBootModeChanged;
         BasisLocalCameraDriver.RenderSettingsApplied -= SyncBackgroundFromMainCamera;
         BasisLocalCameraDriver.ClipPlanesApplied -= MatchMainCameraClipPlanes;
+        ShutdownOwnEffects();
+        grain.Release();
+        blur.Release();
+        ReleaseWorldFog();
         OnPickupUse.RemoveListener(OnPickupUseCapture);
 
         base.OnDestroy();
@@ -196,6 +201,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
     private void SimulateLate()
     {
         TickDirectToScreen();
+        TickUpright();
         UpdateRenderGate();
         TickRenderPasses();
         TickBody();
@@ -212,6 +218,7 @@ public partial class BasisHandHeldCamera : BasisHandHeldCameraInteractable
         UpdateOnPropUIVisibility();
         TickFocusRack();
         UpdateAutoFocus();
+        TickAperture(Time.unscaledDeltaTime);
         UpdateFollowPip();
         UpdatePuckPreview();
         TickLookAtPointer();

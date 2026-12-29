@@ -2,7 +2,6 @@ using Basis.HandheldCameraSystem;
 using UnityEngine;
 public partial class BasisHandHeldCamera
 {
-    public const int TimerSeconds = 5;
     [Header("On-camera Screen")]
     public HandheldCameraScreen OnCameraScreen;
     [Tooltip("Which material on the Renderer is the picture. The body is one mesh, so the screen is one of several.")]

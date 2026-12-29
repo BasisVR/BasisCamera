@@ -1,3 +1,4 @@
+using Basis.Scripts.UI.NamePlate;
 using Basis;
 using Basis.BasisUI;
 using Basis.Scripts.BasisSdk.Helpers;
@@ -5,11 +6,14 @@ using Basis.Scripts.BasisSdk.Players;
 using Basis.Scripts.Drivers;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 public partial class BasisHandHeldCamera
 {
     private BasisRenderRateLimiter renderRateLimiter;
     private BasisMeshRendererCheck basisMeshRendererCheck;
     private bool rendererVisible = true, panelPreviewActive;
+    private readonly BasisCameraGrain grain = new BasisCameraGrain();
+    private readonly BasisCameraBlur blur = new BasisCameraBlur();
     private bool HasOffPropFeedConsumer => IsAnyVideoOutputActive || IsGifRecording || IsVideoRecording || IsPhotogrammetryActive || panelPreviewActive || IsPuckPreviewVisible || IsDirectToScreenPresenting;
     public void SetPanelPreviewActive(bool active)
     {
@@ -28,6 +32,11 @@ public partial class BasisHandHeldCamera
     }
     private void UpdateRenderGate()
     {
+        // Left open only when a render broke off half way.
+        EndOwnEffects();
+        grain.End();
+        blur.End();
+        ReleaseWorldFog();
         if (captureCamera == null) return;
 
         if (WaitingForCaptureLight || (!rendererVisible && !cameraHidden && !HasOffPropFeedConsumer))
@@ -40,6 +49,7 @@ public partial class BasisHandHeldCamera
         targetHz = BasisCameraRenderRate.Floor(targetHz, IsAnyVideoOutputActive, VideoOutputSettings.FrameRate);
         targetHz = BasisCameraRenderRate.Floor(targetHz, IsGifRecording, gifRecorder.FrameRate);
         targetHz = BasisCameraRenderRate.Floor(targetHz, IsVideoRecording, videoRecorder.FrameRate);
+        targetHz = BasisCameraRenderRate.Floor(targetHz, BasisCameraRenderRate.IsPinnedByRecording, BasisCameraRenderRate.RecordingHz);
         bool limitEnabled = BasisSettingsDefaults.LimitHandHeldCameraRate.RawValue && !IsDirectToScreenPresenting;
 
         captureCamera.enabled = renderRateLimiter.AllowThisFrame(Time.unscaledDeltaTime, targetHz, limitEnabled);
@@ -48,13 +58,33 @@ public partial class BasisHandHeldCamera
     {
         if (!ReferenceEquals(renderingCamera, captureCamera)) return;
         BasisLocalAvatarDriver.ScaleHeadToNormal();
+        BeginOwnEffects();
+        BasisNamePlateViews.Begin(captureCamera, ShowNamePlates);
+        grain.Begin(MetaData?.filmGrain, Mathf.Min(captureCamera.pixelWidth, captureCamera.pixelHeight));
+        EnqueueBlur();
+        HoldWorldFog();
         EnqueueRenderPasses();
     }
     private void OnEndCameraRendering(ScriptableRenderContext context, Camera renderingCamera)
     {
         if (!ReferenceEquals(renderingCamera, captureCamera)) return;
+        BasisNamePlateViews.End();
+        EndOwnEffects();
+        grain.End();
+        blur.End();
+        ReleaseWorldFog();
         MarkStreamFrameFresh();
+        feedRenderedAt = Time.unscaledTimeAsDouble;
+        NotePhotogrammetryRender();
         MarkRenderPassesRendered();
+    }
+    private void EnqueueBlur()
+    {
+        ScriptableRenderer renderer = CameraData != null && CameraData.renderPostProcessing ? CameraData.scriptableRenderer : null;
+        if (renderer != null && blur.Begin(MetaData?.depthOfField, MetaData?.bloom, Mathf.Min(captureCamera.pixelWidth, captureCamera.pixelHeight), out ScriptableRenderPass pass))
+        {
+            renderer.EnqueuePass(pass);
+        }
     }
     private void VisibilityFlag(bool isVisible)
     {

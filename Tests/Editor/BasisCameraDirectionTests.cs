@@ -16,10 +16,7 @@ namespace Basis.Tests.Camera
         {
             BasisCameraModifierStack stack = StackFixture.PositionOnly(modifier);
             stack.follow.positionOffset = new Vector3(0f, 0f, 1.4f);
-            stack.framing.directionOffset = new Vector3(0f, 0f, 1.4f);
             stack.follow.bindingMode = mode;
-            stack.framing.bindingMode = mode;
-            stack.orbit.followSubjectHeading = mode == BasisCameraBindingMode.SubjectYaw;
             return stack;
         }
 
@@ -34,8 +31,6 @@ namespace Basis.Tests.Camera
         }
 
         [TestCase(BasisCameraPositionModifier.FollowSubject)]
-        [TestCase(BasisCameraPositionModifier.FrameSubject)]
-        [TestCase(BasisCameraPositionModifier.Orbit)]
         public void TheAngleStandsTheCameraRoundTheSubjectFromTheirFront(BasisCameraPositionModifier modifier)
         {
             BasisCameraModifierStack stack = Stack(modifier, BasisCameraBindingMode.SubjectYaw);
@@ -45,8 +40,6 @@ namespace Basis.Tests.Camera
         }
 
         [TestCase(BasisCameraPositionModifier.FollowSubject)]
-        [TestCase(BasisCameraPositionModifier.FrameSubject)]
-        [TestCase(BasisCameraPositionModifier.Orbit)]
         public void AFixedAngleIgnoresTheSubjectTurning(BasisCameraPositionModifier modifier)
         {
             BasisCameraModifierStack stack = Stack(modifier, BasisCameraBindingMode.WorldSpace);
@@ -55,7 +48,6 @@ namespace Basis.Tests.Camera
         }
 
         [TestCase(BasisCameraPositionModifier.FollowSubject)]
-        [TestCase(BasisCameraPositionModifier.FrameSubject)]
         public void ANewAngleSwingsRoundTheSubjectInsteadOfThroughThem(BasisCameraPositionModifier modifier)
         {
             BasisCameraModifierStack stack = Stack(modifier, BasisCameraBindingMode.WorldSpace);
@@ -69,10 +61,96 @@ namespace Basis.Tests.Camera
             Assert.That(Heading(Settle(stack, state, 0f)), Is.EqualTo(170f).Within(1f));
         }
 
+        private static readonly BasisCameraBindingMode[] Bindings = { BasisCameraBindingMode.SubjectYaw, BasisCameraBindingMode.WorldSpace, BasisCameraBindingMode.SimpleFollow, BasisCameraBindingMode.FaceSubject };
+
+        private static Vector3 Orbiting(BasisCameraModifierStack stack, BasisCameraModifierState state, float seconds, int fps, Vector3 velocity, ref Vector3 at, out BasisCameraPose pose)
+        {
+            pose = default;
+            for (int Index = 0; Index < Mathf.RoundToInt(seconds * fps); Index++)
+            {
+                at += velocity / fps;
+                pose = BasisCameraModifierSolver.Solve(stack, state, StackFixture.Context(StackFixture.Subject(at, 20f), 1f / fps));
+            }
+            return pose.Position - at;
+        }
+
+        [Test]
+        public void OrbitSpeedTakesTheCameraRound_AtTheSameDistanceAndHeight([ValueSource(nameof(Bindings))] BasisCameraBindingMode binding, [Values(-90f, 30f)] float speed, [Values(30, 144)] int fps)
+        {
+            BasisCameraModifierStack stack = Stack(BasisCameraPositionModifier.FollowSubject, binding);
+            stack.follow.positionOffset = new Vector3(0f, 0.4f, 1.8f);
+            stack.follow.damping = BasisCameraFollowSettings.Default.damping;
+            stack.rotationModifier = BasisCameraRotationModifier.LookAtSubject;
+            BasisCameraModifierState state = StackFixture.State();
+            Vector3 at = Anchor;
+            float from = Heading(Orbiting(stack, state, 12f, fps, Vector3.zero, ref at, out _)), direction = stack.follow.direction;
+            stack.follow.orbitSpeed = speed;
+            for (int second = 1; second <= 9; second++)
+            {
+                Vector3 place = Orbiting(stack, state, 1f, fps, Vector3.zero, ref at, out BasisCameraPose pose);
+                Assert.That(Mathf.DeltaAngle(from + speed * second, Heading(place)), Is.EqualTo(0f).Within(0.5f), "after " + second);
+                Assert.That(new Vector2(place.x, place.z).magnitude, Is.EqualTo(1.8f).Within(0.01f));
+                Assert.That(place.y, Is.EqualTo(0.4f).Within(0.01f));
+                Assert.That(Vector3.Angle(pose.Rotation * Vector3.forward, StackFixture.Subject(at, 20f).LookPoint - pose.Position), Is.LessThan(0.5f), "looks at them");
+            }
+            Assert.That(stack.follow.direction, Is.EqualTo(direction), "the stack is what is saved");
+
+            Vector3 stood = Orbiting(stack, state, 0.5f, fps, Vector3.zero, ref at, out _);
+            BasisCameraModifierSolver.StopOrbit(stack, state);
+            Assert.That(Vector3.Distance(stood, Orbiting(stack, state, 5f, fps, Vector3.zero, ref at, out _)), Is.LessThan(0.01f), "0 stays there");
+            if (binding != BasisCameraBindingMode.SimpleFollow)
+            {
+                BasisCameraModifierState again = StackFixture.State();
+                Assert.That(Vector3.Distance(stood, Orbiting(stack, again, 12f, fps, Vector3.zero, ref at, out _)), Is.LessThan(0.01f), "and there after loading");
+            }
+        }
+
+        [Test]
+        public void AnOrbitRoundAWalkerHasNoSteps([ValueSource(nameof(Bindings))] BasisCameraBindingMode binding)
+        {
+            BasisCameraModifierStack stack = Stack(BasisCameraPositionModifier.FollowSubject, binding);
+            stack.follow.damping = BasisCameraFollowSettings.Default.damping;
+            stack.follow.lateralTracking = 0f;
+            stack.follow.orbitSpeed = 45f;
+            BasisCameraModifierState state = StackFixture.State();
+            Vector3 at = Anchor, walk = new Vector3(1f, 0f, 1f);
+            Orbiting(stack, state, 5f, 60, walk, ref at, out _);
+            Vector3 before = Orbiting(stack, state, 1f / 60f, 60, walk, ref at, out _), last = default;
+            for (int frame = 0; frame < 480; frame++)
+            {
+                Vector3 now = Orbiting(stack, state, 1f / 60f, 60, walk, ref at, out _), step = now - before;
+                Assert.That(step.magnitude, Is.LessThan(0.05f), "frame " + frame);
+                Assert.That(frame == 0 ? 0f : (step - last).magnitude, Is.LessThan(0.002f), "frame " + frame);
+                Assert.That(now.magnitude, Is.EqualTo(1.4f).Within(0.35f));
+                last = step;
+                before = now;
+            }
+        }
+
+        [Test]
+        public void AnOrbitWaitsWhileTheCameraIsMovedByHand()
+        {
+            BasisCameraModifierStack stack = Stack(BasisCameraPositionModifier.FollowSubject, BasisCameraBindingMode.WorldSpace);
+            stack.follow.orbitSpeed = 45f;
+            BasisCameraModifierState state = StackFixture.State();
+            BasisCameraSolveContext context = StackFixture.Context(StackFixture.Subject(Anchor));
+            BasisCameraModifierSolver.Solve(stack, state, context);
+            float turned = state.Turned;
+            context.OperatorMove = new Vector3(0f, 0.001f, 0f);
+            for (int Index = 0; Index < 60; Index++)
+            {
+                BasisCameraModifierSolver.Solve(stack, state, context);
+            }
+            Assert.That(state.Turned, Is.EqualTo(turned));
+            context.OperatorMove = Vector3.zero;
+            BasisCameraModifierSolver.Solve(stack, state, context);
+            Assert.That(state.Turned, Is.GreaterThan(turned));
+        }
+
         [Test]
         public void AGlancingHeadIsFollowedGently()
         {
-            BasisCameraModifierStack stack = Stack(BasisCameraPositionModifier.Orbit, BasisCameraBindingMode.SubjectYaw);
+            BasisCameraModifierStack stack = Stack(BasisCameraPositionModifier.FollowSubject, BasisCameraBindingMode.SubjectYaw);
             stack.subject.facing = BasisCameraFacing.Head;
             BasisCameraModifierState state = StackFixture.State();
             float start = Heading(Settle(stack, state, 0f, 10));
@@ -85,11 +163,9 @@ namespace Basis.Tests.Camera
         {
             BasisCameraModifierStack stack = new BasisCameraModifierStack();
             stack.follow.direction = float.NaN;
-            stack.framing.direction = 900f;
             stack.subject.facing = (BasisCameraFacing)9;
             stack.Sanitize();
             Assert.That(stack.follow.direction, Is.EqualTo(0f));
-            Assert.That(stack.framing.direction, Is.EqualTo(180f));
             Assert.That(stack.subject.facing, Is.EqualTo(BasisCameraFacing.Body));
         }
 

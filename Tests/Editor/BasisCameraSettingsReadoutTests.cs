@@ -1,4 +1,5 @@
 using Basis.BasisUI;
+using Basis.Cinematics;
 using NUnit.Framework;
 using UnityEngine;
 using CameraSettings = BasisHandHeldCameraUI.CameraSettings;
@@ -87,7 +88,7 @@ namespace Basis.Tests.Camera
         public void AValueChangedSinceTheMode_IsTheOnlyRowColoured()
         {
             _camera.ApplyCameraMode(BasisCameraMode.FollowMe);
-            _camera.subjectSettings.anchorToBody = !_camera.subjectSettings.anchorToBody;
+            _camera.subjectSettings.followPoint = BasisCameraFollowPoint.Playspace;
             _camera.RefreshCameraMode();
 
             Assert.That(_camera.CameraMode, Is.EqualTo(BasisCameraMode.Custom), "Precondition.");
@@ -106,7 +107,7 @@ namespace Basis.Tests.Camera
             // that moved is the one carrying the flipped flag.
             string coloured = ColouredRow(text);
             Assert.That(coloured, Does.Contain(BasisLocalization.Get(
-                _camera.subjectSettings.anchorToBody ? "ui.option.on" : "ui.option.off")));
+                BasisCameraModifiers.NameKey(_camera.subjectSettings.followPoint))));
 
             // The dropdown is showing Custom by now, so the page has to open by saying what it is
             // measuring against or the colour means nothing. Asserted on the shape rather than on

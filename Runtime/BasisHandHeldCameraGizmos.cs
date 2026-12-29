@@ -456,7 +456,7 @@ public sealed class BasisHandHeldCameraGizmos
         _follow.Sphere(sample.TargetPosition, nodeSize, tint);
         _follow.Line(sample.TargetPosition, sample.LookPoint, tint, LineWidth);
 
-        BuildRing(sample.TargetPosition, TeleportDistanceOf(camera) * sample.Scale);
+        BuildRing(sample.TargetPosition, camera.Modifiers.follow.teleportDistance * sample.Scale);
         _follow.Poly(_ring, sample.Snapped ? AxisXColor : GhostColor, true, ThinLineWidth);
 
         Vector3 live = camera.captureCamera.transform.position;
@@ -507,15 +507,10 @@ public sealed class BasisHandHeldCameraGizmos
             .Append(camera.Modifiers.lookAt.damping.y.ToString("0.00")).Append("s rot");
         if (sample.Snapped)
         {
-            _builder.Append("\nSNAP — past ").Append((TeleportDistanceOf(camera) * sample.Scale).ToString("0.0")).Append('m');
+            _builder.Append("\nSNAP — past ").Append((camera.Modifiers.follow.teleportDistance * sample.Scale).ToString("0.0")).Append('m');
         }
         return _builder.ToString();
     }
-
-    private static float TeleportDistanceOf(BasisHandHeldCamera camera) =>
-        camera.Modifiers.positionModifier == Basis.Cinematics.BasisCameraPositionModifier.FrameSubject
-            ? camera.Modifiers.framing.teleportDistance
-            : camera.Modifiers.follow.teleportDistance;
 
     private void DrawPinState(BasisHandHeldCamera camera, float scale, Vector3 viewer, bool readouts)
     {

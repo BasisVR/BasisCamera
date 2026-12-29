@@ -14,8 +14,6 @@ namespace Basis.Cinematics
         public Quaternion Rotation = Quaternion.identity;
         public float Fov = 40f;
 
-        public float Heading;
-        public float VerticalAxis;
         public float DollyPosition;
 
         /// <summary>
@@ -31,9 +29,9 @@ namespace Basis.Cinematics
         public Vector3 LastAnchor;
         public bool HasLastAnchor;
         public float SmoothedLateralSpeed;
-        public float TurnYaw;
+        public float TurnYaw, TurnTarget, TurnVelocity;
         public bool HasTurnYaw;
-        public float FaceYaw;
+        public float FaceYaw, FaceVelocity;
         public float FaceTarget;
         public float FaceOutside;
         public bool HasFaceYaw;
@@ -42,11 +40,12 @@ namespace Basis.Cinematics
         /// <summary>The angle around the subject the camera has swung to so far.</summary>
         public float Direction;
         public bool HasDirection;
-        public float HeadYaw;
-        public bool HasHeadYaw;
+        /// <summary>How far Orbit Speed has taken it round from there. Kept here and not in the stack, which is what gets saved.</summary>
+        public float Turned;
 
         /// <summary>The settled subject position, which the raw one is corrected toward.</summary>
         public Vector3 SteadyAnchor;
+        public Vector3 SteadySource;
         public bool HasSteadyAnchor;
 
         /// <summary>
@@ -69,14 +68,63 @@ namespace Basis.Cinematics
         public Vector3 RigWeightVelocity;
         public bool HasRigWeight;
 
-        public Vector3 OperatorOffset;
-        public float OperatorYawOffset, OperatorPitchOffset;
+        public Vector3 OperatorOffset, OperatorOffsetVelocity;
+        public float OperatorYawOffset, OperatorPitchOffset, OperatorYawVelocity, OperatorPitchVelocity;
         public float OperatorIdle;
 
         public Vector3 FollowAnchor;
         public Quaternion FollowFrame = Quaternion.identity;
         public float FollowScale = 1f, FollowCloseIn;
         public bool HasFollowFrame;
+
+        /// <summary>Degrees the frame has turned further than the camera has gone round the subject, and which way it faced when that was measured.</summary>
+        public float TurnBehind, TurnBehindVelocity, TurnFrameYaw;
+        public bool HasTurnFrame;
+
+        /// <summary>The subject jumped: the next solve stands and points where it should at once.</summary>
+        public bool Cut;
+
+        /// <summary>
+        /// The subject's place last frame, and what its speed has left the camera, the playhead and the aim behind by
+        /// (<see cref="BasisCameraLag"/>).
+        /// </summary>
+        public Vector3 SubjectAnchor;
+        public bool HasSubjectAnchor;
+
+        /// <summary>How much of Steady Subject and of Look Ahead applies, on its way to all or nothing.</summary>
+        public float SteadyShare, SteadyShareVelocity, LeadShare, LeadShareVelocity;
+        public Vector3 CameraLag, TrackLag, AimLag;
+
+        /// <summary>The part of <see cref="CameraLag"/> kept from the camera so that it holds its distance.</summary>
+        public Vector3 DistanceHeld;
+
+        /// <summary>How far the subject's speed has the camera from where it would otherwise stand, as shown last.</summary>
+        public Vector3 Trail;
+
+        /// <summary>How fast the camera goes toward its place, in the world, and turns toward its aim, in its own frame. The first of each is the part that catches up with the subject.</summary>
+        public Vector3 CameraLagVelocity, PlaceVelocity, AimLagVelocity, AimVelocity;
+
+        /// <summary>Where Steady keeps the camera, and what its place was set to then.</summary>
+        public Vector3 SteadyPlace, SteadyPlaceOffset;
+        public float SteadyPlaceDirection;
+        public bool HasSteadyPlace, PlaceMoving;
+        /// <summary>How much of the subject's speed Steady goes along with: all of it on the way, none at rest, eased between the two.</summary>
+        public float PlaceShare, PlaceShareVelocity;
+
+        /// <summary>The same for the aim.</summary>
+        public Quaternion SteadyAim = Quaternion.identity;
+        public Vector3 SteadyAimOffset;
+        public Vector4 SteadyAimFraming;
+        public bool HasSteadyAim, AimMoving;
+
+        /// <summary>Which way the aim was last frame, to tell a jump from a turn.</summary>
+        public Vector3 AimDirection;
+        public bool HasAimDirection;
+
+        public float TrackTarget;
+        public bool HasTrackTarget;
+        public Vector3 AimSight;
+        public bool HasAimSight;
 
         /// <summary>
         /// Continue from an explicit pose — the stack being fitted, or the camera being taken back
@@ -88,6 +136,7 @@ namespace Basis.Cinematics
             Rotation = rotation;
             Fov = fov;
             Initialized = true;
+            Cut = false;
             HasOcclusionDistance = false;
 
             PreviousPosition = position;
@@ -97,9 +146,42 @@ namespace Basis.Cinematics
             HasRigWeight = true;
             HasDollyZoomReference = false;
             ClearOperatorOffsets();
+            ResetPlaceGlide();
+            ResetAimGlide();
 
             ResetSubjectHistory();
             ResetSubjectSmoothing();
+            ResetSubjectLag();
+        }
+
+        /// <summary>Somebody holds the camera at a place: what the position modifiers remember of theirs is no longer so.</summary>
+        public void StandAt(Vector3 position)
+        {
+            Position = position;
+            OperatorOffset = Vector3.zero;
+            HasFollowFrame = false;
+            HasOcclusionDistance = false;
+            HasDollyZoomReference = false;
+            HasTrackTarget = false;
+            CameraLag = TrackLag = DistanceHeld = Trail = Vector3.zero;
+            ResetPlaceGlide();
+            ResetSubjectHistory();
+        }
+
+        /// <summary>The camera sets off from a standstill, to wherever its place is then.</summary>
+        public void ResetPlaceGlide()
+        {
+            CameraLagVelocity = PlaceVelocity = Vector3.zero;
+            PlaceShare = PlaceShareVelocity = 0f;
+            HasSteadyPlace = false;
+            HasTurnFrame = false;
+        }
+
+        public void ResetAimGlide()
+        {
+            AimLagVelocity = AimVelocity = Vector3.zero;
+            HasSteadyAim = false;
+            HasAimDirection = false;
         }
 
         public void ClearOperatorOffsets()
@@ -107,6 +189,8 @@ namespace Basis.Cinematics
             OperatorOffset = Vector3.zero;
             OperatorYawOffset = 0f;
             OperatorPitchOffset = 0f;
+            OperatorOffsetVelocity = Vector3.zero;
+            OperatorYawVelocity = OperatorPitchVelocity = 0f;
             OperatorIdle = 0f;
         }
 
@@ -140,6 +224,11 @@ namespace Basis.Cinematics
             }
 
             OperatorOffset = BasisCameraAnchorMath.TransportDirection(OperatorOffset, fromRotation, toRotation);
+            TurnFrameYaw += BasisCameraModifierSolver.YawDegrees(toRotation * Quaternion.Inverse(fromRotation));
+            PlaceVelocity = BasisCameraAnchorMath.TransportDirection(PlaceVelocity, fromRotation, toRotation);
+            SteadyPlace = BasisCameraAnchorMath.TransportPoint(SteadyPlace, fromPosition, fromRotation, toPosition, toRotation);
+            SteadyAim = BasisCameraAnchorMath.TransportRotation(SteadyAim, fromRotation, toRotation);
+            AimDirection = BasisCameraAnchorMath.TransportDirection(AimDirection, fromRotation, toRotation);
         }
 
         /// <summary>
@@ -150,16 +239,32 @@ namespace Basis.Cinematics
         public void Reseed()
         {
             Initialized = false;
+            Cut = true;
             HasOcclusionDistance = false;
             DollyCompleted = false;
             HasPreviousPosition = false;
             HasDollyZoomReference = false;
             HasRigWeight = false;
             HasDirection = false;
-            HasHeadYaw = false;
             ClearOperatorOffsets();
+            ResetPlaceGlide();
+            ResetAimGlide();
             ResetSubjectHistory();
             ResetSubjectSmoothing();
+            ResetSubjectLag();
+        }
+
+        /// <summary>What the camera is behind by is eased out as any other distance, whoever left it there.</summary>
+        public void ResetSubjectLag()
+        {
+            HasSubjectAnchor = false;
+            HasTrackTarget = false;
+            HasAimSight = false;
+            CameraLag = TrackLag = AimLag = DistanceHeld = Trail = Vector3.zero;
+            CameraLagVelocity = AimLagVelocity = Vector3.zero;
+            HasTurnFrame = false;
+            HasSteadyPlace = false;
+            HasSteadyAim = false;
         }
 
         /// <summary>

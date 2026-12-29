@@ -51,6 +51,11 @@ namespace Basis
 
         public int FrameCount { get; private set; }
 
+        /// <summary>Offsets and sizes are 32 bit, and many players read them as signed: past this a clip goes on in a new file.</summary>
+        public const long FullAtBytes = 1_900_000_000;
+
+        public bool IsFull => stream.Position >= FullAtBytes;
+
         public bool HasAudio => audioSampleRate > 0;
 
         public BasisMjpegAviWriter(Stream stream, int width, int height, int nominalFrameRate,

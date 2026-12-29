@@ -15,12 +15,22 @@ public partial class BasisHandHeldCameraUI
         /// block and the shot list with the modifier stack. v10 added the camera body. v11 added
         /// the film grading — grain shape, halation tint, vignette colour, split toning and lift.
         /// v12 added the Aim Along Track block. v14 puts the fly switch on the main menu.
+        /// v19 added the styles the camera moves and turns in.
         /// </summary>
-        public const int CurrentVersion = 16;
+        public const int CurrentVersion = 22;
         public int settingsVersion = CurrentVersion;
 
         /// <summary>What other packages keep with the camera. Entries for a package that is not installed are left alone.</summary>
         public System.Collections.Generic.List<Basis.HandheldCameraSystem.CameraExtensionSettings> extensions = new System.Collections.Generic.List<Basis.HandheldCameraSystem.CameraExtensionSettings>();
+
+        /// <summary>What <see cref="lookId"/> holds in a file from before there were looks.</summary>
+        public const string LookNotRecorded = "not recorded";
+        public string lookId = LookNotRecorded;
+        public float lookStrength = 1f;
+        /// <summary><see cref="BasisCameraStamp"/> and <see cref="BasisCameraPrintBorder"/>, or -1 in a file whose body still decided them.</summary>
+        public int photoStamp = -1, photoBorder = -1;
+        /// <summary>Added effects that are not at their default.</summary>
+        public System.Collections.Generic.List<Basis.HandheldCameraSystem.CameraEffectValue> effectValues = new System.Collections.Generic.List<Basis.HandheldCameraSystem.CameraEffectValue>();
 
         public CameraSettings()
         {
@@ -149,7 +159,7 @@ public partial class BasisHandHeldCameraUI
             flyTurnSpeed = 90f;
             flyMouseSensitivity = 0.5f;
             flyMomentum = true;
-            flyReturns = true;
+            flyReturns = false;
             flyReturnDelay = 2f;
             flyMovementFollowsPitch = true;
 
@@ -167,9 +177,10 @@ public partial class BasisHandHeldCameraUI
             gifDither = true;
 
             videoDurationSeconds = 30f;
-            videoFrameRate = 30;
+            videoFrameRate = 60;
             videoWidth = 1920;
-            videoQuality = 80;
+            videoQuality = 90;
+            videoFormat = (int)BasisVideoFormat.Mkv;
             videoTimeLimit = true;
             videoContinuousClips = false;
 
@@ -214,6 +225,11 @@ public partial class BasisHandHeldCameraUI
             giFireflyClamp = 6f;
             giReflectionProbes = false;
             giMirrors = true;
+
+            // As the graphics settings have them, which is what every camera did before these existed.
+            ambientOcclusionUse = 0;
+            reflectionsUse = 0;
+            globalIlluminationUse = 0;
 
             // Ray Traced Ambient Occlusion photo overrides. Off, but matching the live
             // BasisSettingsDefaults RTAO defaults underneath, for the same reason the Global
@@ -286,7 +302,11 @@ public partial class BasisHandHeldCameraUI
         public float saturation;
         public float hueShift;
 
+        /// <summary>The player's own f-number, never the one <see cref="apertureMode"/> has moved it to.</summary>
         public float depthAperture;
+        /// <summary><see cref="BasisCameraApertureMode"/>, and the blur Even Blur holds, or 0 to take it from the aperture and the focus here.</summary>
+        public int apertureMode;
+        public float apertureFarBlur;
         public float depthFocusDistance;
         public bool depthIsActive;
         public int dofMode;
@@ -338,6 +358,9 @@ public partial class BasisHandHeldCameraUI
         public float vignette;
         public float chromaticAberration;
         public float filmGrain;
+
+        /// <summary>1 when the strength is meant for the camera's own grain; 0 in a file saved while the pipeline drew it far weaker.</summary>
+        public int filmGrainScale;
         public float whiteBalanceTemperature;
         public float whiteBalanceTint;
         public float lensDistortion;
@@ -544,11 +567,14 @@ public partial class BasisHandHeldCameraUI
         public bool gifLoop;
         public bool gifDither;
 
-        // Video recording (MJPEG AVI), defaulted the same way.
+        // Video recording, defaulted the same way.
         public float videoDurationSeconds;
         public int videoFrameRate;
         public int videoWidth;
         public int videoQuality;
+
+        /// <summary>A <see cref="BasisVideoFormat"/>. Kept as chosen even where this computer cannot write it.</summary>
+        public int videoFormat;
 
         /// <summary>On, a recording stops itself after <see cref="videoDurationSeconds"/>; off, it runs until stopped.</summary>
         public bool videoTimeLimit;
@@ -575,6 +601,16 @@ public partial class BasisHandHeldCameraUI
         public float streamFrameRate;
         public int streamQuality;
         public int streamPort;
+
+        /// <summary>A <see cref="BasisCameraStreamFit"/>. Zero, whole with bars, for files from before it.</summary>
+        public int streamFit;
+
+        /// <summary>A <see cref="BasisCameraUprightPictures"/>. Zero, Tall, for files from before it.</summary>
+        public int uprightPictures;
+
+        /// <summary>Seconds and a percentage, see <see cref="BasisCameraTimes"/>. Zero, as in files from before them, is the default.</summary>
+        public int photoCountdownSeconds = BasisCameraTimes.DefaultCountdown, buttonFadeAfter = BasisCameraTimes.DefaultFadeAfter;
+        public int buttonFadeTo = BasisCameraTimes.DefaultFadeTo, drawerCloseAfter = BasisCameraTimes.DefaultCloseAfter;
         public string streamSenderName;
 
         /// <summary>
@@ -591,6 +627,9 @@ public partial class BasisHandHeldCameraUI
         /// existed was showing, so an older file loads looking the same.
         /// </summary>
         public int directToScreenFit;
+
+        /// <summary>A <see cref="BasisCameraDirectToScreenResolution"/>; zero, what an older file loads as, is Same As Screen.</summary>
+        public int directToScreenResolution;
 
         /// <summary>
         /// Where the picture sits in the bars, or which part of the shot survives a crop to fill,
@@ -660,6 +699,13 @@ public partial class BasisHandHeldCameraUI
         public float giFireflyClamp;
         public bool giReflectionProbes;
         public bool giMirrors;
+
+        /// <summary>Whether this camera draws each effect, by <see cref="BasisCameraEffectUse"/>. Unconditional like the overrides above, so the file round-trips where an effect is compiled out.</summary>
+        public int ambientOcclusionUse;
+        /// <summary>1 without any fog in the picture, 0 with the world's.</summary>
+        public int fogUse;
+        public int reflectionsUse;
+        public int globalIlluminationUse;
 
         /// <summary>
         /// Whether this camera's photo captures substitute the 15 fields below for the player's own

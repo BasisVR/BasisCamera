@@ -297,6 +297,7 @@ namespace Basis.BasisUI.HandHeldCamera
         /// </summary>
         private void AssignFilmResetDefaults(BasisHandHeldCameraUI.CameraSettings defaults)
         {
+            AssignEffectsResetDefaults();
             _grainTypeDropdown?.SetResetDefault(GrainTypeKeys[NearestGrainStep(defaults.filmGrainType)]);
             _grainResponseSlider?.SetResetDefault(defaults.filmGrainResponse * 100f);
 

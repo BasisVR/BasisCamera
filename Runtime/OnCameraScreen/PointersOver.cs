@@ -20,6 +20,9 @@ namespace Basis.HandheldCameraSystem
             }
         }
         public void Exit(PointerEventData pointer) => _pointers.Remove(pointer);
+        public int Count => _pointers.Count;
+        public PointerEventData this[int index] => _pointers[index];
+        public bool Has(PointerEventData pointer) => _pointers.Contains(pointer);
         public void Clear() => _pointers.Clear();
         public bool Any(GameObject element)
         {

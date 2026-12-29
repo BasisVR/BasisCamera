@@ -218,7 +218,7 @@ public partial class BasisHandHeldCamera
     }
     private void BurnStamp(Texture2D picture)
     {
-        BasisCameraStamp stamp = BodyTraits.Stamp;
+        BasisCameraStamp stamp = PhotoStamp;
         if (stamp == BasisCameraStamp.None || picture == null || picture.format != TextureFormat.RGBA32) return;
 
         stampGlyphs.Clear();
@@ -229,7 +229,7 @@ public partial class BasisHandHeldCamera
     }
     private Texture2D MountPrint(Texture2D picture)
     {
-        if (!BasisCameraPrintFinish.TryGetMount(BodyTraits.PrintBorder, picture.width, picture.height, out RectInt window, out int printWidth, out int printHeight)) return picture;
+        if (!BasisCameraPrintFinish.TryGetMount(PhotoBorder, picture.width, picture.height, out RectInt window, out int printWidth, out int printHeight)) return picture;
 
         BasisCameraRenderTargets.EnsureReadback(ref pooledPrint, printWidth, printHeight, TextureFormat.RGBA32);
         BasisCameraFilmPixels.Mount(picture.GetRawTextureData<byte>(), pooledPrint.GetRawTextureData<byte>(), window, printWidth, printHeight, ref printBorderRow);

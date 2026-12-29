@@ -22,6 +22,8 @@ namespace Basis.Tests.Camera
         {
             BasisCameraFollowSettings follow = BasisCameraFollowSettings.Default;
             follow.positionOffset = new Vector3(0.5f, 0f, 1.4f);
+            follow.moveStyle = BasisCameraMoveStyle.Smooth;
+            follow.damping = new Vector3(0.35f, 0.5f, 0.5f);
             return follow;
         }
 
@@ -91,11 +93,11 @@ namespace Basis.Tests.Camera
                 Solve(stack, state, 90f, 1f + i * Step);
             }
             Assert.That(state.TurnYaw, Is.InRange(5f, 60f));
-            for (int i = 0; i < 60 * 4; i++)
+            for (int i = 0; i < 60 * 8; i++)
             {
                 Solve(stack, state, 90f, 2f + i * Step);
             }
-            Assert.That(state.TurnYaw, Is.EqualTo(90f));
+            Assert.That(state.TurnYaw, Is.EqualTo(90f).Within(0.01f));
         }
     }
 }

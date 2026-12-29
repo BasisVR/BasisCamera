@@ -167,6 +167,18 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void AFileFromBeforeACameraHadItsOwnEffects_FollowsTheSettings()
+        {
+            var loaded = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>("{\"settingsVersion\":12,\"overrideGlobalIllumination\":true}");
+
+            Assert.That((loaded.ambientOcclusionUse, loaded.reflectionsUse, loaded.globalIlluminationUse), Is.EqualTo((0, 0, 0)));
+            Assert.That(BasisCameraEffects.Wanted(BasisCameraEffects.Sanitize(loaded.globalIlluminationUse)), Is.Null);
+            Assert.That(BasisCameraEffects.IsGraphicsKey(Basis.BasisUI.BasisSettingsDefaults.UseGlobalIllumination.BindingKey), Is.True);
+            Assert.That(BasisCameraEffects.Sanitize(7), Is.EqualTo(BasisCameraEffectUse.LikeSettings));
+            Assert.That(BasisCameraEffects.Next(BasisCameraEffectUse.Off), Is.EqualTo(BasisCameraEffectUse.LikeSettings));
+        }
+
+        [Test]
         public void CameraSettings_SurviveAJsonRoundTrip()
         {
             // Settings are persisted with JsonUtility, which zero-fills anything it cannot map —
@@ -251,10 +263,8 @@ namespace Basis.Tests.Camera
             Assert.That(restored.lensDistortion, Is.EqualTo(original.lensDistortion).Within(1e-4f));
             Assert.That(restored.autoFocusFollowSubject, Is.True);
             Assert.That(restored.modifiers.follow.positionOffset, Is.EqualTo(original.modifiers.follow.positionOffset));
-            Assert.That(restored.modifiers.subject.anchorToBody, Is.False);
+            Assert.That(restored.modifiers.subject.followPoint, Is.EqualTo(BasisCameraFollowPoint.Playspace));
             Assert.That(restored.modifiers.subject.modifier, Is.EqualTo(original.modifiers.subject.modifier));
-            Assert.That(restored.modifiers.subject.framingRadius,
-                Is.EqualTo(original.modifiers.subject.framingRadius).Within(1e-4f));
             Assert.That(restored.modifiers.positionModifier, Is.EqualTo(original.modifiers.positionModifier));
             Assert.That(restored.modifiers.subject.aimHeightOffset, Is.EqualTo(original.modifiers.subject.aimHeightOffset).Within(1e-4f));
             Assert.That(restored.capture360, Is.True);
@@ -280,14 +290,14 @@ namespace Basis.Tests.Camera
             // below belt-and-braces for these particular fields — and it is the migrations that
             // correct a value the old file states outright, like the unusable f/1 aperture, that
             // are doing real work. See MissingFieldsLoadTheirConstructorDefault.
-            Assert.That(loaded.modifiers.subject.anchorToBody, Is.True, "sanity: the constructor default survives");
+            Assert.That(loaded.modifiers.subject.followPoint, Is.EqualTo(BasisCameraFollowPoint.Body), "sanity: the constructor default survives");
             Assert.That(loaded.modifiers.follow.positionOffset, Is.Not.EqualTo(Vector3.zero),
                 "sanity: the constructor default survives");
 
             BasisHandHeldCameraUI.MigrateSettingsForTest(loaded);
 
             var defaults = new BasisHandHeldCameraUI.CameraSettings();
-            Assert.That(loaded.modifiers.subject.anchorToBody, Is.True);
+            Assert.That(loaded.modifiers.subject.followPoint, Is.EqualTo(BasisCameraFollowPoint.Body));
             Assert.That(loaded.modifiers.follow.positionOffset, Is.EqualTo(defaults.modifiers.follow.positionOffset));
             Assert.That(loaded.msaaSamples, Is.EqualTo(defaults.msaaSamples));
             Assert.That(loaded.settingsVersion, Is.EqualTo(BasisHandHeldCameraUI.CameraSettings.CurrentVersion));
@@ -355,6 +365,16 @@ namespace Basis.Tests.Camera
                 "The stored style stays a real mode so enabling DoF does not land on Off.");
         }
 
+        [TestCase(21, 0, 2)]
+        [TestCase(21, 1, 1)]
+        [TestCase(22, 0, 0)]
+        public void OnlyTheOldDefaultVideoFormatBecomesMkv(int version, int saved, int expected)
+        {
+            var settings = new BasisHandHeldCameraUI.CameraSettings { settingsVersion = version, videoFormat = saved };
+            BasisHandHeldCameraUI.MigrateSettingsForTest(settings);
+            Assert.That(settings.videoFormat, Is.EqualTo(expected));
+        }
+
         [Test]
         public void CurrentVersionFile_IsLeftUnchangedByMigration()
         {
@@ -366,7 +386,7 @@ namespace Basis.Tests.Camera
 
             BasisHandHeldCameraUI.MigrateSettingsForTest(current);
 
-            Assert.That(current.modifiers.subject.anchorToBody, Is.False, "A current-version file must not be re-defaulted.");
+            Assert.That(current.modifiers.subject.followPoint, Is.EqualTo(BasisCameraFollowPoint.Playspace), "A current-version file must not be re-defaulted.");
             Assert.That(current.modifiers.follow.positionOffset, Is.EqualTo(new Vector3(5f, 5f, 5f)));
         }
 
@@ -416,9 +436,8 @@ namespace Basis.Tests.Camera
         {
             BasisCameraModifierStack stack = new BasisCameraModifierStack();
             stack.follow.positionOffset = offset;
-            stack.subject.anchorToBody = false;
+            stack.subject.followPoint = BasisCameraFollowPoint.Playspace;
             stack.subject.aimHeightOffset = -0.3f;
-            stack.subject.framingRadius = 0.7f;
             return stack;
         }
     }

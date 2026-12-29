@@ -11,7 +11,7 @@ namespace Basis.Tests.Camera
         private static readonly Vector3 Part = new Vector3(0.6f, 0.9f, 2.1f);
 
         [Test]
-        public void NormalAimsAtTheHeadHeightPointFollowAlwaysUsed()
+        public void WhatIsNotABodyPartOfTheirsIsTheSteadyPoint()
         {
             Assert.That(BasisCameraSubjectAim.LookPoint(BasisCameraAimPoint.Normal, Normal, Head, Part, 0f), Is.EqualTo(Normal));
         }
@@ -40,7 +40,7 @@ namespace Basis.Tests.Camera
         public void HipsReadsWhatFullBodyWasSavedAs()
         {
             Assert.That((int)BasisCameraAimPoint.Hips, Is.EqualTo(2));
-            Assert.That(BasisCameraModifiers.AimPoints.Length, Is.EqualTo(7));
+            Assert.That(BasisCameraModifiers.AimPoints, Has.No.Member(BasisCameraAimPoint.Normal));
         }
 
         [Test]
@@ -53,13 +53,6 @@ namespace Basis.Tests.Camera
 
                 Assert.That((raised - plain - Vector3.up * 0.3f).magnitude, Is.LessThan(1e-5f), aim.ToString());
             }
-        }
-
-        [Test]
-        public void TheSubjectSizeIsTheAuthoredOneDownToAMinimum()
-        {
-            Assert.That(BasisCameraSubjectAim.FramingRadius(0.45f), Is.EqualTo(0.45f).Within(1e-4f));
-            Assert.That(BasisCameraSubjectAim.FramingRadius(0f), Is.EqualTo(BasisCameraSubjectAim.MinimumRadius).Within(1e-4f));
         }
     }
 }

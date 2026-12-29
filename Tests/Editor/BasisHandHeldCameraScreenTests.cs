@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Basis.BasisUI;
+using Basis.Cinematics;
 using Basis.HandheldCameraSystem;
 using NUnit.Framework;
 using UnityEditor;
@@ -90,8 +92,16 @@ namespace Basis.Tests.Camera
             {
                 names.Add(mode.Name);
             }
+            names.Remove(CaptureModes.Photogrammetry.Name);
             Assert.That(names, Is.EqualTo(new[] { "Photo", TestName, "Video", "Gif" }));
             Assert.That(CaptureModes.All[1], Is.SameAs(second));
+        }
+
+        [Test]
+        public void ExtraModeButtons_AreOffByDefault()
+        {
+            Assert.That(BasisSettingsDefaults.ShowPhotogrammetryButton.DefaultValue.GetDefault(), Is.False);
+            Assert.That(BasisSettingsDefaults.ShowSceneCaptureButton.DefaultValue.GetDefault(), Is.False);
         }
 
         [Test]
@@ -146,6 +156,198 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void ScreenWorksFromTheFirstFrameOn_AndAgainOnTheNextCamera()
+        {
+            Assert.That(Basis.BasisUI.Styling.UiStyleSettings.GetActivePalette(), Is.Not.Null, "without colours nothing repaints while the screen is bound");
+            for (int taken = 0; taken < 2; taken++)
+            {
+                if (taken > 0)
+                {
+                    TearDown();
+                    SetUp();
+                }
+                HandheldCameraScreen screen = _camera.OnCameraScreen;
+                CameraScreenTheme theme = screen.GetComponent<CameraScreenTheme>();
+                theme.ApplyActiveStyle();
+                Assert.That(screen.IsOverControl(new Vector2(-9999f, -9999f), null), Is.False, "before it is bound");
+
+                BindScreen();
+                Assert.That(screen.Question, Is.Not.Null);
+                CameraTabGroup tabs = screen.GetComponentInChildren<CameraTabGroup>(true);
+                Assert.That(tabs.Count, Is.GreaterThanOrEqualTo(10), "a drawer that could not be built is left out");
+                foreach (BasisCameraOrientation orientation in new[] { BasisCameraOrientation.PortraitCW, BasisCameraOrientation.LandscapeFlipped, BasisCameraOrientation.PortraitCCW, BasisCameraOrientation.Landscape })
+                {
+                    PointAt(screen);
+                    screen.SetOrientation(orientation);
+                    Run(screen, 0.5f);
+                    for (int tab = 0; tab < tabs.Count; tab++)
+                    {
+                        tabs.Select(tab);
+                        Run(screen, 0.1f);
+                    }
+                    Call(screen, "RefreshLabels");
+                    theme.ApplyActiveStyle();
+                    Run(screen, 0.1f);
+                    Call(screen, "WakeUp");
+                    Run(screen, 0.1f);
+
+                    screen.gameObject.SetActive(false);
+                    Call(screen, "RefreshLabels");
+                    theme.ApplyActiveStyle();
+                    screen.gameObject.SetActive(true);
+                    Call(screen, "WakeUp");
+                    Run(screen, 0.1f);
+                }
+            }
+        }
+        [Test]
+        public void PositionAndRotationDrawers_EachChangeAndResetOnlyTheirOwn()
+        {
+            HandheldCameraScreen screen = BindScreen();
+            CameraTabGroup tabs = screen.GetComponentInChildren<CameraTabGroup>(true);
+            FocusableButton Shown(string key)
+            {
+                string title = BasisLocalization.Get(key);
+                foreach (FocusableButton button in screen.GetComponentsInChildren<FocusableButton>())
+                {
+                    string text = button.GetComponentInChildren<TMPro.TMP_Text>(true).text;
+                    if (text == title || text != null && text.StartsWith("<alpha=#A0>" + title + "\n"))
+                    {
+                        return button;
+                    }
+                }
+                return null;
+            }
+            void Open(string drawer)
+            {
+                for (int tab = 0; tab < tabs.Count; tab++)
+                {
+                    tabs.Select(tab);
+                    Run(screen, 0.5f);
+                    if (Shown(drawer) != null)
+                    {
+                        return;
+                    }
+                }
+                Assert.Fail(drawer + " is in no drawer");
+            }
+            void Choose(string list, string option)
+            {
+                Shown(list).onClick.Invoke();
+                Run(screen, 0.1f);
+                Assert.That(Shown("ui.reset"), Is.Null, "the list stands alone");
+                Shown(option).onClick.Invoke();
+                Run(screen, 0.1f);
+            }
+            void PutBack(string list)
+            {
+                Assert.That(screen.Question.Ask(Shown(list).GetComponent<ResetTarget>().Control), Is.True, list);
+                screen.Question.ResetButton.onClick.Invoke();
+                Run(screen, 0.5f);
+            }
+            void Expect(BasisCameraFollowMode mode, BasisCameraRotationModifier aim) => Assert.That((_camera.FollowMode, _camera.Modifiers.rotationModifier), Is.EqualTo(((BasisCameraFollowMode?)mode, aim)));
+
+            Open("camera.position");
+            Choose("camera.position", "camera.modifier.followSubject");
+            Expect(BasisCameraFollowMode.Follow, BasisCameraRotationModifier.Hold);
+            Choose("camera.bindingMode", "camera.bindingMode.worldSpace");
+            Assert.That(_camera.Modifiers.follow.bindingMode, Is.EqualTo(BasisCameraBindingMode.WorldSpace));
+            Assert.That(Shown("camera.subjectFacing"), Is.Null, "world axes do not turn with anybody");
+            Choose("camera.followPoint", "camera.followPoint.head");
+            Assert.That(_camera.Modifiers.subject.followPoint, Is.EqualTo(BasisCameraFollowPoint.Head));
+
+            Open("camera.rotation");
+            Choose("camera.rotation", "camera.modifier.lookAtSubject");
+            Expect(BasisCameraFollowMode.Follow, BasisCameraRotationModifier.LookAtSubject);
+            Choose("camera.aimPoint", "camera.aimPoint.hips");
+            Assert.That(_camera.Modifiers.subject.aimPoint, Is.EqualTo(BasisCameraAimPoint.Hips));
+            Choose("camera.sliders", "camera.sliders.offset");
+            SliderField tilt = System.Array.Find(screen.GetComponentsInChildren<SliderField>(), field => field.label.text == BasisLocalization.Get("camera.pitchOffsetX"));
+            tilt.slider.value = 12f;
+            Assert.That(_camera.Modifiers.lookAt.rotationOffset.x, Is.EqualTo(12f));
+            PutBack("camera.aimPoint");
+            Assert.That((_camera.Modifiers.subject.aimPoint, _camera.Modifiers.lookAt.rotationOffset.x), Is.EqualTo((BasisCameraAimPoint.Head, 12f)));
+            _camera.Modifiers.subject.aimPoint = BasisCameraAimPoint.Hips;
+            Run(screen, 0.1f);
+            System.Array.Find(screen.GetComponentsInChildren<FocusableButton>(), button => button.TooltipText == BasisLocalization.Get("ui.reset")).onClick.Invoke();
+            Assert.That((_camera.Modifiers.subject.aimPoint, _camera.Modifiers.lookAt.rotationOffset.x), Is.EqualTo((BasisCameraAimPoint.Head, 0f)));
+            Assert.That((_camera.Modifiers.follow.bindingMode, _camera.Modifiers.subject.followPoint), Is.EqualTo((BasisCameraBindingMode.WorldSpace, BasisCameraFollowPoint.Head)), "those are the other drawer's");
+            PutBack("camera.rotation");
+            Expect(BasisCameraFollowMode.Follow, BasisCameraRotationModifier.Hold);
+
+            Assert.That(_camera.CanUse(BasisCameraRotationModifier.MatchSubject), Is.True);
+            _camera.SetSubjectModifier(BasisCameraSubjectModifier.FixedPoint);
+            Assert.That(_camera.CanUse(BasisCameraRotationModifier.MatchSubject), Is.False);
+        }
+        private static void PointAt(HandheldCameraScreen screen)
+        {
+            PointerEventData pointer = new PointerEventData(null);
+            pointer.hovered.Add(screen.gameObject);
+            screen.OnPointerEnter(pointer);
+        }
+        private static void Call(HandheldCameraScreen screen, string method)
+        {
+            typeof(HandheldCameraScreen).GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(screen, null);
+        }
+
+        [Test]
+        public void EverySlider_HasADefaultToGoBackTo()
+        {
+            HandheldCameraScreen screen = BindScreen();
+            int found = 0;
+            foreach (SliderField field in screen.GetComponentsInChildren<SliderField>(true))
+            {
+                Assert.That(field.TryGetComponent(out ResetTarget target) && target.Control != null, Is.True, field.label.text);
+                found++;
+            }
+            Assert.That(found, Is.GreaterThanOrEqualTo(8));
+        }
+
+        private sealed class OneSliderPage : CameraDrawerPage
+        {
+            public float Value = 5f;
+            public SliderField Field;
+            public override string Name => "One Slider Test";
+            public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { label = "1" };
+            public override void Build(CameraDrawerContent content) => Field = content.AddSlider("Test value", 0f, 10f, 1f, () => Value, value => Value = value, standard: () => 5f);
+        }
+
+        [Test]
+        public void SliderIsPutBackOnceTheQuestionIsAnswered()
+        {
+            OneSliderPage page = new OneSliderPage();
+            CameraDrawers.Add(page);
+            try
+            {
+                HandheldCameraScreen screen = BindScreen();
+                CameraTabGroup tabs = screen.GetComponentInChildren<CameraTabGroup>(true);
+                for (int tab = 0; tab < tabs.Count && !page.Field.gameObject.activeInHierarchy; tab++)
+                {
+                    tabs.Select(tab);
+                }
+                Run(screen, 0.2f);
+                ControlDefault control = page.Field.GetComponent<ResetTarget>().Control;
+                Assert.That(screen.Question.Ask(control), Is.False, "it is at its default");
+
+                page.Field.slider.value = 9f;
+                Assert.That(page.Value, Is.EqualTo(9f));
+                Assert.That(screen.Question.Ask(control), Is.True);
+                Assert.That(screen.Question.Title, Is.EqualTo("Test value"));
+                screen.Question.CancelButton.onClick.Invoke();
+                Assert.That(page.Value, Is.EqualTo(9f));
+
+                Assert.That(screen.Question.Ask(control), Is.True);
+                screen.Question.ResetButton.onClick.Invoke();
+                Assert.That(screen.Question.IsOpen, Is.False);
+                Assert.That(page.Value, Is.EqualTo(5f));
+            }
+            finally
+            {
+                CameraDrawers.Remove(page.Name);
+            }
+        }
+
+        [Test]
         public void SwitchingMode_ReusesButtonsAndShowsOnlyThatModesFeatures()
         {
             HandheldCameraScreen screen = BindScreen();
@@ -158,6 +360,22 @@ namespace Basis.Tests.Camera
                 shown++;
             }
             Assert.That(shown, Is.EqualTo(CaptureModes.Video.Features.Count));
+        }
+
+        [Test]
+        public void OpenDrawer_IsTheOneOfTheSelectedTab()
+        {
+            HandheldCameraScreen screen = BindScreen();
+            CameraTabGroup tabs = screen.GetComponentInChildren<CameraTabGroup>(true);
+            tabs.Select(0);
+            Run(screen, 1f);
+            RectTransform drawer = (RectTransform)tabs.OpenDrawer.transform;
+            tabs.ButtonAt(1).onClick.Invoke();
+            Assert.That(tabs.Current, Is.EqualTo(1));
+            tabs.Select(0);
+            Assert.That(tabs.OpenDrawer.transform, Is.SameAs(drawer));
+            tabs.Select(CameraTabGroup.None);
+            Assert.That(tabs.OpenDrawer, Is.Null);
         }
 
         [Test]
@@ -211,6 +429,52 @@ namespace Basis.Tests.Camera
                 Run(screen, 1.5f);
                 Assert.That(Mathf.DeltaAngle(content.localEulerAngles.z, angle), Is.EqualTo(0f).Within(0.01f), orientation.ToString());
             }
+        }
+
+        [Test]
+        public void Rotation_TurnsAnOpenDrawerAsAWholeAndKeepsItsCornerBesideTheTabs()
+        {
+            HandheldCameraScreen screen = BindScreen();
+            screen.GetComponentInChildren<CameraTabGroup>(true).Select(0);
+            RectTransform drawer = (RectTransform)screen.transform.Find("Left Side/Zoom Drawer");
+            Run(screen, 1f);
+            Vector2 before = TopLeftOnCamera(drawer);
+            foreach ((BasisCameraOrientation orientation, float angle) in new[] { (BasisCameraOrientation.PortraitCW, -90f), (BasisCameraOrientation.LandscapeFlipped, 180f), (BasisCameraOrientation.PortraitCCW, 90f), (BasisCameraOrientation.Landscape, 0f) })
+            {
+                screen.SetOrientation(orientation);
+                Run(screen, 1.5f);
+                Assert.That(Mathf.DeltaAngle(drawer.localEulerAngles.z, angle), Is.EqualTo(0f).Within(0.01f), orientation.ToString());
+                Assert.That(Vector2.Distance(TopLeftOnCamera(drawer), before), Is.LessThan(0.1f), orientation.ToString());
+                Assert.That(drawer.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f), orientation.ToString());
+            }
+        }
+
+        private static Vector2 TopLeftOnCamera(RectTransform part)
+        {
+            Vector3[] corners = new Vector3[4];
+            part.GetLocalCorners(corners);
+            Vector2 found = new Vector2(float.MaxValue, float.MinValue);
+            foreach (Vector3 corner in corners)
+            {
+                Vector3 at = part.parent.InverseTransformPoint(part.TransformPoint(corner));
+                found = new Vector2(Mathf.Min(found.x, at.x), Mathf.Max(found.y, at.y));
+            }
+            return found;
+        }
+
+        [Test]
+        public void Orientation_HoldsPastTheDiagonalAndWhenPointedUpOrDown()
+        {
+            BasisCameraOrientation held = BasisCameraOrientation.Landscape;
+            BasisCameraOrientation At(float degrees, float tilt = 1f) =>
+                held = BasisHandHeldCameraInteractable.PickOrientation(held, Mathf.Sin(degrees * Mathf.Deg2Rad) * tilt, Mathf.Cos(degrees * Mathf.Deg2Rad) * tilt);
+            Assert.That(At(50f), Is.EqualTo(BasisCameraOrientation.Landscape));
+            Assert.That(At(58f), Is.EqualTo(BasisCameraOrientation.PortraitCW));
+            Assert.That(At(40f), Is.EqualTo(BasisCameraOrientation.PortraitCW));
+            Assert.That(At(-90f, 0.3f), Is.EqualTo(BasisCameraOrientation.PortraitCW));
+            Assert.That(At(150f), Is.EqualTo(BasisCameraOrientation.LandscapeFlipped));
+            Assert.That(At(-120f), Is.EqualTo(BasisCameraOrientation.PortraitCCW));
+            Assert.That(At(-30f), Is.EqualTo(BasisCameraOrientation.Landscape));
         }
 
         [Test]
@@ -316,9 +580,9 @@ namespace Basis.Tests.Camera
             FocusableButton step = screen.transform.Find("Left Side/Zoom Drawer/Zoom Steps").GetChild(2).GetComponent<FocusableButton>();
             step.onClick.Invoke();
             Run(screen, 0.1f);
-            Assert.That(_camera.captureCamera.fieldOfView, Is.InRange(35.5f, 89.5f));
+            Assert.That(_camera.captureCamera.fieldOfView, Is.InRange(40.5f, 89.5f));
             Run(screen, 2f);
-            Assert.That(_camera.captureCamera.fieldOfView, Is.EqualTo(35f).Within(0.01f));
+            Assert.That(_camera.captureCamera.fieldOfView, Is.EqualTo(40f).Within(0.01f));
 
             _camera.captureCamera.fieldOfView = 90f;
             step.onClick.Invoke();
@@ -410,10 +674,25 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void PhotoCountdown_StepsThroughItsLengthsAndGoesBackToFive()
+        {
+            CaptureFeature countdown = Feature(CaptureModes.Photo, "Countdown");
+            Assert.That(countdown.GetState(_camera).label, Is.EqualTo("5s"));
+            Assert.That(countdown.DefaultFor(_camera).TryDescribe(out _, out _), Is.False, "It is at its default.");
+            for (int Index = 0; Index < BasisCameraTimes.Countdowns.Length; Index++)
+            {
+                countdown.Use(_camera);
+                Assert.That(_camera.PhotoCountdownSeconds, Is.EqualTo(BasisCameraTimes.Countdowns[(Index + 2) % BasisCameraTimes.Countdowns.Length]));
+            }
+            countdown.Use(_camera);
+            countdown.DefaultFor(_camera).Reset();
+            Assert.That(_camera.PhotoCountdownSeconds, Is.EqualTo(5));
+        }
+
+        [Test]
         public void ClipModes_StepThroughSizeAndLength()
         {
-            Assert.That(CaptureModes.Video.Features.Count, Is.EqualTo(CaptureModes.Photo.Features.Count));
-            Assert.That(CaptureModes.Gif.Features.Count, Is.EqualTo(CaptureModes.Photo.Features.Count));
+            Assert.That(CaptureModes.Video.Features.Count, Is.EqualTo(CaptureModes.Gif.Features.Count));
 
             CaptureFeature size = Feature(CaptureModes.Video, "Size"), length = Feature(CaptureModes.Video, "Length"), gifSize = Feature(CaptureModes.Gif, "Size"), gifLength = Feature(CaptureModes.Gif, "Length");
             _camera.SetVideoRecordingWidth(1920);
