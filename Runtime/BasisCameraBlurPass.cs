@@ -6,41 +6,42 @@ using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
 
 /// <summary>
-/// Runs the pipeline's depth of field and bloom shaders on a copy of the picture with 1080 lines, the way the pipeline runs them on a
+/// Runs the pipeline's soft depth of field and bloom shaders on a copy of the picture with 1080 lines, the way the pipeline runs them on a
 /// picture of that size, and lays the result over the full one. What is sharp stays at full size. The samples lie as close as they do
-/// with 1080 lines, so a wider blur shows no dots or rings and costs the same at every size.
+/// with 1080 lines, so a wider blur shows no dots or rings and costs the same at every size. Bokeh is a real lens's instead: the circle
+/// a 24 mm high film gets from the same focal length, aperture and distance, up to <see cref="WidestCircle"/>.
 /// </summary>
 [NoAutoStaticsCleanup]
 public sealed class BasisCameraBlurPass : ScriptableRenderPass
 {
-    // The pipeline's own numbers: 14 pixels of a picture's height, 42 samples on three rings, a quarter of the pixels.
-    public const int MostLevels = 8, KernelSize = 42;
-    private const float BokehPixels = 14f, WidestBokeh = 0.05f;
-    private const int DownSample = 2, Rings = 4, PointsPerRing = 7;
-    private const int ResizePass = 0, AmountPass = 1, ComposePass = 2;
+    public const int MostLevels = 8;
+    /// <summary>The widest radius of a point in a picture with 1080 lines, that a wide open lens nears but never passes, so it stays affordable.</summary>
+    public const float WidestCircle = 32f;
+    // The radius of a circle one millimetre across on 24 mm high film, in a picture with 1080 lines.
+    private const float FilmPixels = BasisCameraBlur.ReferenceLines / 24f * 0.5f;
+    // A quarter of the pixels, and the side of what is asked for its widest circle at once: more than that circle. TILE in the shader.
+    private const int DownSample = 2, Tile = 36;
+    private const int ResizePass = 0, AmountPass = 1, ComposePass = 2, ComposeSmallPass = 3, WidestPass = 4, HalvePass = 5, LensPass = 6, FillPass = 7;
     private const int PrefilterPass = 1, BlurPass = 2, SecondBlurPass = 3, PipelineComposePass = 4;
     private const int BloomPrefilterPass = 0, BloomAcrossPass = 1, BloomUpPass = 2, BloomUpsamplePass = 3;
     private const string AlphaKeyword = "_ENABLE_ALPHA_OUTPUT", BloomKeyword = "_BLOOM_HQ", SamplingKeyword = "_HIGH_QUALITY_SAMPLING";
 
-    private static readonly int SizeId = Shader.PropertyToID("_BasisBlurSize"), LensId = Shader.PropertyToID("_BasisBlurLens"), SharpId = Shader.PropertyToID("_BasisBlurSharp"), UseId = Shader.PropertyToID("_BasisBlurUse"), TintId = Shader.PropertyToID("_BasisBlurBloomTint");
-    private static readonly int SoftId = Shader.PropertyToID("_BasisBlurDepthOfField"), GlowId = Shader.PropertyToID("_BasisBlurBloom"), DepthId = Shader.PropertyToID("_CameraDepthTexture");
-    private static readonly int CocParamsId = Shader.PropertyToID("_CoCParams"), KernelId = Shader.PropertyToID("_BokehKernel"), BokehConstantsId = Shader.PropertyToID("_BokehConstants");
+    private static readonly int SizeId = Shader.PropertyToID("_BasisBlurSize"), LensId = Shader.PropertyToID("_BasisBlurLens"), SharpId = Shader.PropertyToID("_BasisBlurSharp"), UseId = Shader.PropertyToID("_BasisBlurUse"), TintId = Shader.PropertyToID("_BasisBlurBloomTint"), SmallId = Shader.PropertyToID("_BasisBlurSmall"), BladesId = Shader.PropertyToID("_BasisBlurBlades");
+    private static readonly int SoftId = Shader.PropertyToID("_BasisBlurDepthOfField"), GlowId = Shader.PropertyToID("_BasisBlurBloom"), DepthId = Shader.PropertyToID("_CameraDepthTexture"), AmountId = Shader.PropertyToID("_BasisBlurAmount"), WidestId = Shader.PropertyToID("_BasisBlurWidest"), HalfId = Shader.PropertyToID("_BasisBlurHalf");
+    private static readonly int CocParamsId = Shader.PropertyToID("_CoCParams");
     private static readonly int SourceSizeId = Shader.PropertyToID("_SourceSize"), DownSampleId = Shader.PropertyToID("_DownSampleScaleFactor");
-    private static readonly int FullCocId = Shader.PropertyToID("_FullCoCTexture"), HalfCocId = Shader.PropertyToID("_HalfCoCTexture"), DofTextureId = Shader.PropertyToID("_DofTexture"), ColorTextureId = Shader.PropertyToID("_ColorTexture");
+    private static readonly int FullCocId = Shader.PropertyToID("_FullCoCTexture"), HalfCocId = Shader.PropertyToID("_HalfCoCTexture"), ColorTextureId = Shader.PropertyToID("_ColorTexture");
     private static readonly int BloomParamsId = Shader.PropertyToID("_Params"), BloomParams2Id = Shader.PropertyToID("_Params2"), LowLevelId = Shader.PropertyToID("_SourceTexLowMip");
     private static readonly ProfilingSampler Sampler = new ProfilingSampler("Basis Camera Blur");
     private static readonly string[] DownNames = { "Basis Bloom Down 0", "Basis Bloom Down 1", "Basis Bloom Down 2", "Basis Bloom Down 3", "Basis Bloom Down 4", "Basis Bloom Down 5", "Basis Bloom Down 6", "Basis Bloom Down 7" };
     private static readonly string[] UpNames = { "Basis Bloom Up 0", "Basis Bloom Up 1", "Basis Bloom Up 2", "Basis Bloom Up 3", "Basis Bloom Up 4", "Basis Bloom Up 5", "Basis Bloom Up 6", "Basis Bloom Up 7" };
 
-    private readonly Vector4[] kernel = new Vector4[KernelSize];
-    private Vector4 kernelShape;
-    private float kernelRadius = -1f;
     private int lines;
-    private Material material, depthMaterial;
+    private Material material, gaussianMaterial;
     private Material[] bloomLevels;
     private DepthOfFieldMode mode;
     private bool sampleMore, glows, bloomSmooth;
-    private float focus, focalLength, aperture, gaussianStart, gaussianEnd, gaussianRadius;
+    private float focus, focalLength, film, aperture, gaussianStart, gaussianEnd, gaussianRadius;
     private Vector3 blades;
     private Vector2 sharp;
     private float scatter, clamp, threshold;
@@ -56,18 +57,19 @@ public sealed class BasisCameraBlurPass : ScriptableRenderPass
     }
 
     /// <summary>Takes the values as they are now: the two effects are switched off right after.</summary>
-    public void Setup(int lines, Material material, DepthOfField depth, Material depthMaterial, Bloom bloom, Material[] bloomLevels, Vector2 sharp)
+    public void Setup(int lines, Material material, DepthOfField depth, Material gaussianMaterial, Bloom bloom, Material[] bloomLevels, Vector2 sharp, float focalLength, float film)
     {
         this.lines = lines;
         this.material = material;
-        this.depthMaterial = depthMaterial;
+        this.gaussianMaterial = gaussianMaterial;
         this.bloomLevels = bloomLevels;
         this.sharp = sharp;
         mode = depth != null ? depth.mode.value : DepthOfFieldMode.Off;
         if (depth != null)
         {
             focus = depth.focusDistance.value;
-            focalLength = depth.focalLength.value;
+            this.focalLength = focalLength;
+            this.film = film;
             aperture = depth.aperture.value;
             blades = new Vector3(depth.bladeCount.value, depth.bladeCurvature.value, depth.bladeRotation.value);
             gaussianStart = depth.gaussianStart.value;
@@ -94,13 +96,12 @@ public sealed class BasisCameraBlurPass : ScriptableRenderPass
 
     private sealed class BlurData
     {
-        public Material Material, DepthMaterial;
+        public Material Material, GaussianMaterial;
         public Material[] BloomLevels;
         public DepthOfFieldMode Mode;
         public bool Alpha, SampleMore, BloomSmooth, ComposeSmall;
-        public Vector4 Size, Lens, Sharp, CocParams, SmallSize, BokehConstants, BloomParams, BloomTint;
-        public Vector4[] Kernel;
-        public TextureHandle Picture, Depth, Small, Amount, HalfAmount, Ping, Pong, SmallSoft, Result;
+        public Vector4 Size, Lens, Sharp, Small, Blades, CocParams, SmallSize, BloomParams, BloomTint;
+        public TextureHandle Picture, Depth, SmallPicture, Amount, HalfAmount, Widest, Filled, Ping, Pong, SmallSoft, Result;
         public int Levels;
         public readonly TextureHandle[] Down = new TextureHandle[MostLevels], Up = new TextureHandle[MostLevels];
         public readonly RenderTargetIdentifier[] Targets = new RenderTargetIdentifier[2];
@@ -115,7 +116,7 @@ public sealed class BasisCameraBlurPass : ScriptableRenderPass
             return;
         }
         TextureHandle picture = resources.cameraColor, depth = resources.cameraDepthTexture;
-        bool blurs = mode != DepthOfFieldMode.Off && depthMaterial != null && depth.IsValid();
+        bool blurs = mode != DepthOfFieldMode.Off && (mode == DepthOfFieldMode.Bokeh || gaussianMaterial != null) && depth.IsValid();
         if (!picture.IsValid() || (!blurs && !glows))
         {
             return;
@@ -130,7 +131,7 @@ public sealed class BasisCameraBlurPass : ScriptableRenderPass
         using (IUnsafeRenderGraphBuilder builder = renderGraph.AddUnsafePass("Basis Camera Blur", out BlurData data, Sampler))
         {
             data.Material = material;
-            data.DepthMaterial = depthMaterial;
+            data.GaussianMaterial = gaussianMaterial;
             data.BloomLevels = bloomLevels;
             data.Mode = blurs ? mode : DepthOfFieldMode.Off;
             data.Alpha = cameraData.isAlphaOutputEnabled;
@@ -144,19 +145,19 @@ public sealed class BasisCameraBlurPass : ScriptableRenderPass
 
             data.Picture = picture;
             builder.UseTexture(picture, AccessFlags.Read);
-            data.Small = Texture(renderGraph, builder, small.x, small.y, source.format, "Basis Blur Picture");
+            data.SmallPicture = Texture(renderGraph, builder, small.x, small.y, source.format, "Basis Blur Picture");
             if (blurs)
             {
                 data.Depth = depth;
                 builder.UseTexture(depth, AccessFlags.Read);
                 bool gaussian = mode == DepthOfFieldMode.Gaussian;
-                GraphicsFormat amountFormat = gaussian ? GaussianAmountFormat() : GraphicsFormat.R8_UNorm;
+                GraphicsFormat amountFormat = gaussian ? GaussianAmountFormat() : CircleFormat();
                 GraphicsFormat softFormat = gaussian ? source.format : GraphicsFormat.R16G16B16A16_SFloat;
                 data.Amount = Texture(renderGraph, builder, small.x, small.y, amountFormat, "Basis Blur Amount");
                 data.Ping = Texture(renderGraph, builder, halfWidth, halfHeight, softFormat, "Basis Blur Ping");
-                data.Pong = Texture(renderGraph, builder, halfWidth, halfHeight, softFormat, "Basis Blur Pong");
                 if (gaussian)
                 {
+                    data.Pong = Texture(renderGraph, builder, halfWidth, halfHeight, softFormat, "Basis Blur Pong");
                     data.HalfAmount = Texture(renderGraph, builder, halfWidth, halfHeight, amountFormat, "Basis Blur Half Amount");
                     // This blur only lies behind, and starts past whoever is kept sharp.
                     data.CocParams = new Vector4(gaussianStart + sharp.y, gaussianEnd + sharp.y, Mathf.Min(gaussianRadius * (halfWidth / 1080f), 2f), 0f);
@@ -164,14 +165,14 @@ public sealed class BasisCameraBlurPass : ScriptableRenderPass
                 }
                 else
                 {
-                    float strength = focalLength / aperture * (focalLength / 1000f) / (focus - focalLength / 1000f);
-                    float radius = Mathf.Min(WidestBokeh, BokehPixels / small.y), aspect = (float)halfHeight / halfWidth, margin = (float)DownSample / small.y;
-                    PrepareKernel(radius, aspect);
-                    data.Kernel = kernel;
-                    data.CocParams = new Vector4(focus, strength, radius, aspect);
-                    data.BokehConstants = new Vector4(margin, margin * 2f, 0f, 0f);
-                    data.Lens = new Vector4(focus, strength, radius, 1f / small.y);
-                    data.Sharp = new Vector4(Mathf.Max(0.01f, focus - sharp.x), focus + sharp.y, 0f, 0f);
+                    data.Pong = Texture(renderGraph, builder, halfWidth, halfHeight, softFormat, "Basis Blur Pong");
+                    float scale = Mathf.Min(small.x, small.y) / (float)BasisCameraBlur.ReferenceLines;
+                    data.Widest = Texture(renderGraph, builder, (small.x + Tile - 1) / Tile, (small.y + Tile - 1) / Tile, softFormat, "Basis Blur Widest");
+                    data.Filled = Texture(renderGraph, builder, halfWidth, halfHeight, softFormat, "Basis Blur Filled");
+                    data.Small = new Vector4(small.x, small.y, halfWidth, halfHeight);
+                    data.Blades = new Vector4(blades.x, 1f - blades.y, blades.z * Mathf.Deg2Rad, Mathf.Cos(Mathf.PI / blades.x));
+                    data.Lens = new Vector4(CircleFarAway(focus, focalLength, aperture, film) * scale, Mathf.Min(WidestCircle * scale, Tile - 1), 0f, 0f);
+                    data.Sharp = SharpFromTo(focus, sharp);
                 }
                 if (data.ComposeSmall)
                 {
@@ -214,6 +215,40 @@ public sealed class BasisCameraBlurPass : ScriptableRenderPass
         return texture;
     }
 
+    /// <summary>The radius a point far behind the focus spreads over in a picture with 1080 lines, before <see cref="WidestCircle"/> holds it back.</summary>
+    /// <param name="film">How large it is, against film 24 mm high.</param>
+    public static float CircleFarAway(float focus, float focalLength, float aperture, float film = 1f)
+    {
+        float metres = focalLength / 1000f;
+        return focalLength / aperture * metres / Mathf.Max(focus - metres, 0.0001f) * FilmPixels * film;
+    }
+
+    /// <summary>How far round the focus distance everything is sharp at the least, in metres: half a body's depth, less for something close by. Otherwise a wide open lens softens the outline of whoever it is focused on.</summary>
+    public static float LeastSharp(float focus)
+    {
+        return Mathf.Min(Mathf.Max(focus, 0.1f) * 0.1f, 0.15f);
+    }
+
+    private static Vector2 SharpFromTo(float focus, Vector2 sharp)
+    {
+        float least = LeastSharp(focus);
+        return new Vector2(Mathf.Max(0.01f, focus - Mathf.Max(sharp.x, least)), focus + Mathf.Max(sharp.y, least));
+    }
+
+    /// <summary>What a point spreads over at a distance, as a radius in a picture with 1080 lines, below 0 in front of the focus. The shader has the same in Blurred.</summary>
+    public static float Circle(float depth, float focus, float focalLength, float aperture, Vector2 sharp)
+    {
+        Vector2 zone = SharpFromTo(focus, sharp);
+        float radius = (1f - Mathf.Clamp(depth, zone.x, zone.y) / depth) * CircleFarAway(focus, focalLength, aperture);
+        float wide = Mathf.Min(Mathf.Abs(radius) / WidestCircle, 200f);
+        return Mathf.Sign(radius) * WidestCircle * wide / Mathf.Sqrt(Mathf.Sqrt(1f + wide * wide * wide * wide));
+    }
+
+    private static GraphicsFormat CircleFormat()
+    {
+        return SystemInfo.IsFormatSupported(GraphicsFormat.R16_SFloat, GraphicsFormatUsage.Render) ? GraphicsFormat.R16_SFloat : GraphicsFormat.R16G16B16A16_SFloat;
+    }
+
     private static GraphicsFormat GaussianAmountFormat()
     {
         if (SystemInfo.IsFormatSupported(GraphicsFormat.R16_UNorm, GraphicsFormatUsage.Blend))
@@ -230,56 +265,64 @@ public sealed class BasisCameraBlurPass : ScriptableRenderPass
         own.SetVector(SizeId, data.Size);
         own.SetVector(LensId, data.Lens);
         own.SetVector(SharpId, data.Sharp);
+        own.SetVector(SmallId, data.Small);
+        own.SetVector(BladesId, data.Blades);
         own.SetVector(UseId, new Vector4((float)data.Mode, data.Alpha ? 1f : 0f, 0f, 0f));
         own.SetVector(TintId, data.BloomTint);
-        Blitter.BlitCameraTexture(cmd, data.Picture, data.Small, own, ResizePass);
+        Blitter.BlitCameraTexture(cmd, data.Picture, data.SmallPicture, own, ResizePass);
 
         if (data.Mode != DepthOfFieldMode.Off)
         {
             own.SetTexture(DepthId, data.Depth);
-            Blitter.BlitCameraTexture(cmd, data.Small, data.Amount, own, AmountPass);
-            DrawDepthOfField(data, cmd);
-            own.SetTexture(SoftId, data.Ping);
+            Blitter.BlitCameraTexture(cmd, data.SmallPicture, data.Amount, own, AmountPass);
+            own.SetTexture(SoftId, data.Mode == DepthOfFieldMode.Gaussian ? data.Ping : data.Filled);
+            if (data.Mode == DepthOfFieldMode.Gaussian)
+            {
+                DrawGaussian(data, cmd);
+            }
+            else
+            {
+                own.SetTexture(AmountId, data.Amount);
+                own.SetTexture(WidestId, data.Widest);
+                Blitter.BlitCameraTexture(cmd, data.Amount, data.Widest, own, WidestPass);
+                Blitter.BlitCameraTexture(cmd, data.SmallPicture, data.Pong, own, HalvePass);
+                own.SetTexture(HalfId, data.Pong);
+                Blitter.BlitCameraTexture(cmd, data.SmallPicture, data.Ping, own, LensPass);
+                Blitter.BlitCameraTexture(cmd, data.Ping, data.Filled, own, FillPass);
+                if (data.ComposeSmall)
+                {
+                    Blitter.BlitCameraTexture(cmd, data.SmallPicture, data.SmallSoft, own, ComposeSmallPass);
+                }
+            }
         }
         if (data.Levels > 0)
         {
-            DrawBloom(data, cmd, data.ComposeSmall ? data.SmallSoft : data.Small);
+            DrawBloom(data, cmd, data.ComposeSmall ? data.SmallSoft : data.SmallPicture);
             own.SetTexture(GlowId, data.Levels == 1 ? data.Down[0] : data.Up[0]);
         }
         Blitter.BlitCameraTexture(cmd, data.Picture, data.Result, own, ComposePass);
     }
 
-    private static void DrawDepthOfField(BlurData data, CommandBuffer cmd)
+    private static void DrawGaussian(BlurData data, CommandBuffer cmd)
     {
-        Material lens = data.DepthMaterial;
+        Material lens = data.GaussianMaterial;
         lens.SetVector(CocParamsId, data.CocParams);
         lens.SetVector(SourceSizeId, data.SmallSize);
         lens.SetVector(DownSampleId, new Vector4(1f / DownSample, 1f / DownSample, DownSample, DownSample));
         lens.SetTexture(FullCocId, data.Amount);
         CoreUtils.SetKeyword(lens, AlphaKeyword, data.Alpha);
-        if (data.Mode == DepthOfFieldMode.Gaussian)
-        {
-            CoreUtils.SetKeyword(lens, SamplingKeyword, data.SampleMore);
-            lens.SetTexture(HalfCocId, data.HalfAmount);
-            lens.SetTexture(ColorTextureId, data.Ping);
-            data.Targets[0] = data.HalfAmount;
-            data.Targets[1] = data.Ping;
-            CoreUtils.SetRenderTarget(cmd, data.Targets, data.HalfAmount);
-            Blitter.BlitTexture(cmd, data.Small, new Vector4(1f, 1f, 0f, 0f), lens, PrefilterPass);
-        }
-        else
-        {
-            lens.SetVectorArray(KernelId, data.Kernel);
-            lens.SetVector(BokehConstantsId, data.BokehConstants);
-            lens.SetTexture(DofTextureId, data.Ping);
-            Blitter.BlitCameraTexture(cmd, data.Small, data.Ping, lens, PrefilterPass);
-        }
-        // Across and up for the Gaussian, the samples and their smoothing for the bokeh.
+        CoreUtils.SetKeyword(lens, SamplingKeyword, data.SampleMore);
+        lens.SetTexture(HalfCocId, data.HalfAmount);
+        lens.SetTexture(ColorTextureId, data.Ping);
+        data.Targets[0] = data.HalfAmount;
+        data.Targets[1] = data.Ping;
+        CoreUtils.SetRenderTarget(cmd, data.Targets, data.HalfAmount);
+        Blitter.BlitTexture(cmd, data.SmallPicture, new Vector4(1f, 1f, 0f, 0f), lens, PrefilterPass);
         Blitter.BlitCameraTexture(cmd, data.Ping, data.Pong, lens, BlurPass);
         Blitter.BlitCameraTexture(cmd, data.Pong, data.Ping, lens, SecondBlurPass);
         if (data.ComposeSmall)
         {
-            Blitter.BlitCameraTexture(cmd, data.Small, data.SmallSoft, lens, PipelineComposePass);
+            Blitter.BlitCameraTexture(cmd, data.SmallPicture, data.SmallSoft, lens, PipelineComposePass);
         }
     }
 
@@ -306,35 +349,6 @@ public sealed class BasisCameraBlurPass : ScriptableRenderPass
             Material level = data.BloomLevels[Index];
             level.SetTexture(LowLevelId, Index == data.Levels - 2 ? data.Down[Index + 1] : data.Up[Index + 1]);
             Blitter.BlitCameraTexture(cmd, data.Down[Index], data.Up[Index], level, BloomUpsamplePass);
-        }
-    }
-
-    /// <summary>The samples of the pipeline's bokeh: rings bent to the shape of the blades.</summary>
-    private void PrepareKernel(float radius, float aspect)
-    {
-        Vector4 shape = new Vector4(blades.x, blades.y, blades.z, aspect);
-        if (radius == kernelRadius && shape == kernelShape)
-        {
-            return;
-        }
-        kernelRadius = radius;
-        kernelShape = shape;
-
-        const float Turn = Mathf.PI * 2f, Bias = 1f / PointsPerRing;
-        float turned = blades.z * Mathf.Deg2Rad, edge = Mathf.Cos(Mathf.PI / blades.x);
-        int next = 0;
-        for (int Ring = 1; Ring < Rings; Ring++)
-        {
-            float distance = (Ring + Bias) / (Rings - 1f + Bias);
-            int points = Ring * PointsPerRing;
-            for (int Point = 0; Point < points; Point++)
-            {
-                float angle = Turn * Point / points;
-                float corner = Mathf.Cos(angle - Turn / blades.x * Mathf.Floor((blades.x * angle + Mathf.PI) / Turn));
-                float reach = distance * Mathf.Pow(edge / corner, 1f - blades.y) * radius;
-                float across = reach * Mathf.Cos(angle - turned), up = reach * Mathf.Sin(angle - turned);
-                kernel[next++] = new Vector4(across, up, Mathf.Sqrt(across * across + up * up), across * aspect);
-            }
         }
     }
 }

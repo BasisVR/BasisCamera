@@ -42,6 +42,9 @@ namespace Basis
 
         /// <summary>The file has grown as large as its format can hold; what follows belongs in a new one.</summary>
         bool IsFull => false;
+
+        /// <summary>Whether it can take pictures as fast as they come. An encoder of the system takes a moment to open.</summary>
+        bool IsReady => true;
     }
 
     /// <summary>A session that knows how many pictures a second it was really given.</summary>
@@ -83,6 +86,9 @@ namespace Basis
         /// refused capture would.
         /// </summary>
         private const int MaxDrainingSegments = 4;
+
+        /// <summary>How long a recording holds its first picture back for an encoder that is still opening.</summary>
+        private const double MostSecondsToOpen = 2.0;
 
         private struct PendingReadback
         {
@@ -148,6 +154,9 @@ namespace Basis
         private RenderTexture target;
         private BasisStreamFramePacer pacing;
         private Func<IBasisFrameRecorderSession> nextSegment;
+        private Func<bool> nextReady;
+        private bool opening;
+        private double openingUntil;
         private double deadline;
         private float segmentSeconds;
         private int frameRate;
@@ -213,10 +222,10 @@ namespace Basis
         /// given, the duration running out rolls the recording into whatever that returns instead
         /// of ending it — the factory opens the next clip's file and encoder, and returning null
         /// from it ends the run. Without <paramref name="rollsAtLength"/> the length still ends it, and the factory only serves a clip
-        /// whose file is full.
+        /// whose file is full. The run stays in its clip while <paramref name="nextReady"/> says the next one is not open yet.
         /// </summary>
         public bool Start(IBasisFrameRecorderSession session, int width, int height, int framesPerSecond, float durationSeconds, bool flip,
-            Func<IBasisFrameRecorderSession> nextSegment = null, bool rollsAtLength = true)
+            Func<IBasisFrameRecorderSession> nextSegment = null, bool rollsAtLength = true, Func<bool> nextReady = null)
         {
             if (State != BasisCameraRecordingState.Idle || session == null) return false;
 
@@ -230,6 +239,9 @@ namespace Basis
             Session = session;
             this.nextSegment = nextSegment;
             this.rollsAtLength = rollsAtLength;
+            this.nextReady = nextReady;
+            opening = true;
+            openingUntil = Time.unscaledTimeAsDouble + MostSecondsToOpen;
             frameRate = framesPerSecond;
             flipVertically = flip;
             maxPendingFrames = (int)Mathf.Clamp((Application.isMobilePlatform ? MaxPendingBytesMobile : MaxPendingBytes) / (width * height * 4L), 2, MaxPendingFrames);
@@ -293,8 +305,13 @@ namespace Basis
                 {
                     Stop();
                 }
+                else if (opening && !Session.IsReady && Time.unscaledTimeAsDouble < openingUntil)
+                {
+                    deadline = Time.unscaledTimeAsDouble + segmentSeconds; // the length counts from the first picture
+                }
                 else
                 {
+                    opening = false;
                     // The roll goes before the capture and leaves the pacing accumulator alone,
                     // so the tick the deadline falls on still takes its frame — into the new
                     // clip. That is what keeps the join free: one frame interval between the
@@ -329,6 +346,10 @@ namespace Basis
         private bool TryRollSegment(bool lengthReached)
         {
             if (nextSegment == null) return false;
+            if (nextReady != null && !nextReady())
+            {
+                return true; // the clip runs on until the next one can take pictures
+            }
 
             if (draining.Count >= MaxDrainingSegments)
             {

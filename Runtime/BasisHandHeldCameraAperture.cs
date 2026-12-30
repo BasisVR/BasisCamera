@@ -55,13 +55,13 @@ public partial class BasisHandHeldCamera
         {
             HeldFarBlur = farBlur;
             DepthOfField blur = MetaData.depthOfField;
-            blur.aperture.value = BasisCameraAperture.ForFarBlur(blur.focalLength.value, farBlur, blur.focusDistance.value);
+            blur.aperture.value = BasisCameraAperture.ForFarBlur(BlurFocalLength, farBlur, blur.focusDistance.value);
         }
     }
     private void HoldFarBlur()
     {
         DepthOfField blur = MetaData.depthOfField;
-        HeldFarBlur = ApertureMode == BasisCameraApertureMode.EvenBlur ? BasisCameraAperture.FarBlur(blur.focalLength.value, ownAperture, blur.focusDistance.value) : 0f;
+        HeldFarBlur = ApertureMode == BasisCameraApertureMode.EvenBlur ? BasisCameraAperture.FarBlur(BlurFocalLength, ownAperture, blur.focusDistance.value) : 0f;
     }
     /// <summary>Takes the light from a reading of the picture and the exposure it was drawn with, so that neither auto exposure nor the exposure slider moves the aperture.</summary>
     private void MeterAperture(float brightness, float exposure)
@@ -84,7 +84,7 @@ public partial class BasisHandHeldCamera
         {
             return;
         }
-        float goal = even ? BasisCameraAperture.ForFarBlur(blur.focalLength.value, HeldFarBlur, blur.focusDistance.value) : BasisCameraAperture.Clamp(BasisCameraAperture.Shift(ownAperture, apertureLightStops));
+        float goal = even ? BasisCameraAperture.ForFarBlur(BlurFocalLength, HeldFarBlur, blur.focusDistance.value) : BasisCameraAperture.Clamp(BasisCameraAperture.Shift(ownAperture, apertureLightStops));
         float now = blur.aperture.value, next = BasisCameraAperture.Approach(now, goal, even ? BasisCameraAperture.EvenBlurSpeed : BasisCameraAperture.FollowLightSpeed, deltaTime);
         if (next != now)
         {

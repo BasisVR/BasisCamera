@@ -6,12 +6,15 @@ public partial class BasisHandHeldCamera
     [NonSerialized] public bool VideoRecordingTimeLimit = true, VideoContinuousClips;
     private readonly BasisCameraFrameRecorder videoRecorder = new BasisCameraFrameRecorder("Video");
     private BasisVideoAudioTap videoAudioTap;
-    private string videoSegmentStamp;
+    private BasisVideoPartNames videoSegmentNames;
+    private BasisRecordingAudioBuffer preparedAudio, recordedAudio;
     private float videoDurationSeconds = 30f;
     private int videoFrameRate = 60, videoWidth = 1920, videoQuality = 90;
-    private int videoSegmentWidth, videoSegmentHeight, videoSegmentIndex;
+    private int videoSegmentWidth, videoSegmentHeight, videoAskedWidth, videoAskedHeight;
+    /// <summary>How long before a clip ends the next one's encoder opens. A second one is open that long and no longer.</summary>
+    private const float SecondsToPrepareVideo = 5f;
     private BasisVideoFormat videoFormat = BasisVideoFormat.Mkv, videoSegmentFormat;
-    private BasisEncodedVideoSession encodedVideo;
+    private BasisEncodedVideoSession encodedVideo, preparedVideo;
     private bool videoSegmentNumbered, ratePinHeld, recordingFeedHeld;
     private double feedRenderedAt = double.NegativeInfinity;
     public int VideoRecordingFrameRate => videoFrameRate;
@@ -25,8 +28,18 @@ public partial class BasisHandHeldCamera
         VideoClipSize(out int width, out int height);
         return BasisVideoFormats.Check(format, width, height, videoFrameRate);
     }
-    /// <summary>The last video began in this format and went on as an AVI because its encoder stopped. Null when nothing like that happened.</summary>
+    /// <summary>The last video began in this format and went on as an AVI because no encoder was left. Null when nothing like that happened.</summary>
     public BasisVideoFormat? LastVideoSwitchedFrom { get; private set; }
+    /// <summary>What an encoder of the last video stopped with, null when none did.</summary>
+    public string LastVideoStopReason { get; private set; }
+    /// <summary>The file the last video went on in when another encoder took over, null while it is in one.</summary>
+    public string LastVideoWentOnIn { get; private set; }
+    /// <summary>Whether no encoder takes the chosen size, and the largest one that is used instead.</summary>
+    public bool VideoFitsOnlyAt(out int width, out int height)
+    {
+        VideoClipSize(out width, out height);
+        return BasisVideoFormats.Fit(videoFormat, videoFrameRate, ref width, ref height);
+    }
     public BasisCameraRecordingState VideoRecordingState => videoRecorder.State;
     public bool IsVideoRecording => videoRecorder.IsRecording;
     public string LastVideoFileName => videoRecorder.LastFileName;
@@ -39,7 +52,11 @@ public partial class BasisHandHeldCamera
         get
         {
             VideoClipSize(out int width, out int height);
-            if (BasisVideoFormats.Usable(videoFormat, width, height, videoFrameRate) != BasisVideoFormat.Avi) return (BasisEncodedVideoSession.BitRate(width, height, videoFrameRate, videoQuality) + 192000f) * 60f / 8000000f;
+            if (BasisVideoFormats.Usable(videoFormat, width, height, videoFrameRate) != BasisVideoFormat.Avi)
+            {
+                BasisVideoFormats.Fit(videoFormat, videoFrameRate, ref width, ref height);
+                return (BasisEncodedVideoSession.BitRate(width, height, videoFrameRate, videoQuality) + 192000f) * 60f / 8000000f;
+            }
             return BasisCameraRecordingLimits.VideoMegabytesPerMinute(width, height, videoFrameRate, videoQuality);
         }
     }
@@ -58,14 +75,17 @@ public partial class BasisHandHeldCamera
         if (!TryBeginClipRecording("Video", videoWidth, BasisCameraRecordingLimits.MinVideoWidth, BasisCameraRecordingLimits.MaxVideoWidth, out int width, out int height, out string timestamp)) return false;
 
         bool continuous = VideoRecordingTimeLimit && VideoContinuousClips;
+        videoSegmentFormat = BasisVideoFormats.Usable(videoFormat, width, height, videoFrameRate);
+        videoAskedWidth = width;
+        videoAskedHeight = height;
+        BasisVideoFormats.Fit(videoSegmentFormat, videoFrameRate, ref width, ref height);
         videoSegmentWidth = width;
         videoSegmentHeight = height;
-        videoSegmentStamp = timestamp;
-        videoSegmentIndex = 0;
         videoSegmentNumbered = continuous;
-        videoSegmentFormat = BasisVideoFormats.Usable(videoFormat, width, height, videoFrameRate);
+        videoSegmentNames = new BasisVideoPartNames(BasisCameraPhotoFolder.PathFor($"Video_{timestamp}_{width}x{height}"), BasisVideoFormats.Extension(videoSegmentFormat), continuous);
         encodedVideo = null;
         LastVideoSwitchedFrom = null;
+        LastVideoStopReason = LastVideoWentOnIn = null;
 
         IBasisFrameRecorderSession session = BeginVideoSegment();
         if (session == null)
@@ -75,9 +95,13 @@ public partial class BasisHandHeldCamera
         }
 
         float duration = VideoRecordingTimeLimit ? Mathf.Clamp(videoDurationSeconds, BasisCameraRecordingLimits.MinVideoDurationSeconds, BasisCameraRecordingLimits.MaxVideoDurationSeconds) : float.PositiveInfinity;
-        videoRecorder.Saved = path => FinishLastClip(LastShotKind.Video, path);
+        videoRecorder.Saved = path =>
+        {
+            if (path.EndsWith(BasisVideoFormats.Extension(videoSegmentFormat), StringComparison.OrdinalIgnoreCase)) BasisVideoFormats.Worked(videoSegmentFormat, videoAskedWidth, videoAskedHeight, LastVideoFrameRate);
+            FinishLastClip(LastShotKind.Video, path);
+        };
         LastVideoFrameRate = videoFrameRate;
-        videoRecorder.Start(session, width, height, videoFrameRate, duration, flip: false, BeginVideoSegment, continuous);
+        videoRecorder.Start(session, width, height, videoFrameRate, duration, flip: false, BeginVideoSegment, continuous, NextVideoSegmentReady);
         SyncRenderRatePin(true);
         HoldRecordingFeed(width, height);
         UpdateRenderGate();
@@ -96,31 +120,62 @@ public partial class BasisHandHeldCamera
     }
     private IBasisFrameRecorderSession BeginVideoSegment()
     {
-        videoSegmentIndex++;
         NoteVideoSwitch();
-        if (LastVideoSwitchedFrom != null) videoSegmentFormat = BasisVideoFormat.Avi;
-        string extension = BasisVideoFormats.Extension(videoSegmentFormat);
-        string fileName = videoSegmentNumbered || videoSegmentIndex > 1 ? $"Video_{videoSegmentStamp}_{videoSegmentWidth}x{videoSegmentHeight}_part{videoSegmentIndex:000}{extension}" : $"Video_{videoSegmentStamp}_{videoSegmentWidth}x{videoSegmentHeight}{extension}";
-
+        string path = videoSegmentNames.Next();
+        if (BasisVideoFormats.Backend(videoSegmentFormat) != null)
+        {
+            BasisEncodedVideoSession next = preparedVideo ?? PrepareVideoSegment();
+            encodedVideo = next;
+            if (next != null)
+            {
+                next.Begin(path, Time.unscaledTimeAsDouble);
+                recordedAudio = preparedAudio;
+                recordedAudio?.Mark(Time.unscaledTimeAsDouble);
+                if (videoAudioTap != null) videoAudioTap.Target = preparedAudio;
+            }
+            preparedVideo = null;
+            preparedAudio = null;
+            return next;
+        }
         BasisRecordingAudioBuffer audioBuffer = new BasisRecordingAudioBuffer(AudioSettings.outputSampleRate);
+        recordedAudio = audioBuffer;
+        recordedAudio.Mark(Time.unscaledTimeAsDouble);
         if (videoAudioTap == null) videoAudioTap = BasisVideoAudioTap.Attach(audioBuffer);
         else videoAudioTap.Target = audioBuffer;
-
-        IBasisVideoBackend backend = BasisVideoFormats.Backend(videoSegmentFormat);
-        if (backend != null)
-        {
-            encodedVideo = new BasisEncodedVideoSession(backend, videoSegmentWidth, videoSegmentHeight, videoQuality, videoFrameRate, BasisCameraPhotoFolder.PathFor(fileName), videoAudioTap != null ? audioBuffer : null, Time.unscaledTimeAsDouble);
-            return encodedVideo.Start() ? encodedVideo : null;
-        }
-        BasisVideoRecorderSession session = new BasisVideoRecorderSession(videoSegmentWidth, videoSegmentHeight, videoQuality, videoFrameRate, BasisCameraPhotoFolder.PathFor(fileName), videoAudioTap != null ? audioBuffer : null, Time.unscaledTimeAsDouble);
+        BasisVideoRecorderSession session = new BasisVideoRecorderSession(videoSegmentWidth, videoSegmentHeight, videoQuality, VideoSegmentRate, path, videoAudioTap != null ? audioBuffer : null, Time.unscaledTimeAsDouble);
         return session.Start() ? session : null;
+    }
+    private int VideoSegmentRate => videoRecorder.IsRecording ? videoRecorder.FrameRate : videoFrameRate;
+    /// <summary>Opens a clip's encoder before the clip begins. <see cref="BasisEncodedVideoSession.Begin"/> gives it its file.</summary>
+    private BasisEncodedVideoSession PrepareVideoSegment()
+    {
+        preparedAudio = new BasisRecordingAudioBuffer(AudioSettings.outputSampleRate);
+        if (videoAudioTap == null) videoAudioTap = BasisVideoAudioTap.Attach(preparedAudio);
+        if (videoAudioTap == null) preparedAudio = null;
+        BasisEncodedVideoSession session = new BasisEncodedVideoSession(BasisVideoFormats.Backend(videoSegmentFormat), videoSegmentWidth, videoSegmentHeight, videoQuality, VideoSegmentRate, string.Empty, preparedAudio, 0, videoSegmentNames);
+        preparedVideo = session.Start() ? session : null;
+        return preparedVideo;
+    }
+    /// <summary>Whether the next clip can take pictures at once. The first question opens its encoder.</summary>
+    private bool NextVideoSegmentReady()
+    {
+        if (BasisVideoFormats.Backend(videoSegmentFormat) == null) return true;
+        BasisEncodedVideoSession next = preparedVideo ?? PrepareVideoSegment();
+        return next == null || next.IsReady;
+    }
+    private void DropPreparedVideo()
+    {
+        preparedVideo?.CompleteAdding();
+        preparedVideo = null;
+        preparedAudio = null;
     }
     private void VideoClipSize(out int width, out int height) => BasisCameraRecordingLimits.ClipSize(videoWidth, BasisCameraRecordingLimits.MinVideoWidth, BasisCameraRecordingLimits.MaxVideoWidth, captureWidth, captureHeight, out width, out height);
     private void NoteVideoSwitch()
     {
-        if (LastVideoSwitchedFrom != null || encodedVideo?.SwitchedBecause == null) return;
-        LastVideoSwitchedFrom = videoSegmentFormat;
-        BasisDebug.LogWarning($"The {videoSegmentFormat} encoder stopped ({encodedVideo.SwitchedBecause}), the video goes on as an AVI.", BasisDebug.LogTag.Camera);
+        if (encodedVideo == null) return;
+        LastVideoStopReason = encodedVideo.SwitchedBecause ?? encodedVideo.MovedOnBecause ?? LastVideoStopReason;
+        if (encodedVideo.MovedOnTo != null) LastVideoWentOnIn = System.IO.Path.GetFileName(encodedVideo.MovedOnTo);
+        if (encodedVideo.SwitchedBecause != null) LastVideoSwitchedFrom ??= videoSegmentFormat;
     }
     [RuntimeInitializeOnLoadMethod]
     private static void FinishVideosOnQuit()
@@ -156,9 +211,21 @@ public partial class BasisHandHeldCamera
     private void TickVideoRecorder()
     {
         NoteVideoSwitch();
+        if (videoRecorder.IsRecording)
+        {
+            recordedAudio?.Mark(Time.unscaledTimeAsDouble);
+        }
         videoRecorder.Tick(OutputTexture, BasisNetworkModeration.CameraCaptureBlockedLocally, PictureTurns, feedRenderedAt);
         SyncRenderRatePin(videoRecorder.IsRecording);
-        if (!videoRecorder.IsRecording) ReleaseRecordingFeed();
+        if (!videoRecorder.IsRecording)
+        {
+            ReleaseRecordingFeed();
+            DropPreparedVideo();
+        }
+        else if (videoSegmentNumbered && videoRecorder.SecondsRemaining < SecondsToPrepareVideo)
+        {
+            NextVideoSegmentReady();
+        }
         if (videoAudioTap != null && videoRecorder.State == BasisCameraRecordingState.Idle) BasisVideoAudioTap.Detach(ref videoAudioTap);
     }
     private void ShutdownVideoRecorder()
@@ -167,6 +234,7 @@ public partial class BasisHandHeldCamera
         recordingFeedHeld = false;
         feedNeeds.Set(BasisCameraFeedUser.Video, 0, 0);
         BasisVideoAudioTap.Detach(ref videoAudioTap);
+        DropPreparedVideo();
         videoRecorder.Shutdown();
     }
 }

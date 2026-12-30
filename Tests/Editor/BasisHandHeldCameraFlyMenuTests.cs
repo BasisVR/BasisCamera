@@ -47,6 +47,55 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void AGripThatHeldTheCamera_DoesNotSpeedTheFlightUntilItIsLetGo()
+        {
+            var grip = new BasisCameraFlyGrip();
+            Assert.That(grip.Speeds(true, false, false), Is.True);
+            Assert.That(grip.Speeds(true, true, false), Is.False);
+            Assert.That(grip.Speeds(true, false, false), Is.False);
+            Assert.That(grip.Speeds(false, false, false), Is.False);
+            Assert.That(grip.Speeds(true, false, true), Is.False);
+            Assert.That(grip.Speeds(true, false, false), Is.False, "the press began on a menu");
+
+            grip = new BasisCameraFlyGrip();
+            grip.Hold();
+            grip.Restart();
+            Assert.That(grip.Speeds(true, false, false), Is.False, "it held the camera before the flight");
+            Assert.That(grip.Speeds(false, false, false), Is.False);
+            Assert.That(grip.Speeds(true, false, false), Is.True);
+        }
+
+        [TestCase(1f, 0f, 1f, false, TestName = "APanTiltsNothing")]
+        [TestCase(1f, 0.05f, 1f, false, TestName = "APanThatSlipsALittleTiltsNothing")]
+        [TestCase(0f, 0.5f, 1f, true, TestName = "UpTilts")]
+        [TestCase(1f, -0.5f, 1f, true, TestName = "BothAxesTilt")]
+        [TestCase(0f, 1f, 0.6f, false, TestName = "UpClimbsWithTheTriggerNotFarEnough")]
+        public void OnlyATiltKeepsTheShutterFromFiring(float x, float y, float trigger, bool tilts)
+            => Assert.That(BasisCameraFlyShutter.Tilts(new Vector2(x, y), 0.1f, trigger, 0.9f), Is.EqualTo(tilts));
+
+        [TestCase(false, true, false, false, true, true, false, TestName = "InTheHand_TheShotIsTakenOnThePress")]
+        [TestCase(true, true, false, false, true, false, true, TestName = "InFlight_TheShotIsTakenOnLettingGo")]
+        [TestCase(true, true, true, false, true, false, false, TestName = "InFlight_ATiltTakesNoShot")]
+        [TestCase(true, false, true, false, true, false, true, TestName = "InFlight_TheLeftTriggerDoesNotTilt")]
+        [TestCase(true, true, false, true, true, false, false, TestName = "InFlight_LandingDropsTheShot")]
+        [TestCase(true, true, false, false, false, false, false, TestName = "InFlight_AMenuOrADropTakesNoShot")]
+        public void TheShutterInFlight(bool flying, bool tilts, bool steered, bool landed, bool letGo, bool atOnce, bool after)
+        {
+            var shutter = new BasisCameraFlyShutter();
+            Assert.That(shutter.Press(flying, tilts), Is.EqualTo(atOnce));
+            if (steered)
+            {
+                shutter.Tilt();
+            }
+            if (landed)
+            {
+                shutter.Cancel();
+            }
+            Assert.That(shutter.Release(letGo), Is.EqualTo(after));
+            Assert.That(shutter.Release(true), Is.False);
+        }
+
+        [Test]
         public void TheSwitch_StaysOffTheHotbarUntilACameraAsksForIt()
         {
             BasisHandHeldCameraFlyProvider provider = new BasisHandHeldCameraFlyProvider();

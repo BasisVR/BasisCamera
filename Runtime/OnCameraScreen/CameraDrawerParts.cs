@@ -47,6 +47,18 @@ namespace Basis.HandheldCameraSystem
             Add(new Part { rect = (RectTransform)button.transform, button = button }, kind);
             _cells[_parts.Count - 1].InRows = inRows;
         }
+        /// <summary>A wide button that comes and goes without moving the slider.</summary>
+        internal void SetBeside(FocusableButton button)
+        {
+            for (int Index = 0; Index < _parts.Count; Index++)
+            {
+                if (_parts[Index].button == button)
+                {
+                    _cells[Index].Beside = true;
+                    _placed = false;
+                }
+            }
+        }
         /// <summary>Whether a button starts a row of its own.</summary>
         internal void SetNewRow(FocusableButton button, bool newRow)
         {
@@ -97,6 +109,10 @@ namespace Basis.HandheldCameraSystem
             }
             _placed = true;
             _upright = _turning.IsUpright;
+            for (int Index = 0; Index < _parts.Count; Index++)
+            {
+                _cells[Index].Double = _parts[Index].field != null && _parts[Index].field.second != null;
+            }
             (float width, float height) = CameraDrawerLayout.Arrange(_cells, _parts.Count, _upright);
             const float Padding = CameraDrawerLayout.Padding;
             StopLayout(_drawer);

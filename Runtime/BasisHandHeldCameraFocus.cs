@@ -8,7 +8,7 @@ public partial class BasisHandHeldCamera
     public float FocusRackTarget => focusRacking ? focusRackTo : (MetaData != null && MetaData.depthOfField != null ? MetaData.depthOfField.focusDistance.value : 0f);
     public bool CanAutoFocusOnFollowSubject => IsFollowingRemotePlayer || IsFollowingProp || IsModifierDriven;
     public bool AutoFocusHasNoSubject => autoFocusFollowSubject && !CanAutoFocusOnFollowSubject;
-    public float MinimumFocusDistance => BasisCameraFocusMath.MinimumDistance(MetaData?.depthOfField);
+    public float MinimumFocusDistance => BasisCameraFocusMath.MinimumDistance(MetaData?.depthOfField, BlurFocalLength);
     public bool TryGetFocusDepth(Vector3 worldPoint, out float depth) => BasisCameraFocusMath.TryGetDepth(captureCamera, worldPoint, MinimumFocusDistance, out depth);
     public void ApplyFocusDistance(float metres)
     {

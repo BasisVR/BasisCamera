@@ -25,7 +25,7 @@ public partial class BasisHandHeldCamera
         BasisLocalAvatarDriver.ScaleHeadToNormal();
 
         float headingDegrees = captureCamera.transform.eulerAngles.y;
-        BasisHandHeldCameraPhotoMetadata.PhotoMetadata photoMetadata = BasisHandHeldCameraPhotoMetadata.CollectMetadata(captureCamera, transform, true);
+        BasisHandHeldCameraPhotoMetadata.PhotoMetadata photoMetadata = DescribePhoto(true);
         BasisCamera360.Bake(MetaData, out float bakeExposure, out float bakeContrast, out float bakeSaturation);
 
         bool savedPhysical = captureCamera.usePhysicalProperties, savedEnabled = captureCamera.enabled;

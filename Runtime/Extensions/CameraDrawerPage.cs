@@ -143,21 +143,22 @@ namespace Basis.HandheldCameraSystem
         {
             _column = null;
             SliderField field = UnityEngine.Object.Instantiate(_sliderPrefab, Root);
+            field.name = label;
             field.Configure(CameraText.Of(label), min, max, step, wholeNumbers);
             field.Bind(Screen.Sprites);
             field.AddTo(Screen.Theme);
             field.slider.SetValueWithoutNotify(get());
             field.slider.onValueChanged.AddListener(value => set(value));
-            if (standard != null)
-            {
-                field.SetDefault(label, standard);
-            }
+            field.Source = get;
+            field.CanMove = shown;
+            field.SetDefault(label, standard ?? NoDefault);
             field.gameObject.SetActive(shown == null || shown());
             _parts.NextGroup();
             _parts.Add(field);
             _slots.Add(new Slot { slider = field, value = get, shown = shown });
             return field;
         }
+        private static readonly Func<float?> NoDefault = () => null;
         /// <summary>Buttons added one after another stack up in a column.</summary>
         /// <param name="shown">For lists that change: false takes the button off the drawer.</param>
         /// <param name="standard">What a click of the thumbstick or the middle mouse button on it offers to go back to. The buttons of one choice share one.</param>
@@ -181,6 +182,7 @@ namespace Basis.HandheldCameraSystem
         public void UseRows() => _rows = true;
         /// <summary>Puts a wide button at the start of a row, whichever of the ones before it are shown.</summary>
         internal void StartRow(FocusableButton button) => _parts.SetNewRow(button, true);
+        internal void PutBeside(FocusableButton button) => _parts.SetBeside(button);
         /// <summary>A button that shows what is chosen and opens a list of everything there is. While the list is open it takes the place of the rest of the drawer.</summary>
         /// <param name="label">A localization key, or the text itself.</param>
         /// <param name="nameOf">The name of a choice. Called every frame, so hand back strings that are already made. Also asked about whatever <paramref name="now"/> gives.</param>

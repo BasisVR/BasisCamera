@@ -218,6 +218,12 @@ public partial class BasisHandHeldCamera
     private bool IsInPicture(Vector3 point, float margin, out Vector3 seen)
     {
         seen = captureCamera.WorldToViewportPoint(point);
+        float breath = Breath;
+        if (breath != 1f)
+        {
+            seen.x = 0.5f + (seen.x - 0.5f) / breath;
+            seen.y = 0.5f + (seen.y - 0.5f) / breath;
+        }
         return seen.z > BasisCameraSubjectPicker.MinimumEntryDistance && seen.x >= -margin && seen.x <= 1f + margin && seen.y >= -margin && seen.y <= 1f + margin;
     }
 

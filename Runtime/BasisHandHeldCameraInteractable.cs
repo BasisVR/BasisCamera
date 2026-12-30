@@ -587,6 +587,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             return;
         }
 
+        flyGrip.Restart();
         isVRFlying = true;
         OnFlyStateChanged?.Invoke();
     }
@@ -613,6 +614,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         {
             isVRFlying = false;
         }
+        flyShutter.Cancel();
         LeaveStanding();
 
         if (!flyReturns)
@@ -2039,20 +2041,20 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         return false;
     }
 
-    private bool flyGripHeld, flyGripIsForUI, flyFast;
+    /// <summary>The stick without what moves a slider it is connected to.</summary>
+    private static Vector2 FreeStick(BasisBoneTrackedRole role, BasisInputState state) =>
+        Basis.BasisUI.BasisPanelJoystickBind.LeftOver(role, state.Primary2DAxisDeadZoned, state.Primary2DAxisRaw);
 
-    /// <summary>The left grip speeds the flight up, but not while either hand is on a menu, and not with a press that began on one.</summary>
+    private bool flyFast;
+
+    /// <summary>The left grip speeds the flight up, but not while either hand is on a menu, nor with a press that began on one or held the camera.</summary>
     private void ReadFlyFast()
     {
-        bool held = isVRFlying && Inputs.TryGetByRole(BasisBoneTrackedRole.LeftHand, out BasisInputWrapper left) && left.Source != null && left.BoneControl != null
+        bool found = Inputs.TryGetByRole(BasisBoneTrackedRole.LeftHand, out BasisInputWrapper left);
+        bool pressed = isVRFlying && found && left.Source != null && left.BoneControl != null
             && left.Source.CurrentInputState != null && left.Source.CurrentInputState.GripButton;
-        bool onUI = held && (HandPointingAtUI(BasisBoneTrackedRole.LeftHand) || HandPointingAtUI(BasisBoneTrackedRole.RightHand));
-        if (held && !flyGripHeld)
-        {
-            flyGripIsForUI = onUI;
-        }
-        flyGripHeld = held;
-        flyFast = held && !onUI && !flyGripIsForUI;
+        bool onUI = pressed && (HandPointingAtUI(BasisBoneTrackedRole.LeftHand) || HandPointingAtUI(BasisBoneTrackedRole.RightHand));
+        flyFast = flyGrip.Speeds(pressed, pressed && Held(left), onUI);
     }
 
     private static bool HandPointingAtUI(BasisBoneTrackedRole hand)
@@ -2197,6 +2199,10 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
 
         if (HandleRotationInput(deltaTime, out Vector2 rotationDelta))
         {
+            if (HHC != null && HHC.captureCamera != null)
+            {
+                rotationDelta *= BasisCameraFilm.TurnScale(HHC.captureCamera.fieldOfView);
+            }
             pendingYaw += rotationDelta.x * SidewaysSign;
             pendingPitch -= rotationDelta.y;
         }
@@ -2233,14 +2239,14 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
                 return HandleHandFlyMovementInput(out movement, out speedMultiplier);
             }
 
-            Vector2 stick = TryGetFlyMoveInput(out BasisInputState moveState) ? moveState.Primary2DAxisDeadZoned : Vector2.zero;
+            Vector2 stick = TryGetFlyMoveInput(out BasisInputState moveState) ? FreeStick(BasisBoneTrackedRole.LeftHand, moveState) : Vector2.zero;
 
             Vector3 planar = new Vector3(stick.x * SidewaysSign, 0f, stick.y);
             if (planar.magnitude > 1f)
                 planar.Normalize();
 
             float climb = TryGetFlyTurnInput(out BasisInputState turnState) && turnState.Trigger <= BasisTriggerPressure.FlyPitchTriggerThreshold
-                ? turnState.Primary2DAxisDeadZoned.y
+                ? FreeStick(BasisBoneTrackedRole.RightHand, turnState).y
                 : 0f;
 
             movement = new Vector3(planar.x, climb, planar.z);
@@ -2432,7 +2438,12 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             }
             else if (TryGetFlyTurnInput(out BasisInputState turnState))
             {
-                Vector2 stick = turnState.Primary2DAxisDeadZoned;
+                Vector2 stick = FreeStick(BasisBoneTrackedRole.RightHand, turnState);
+                // A thumb that pans slips a little up or down.
+                if (BasisCameraFlyShutter.Tilts(stick, Mathf.Max(0.01f, Basis.BasisUI.BasisSettingsDefaults.Ydeadzone.RawValue), turnState.Trigger, BasisTriggerPressure.FlyPitchTriggerThreshold))
+                {
+                    flyShutter.Tilt();
+                }
                 float pitchInput = turnState.Trigger >= BasisTriggerPressure.FlyPitchTriggerThreshold ? stick.y : 0f;
                 if (Mathf.Abs(stick.x) >= 0.01f || Mathf.Abs(pitchInput) >= 0.01f)
                 {
@@ -2670,10 +2681,8 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
     }
 
     /// <summary>
-    /// Trails the camera body behind the pose the hold has already written this frame, then leaves
-    /// the trailed pose on the transform for <see cref="PollCameraPin"/> and everything parented to
-    /// the prop to read. The hold writes from the hand rather than from the transform, so taking the
-    /// transform as the target closes no loop.
+    /// Trails the picture behind the pose the hold has already written this frame. The body itself stays
+    /// in the hand, or before the eye on desktop, where a trail reads as lag, see <see cref="BehindBody"/>.
     ///
     /// The leash is what keeps a fast drag from parting the camera from the hand: past it the body
     /// is pulled back onto the line to the hand, so the lag is a soft mount rather than a tether of
@@ -2707,7 +2716,15 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         // The two grips fix the screen centre. Keep the angular damping and
         // the capture camera's independent stabilization.
         if (twoHanded) smoothDragPosition = targetPosition;
-        transform.SetPositionAndRotation(smoothDragPosition, smoothDragRotation);
+    }
+
+    /// <summary>Where something carried by a body stands when the body is taken back to the pose it trails at.</summary>
+    public static void BehindBody(ref Vector3 position, ref Quaternion rotation, Vector3 bodyPosition, Quaternion bodyRotation,
+        Vector3 trailPosition, Quaternion trailRotation)
+    {
+        Quaternion turn = trailRotation * Quaternion.Inverse(bodyRotation);
+        position = trailPosition + turn * (position - bodyPosition);
+        rotation = turn * rotation;
     }
 
     /// <summary>
@@ -2756,6 +2773,12 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         }
 
         Quaternion targetWorldRot = cameraParent.rotation * localTargetRot;
+
+        if (smoothDragInitialized)
+        {
+            transform.GetPositionAndRotation(out Vector3 bodyPosition, out Quaternion bodyRotation);
+            BehindBody(ref targetWorldPos, ref targetWorldRot, bodyPosition, bodyRotation, smoothDragPosition, smoothDragRotation);
+        }
 
         if (useAutoLeveling)
         {

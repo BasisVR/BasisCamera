@@ -89,6 +89,7 @@ namespace Basis.BasisUI.HandHeldCamera
                 _videoFormatDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.video.format"));
                 _videoFormatDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.video.format.description"));
                 _videoFormatsMask = 0;
+                BasisVideoFormats.AskAgain();
                 ShowVideoFormats();
                 _videoFormatDropdown.OnValueChanged = _ =>
                 {
@@ -283,7 +284,7 @@ namespace Basis.BasisUI.HandHeldCamera
             for (int Index = 1; Index < BasisVideoFormats.NameKeys.Length && _activeCamera != null; Index++)
             {
                 BasisVideoFormatState state = _activeCamera.VideoFormatState((BasisVideoFormat)Index);
-                if (state == BasisVideoFormatState.Good || state == BasisVideoFormatState.Unknown && (_videoFormatsMask & 1 << Index) != 0) mask |= 1 << Index;
+                if (state == BasisVideoFormatState.Good || state == BasisVideoFormatState.Refused || state == BasisVideoFormatState.Unknown && (_videoFormatsMask & 1 << Index) != 0) mask |= 1 << Index;
             }
             BasisVideoFormat wanted = _activeCamera != null ? _activeCamera.VideoRecordingFormat : BasisVideoFormat.Avi;
             if (mask == _videoFormatsMask && wanted == _lastVideoFormat) return;
@@ -327,6 +328,7 @@ namespace Basis.BasisUI.HandHeldCamera
                 BasisVideoFormatState.Refused => "camera.video.status.refused",
                 _ => null
             };
+            if (key == null && _activeCamera.VideoFitsOnlyAt(out int width, out int height)) return BasisLocalization.Get("camera.video.status.smaller", width, height) + "\n" + minute;
             return key == null ? minute : BasisLocalization.Get(key, wanted.ToString().ToUpperInvariant()) + "\n" + minute;
         }
 
@@ -345,11 +347,14 @@ namespace Basis.BasisUI.HandHeldCamera
         /// <summary>A game slower than the chosen rate cannot fill the video, so the finished one says what it got.</summary>
         private string VideoRateText()
         {
-            if (_activeCamera.LastVideoSwitchedFrom is BasisVideoFormat stopped) return BasisLocalization.Get("camera.video.status.switched", stopped.ToString().ToUpperInvariant());
+            if (_activeCamera.LastVideoSwitchedFrom is BasisVideoFormat stopped) return BasisLocalization.Get("camera.video.status.switched", stopped.ToString().ToUpperInvariant()) + VideoStopText();
+            if (_activeCamera.LastVideoWentOnIn != null) return BasisLocalization.Get("camera.video.status.wentOn", _activeCamera.LastVideoWentOnIn) + VideoStopText();
             float measured = _activeCamera.LastVideoMeasuredRate;
             int wanted = _activeCamera.LastVideoFrameRate;
             return measured > 0f && measured < wanted * 0.97f ? BasisLocalization.Get("camera.video.status.rate", Mathf.RoundToInt(measured), wanted) : null;
         }
+
+        private string VideoStopText() => _activeCamera.LastVideoStopReason == null ? string.Empty : "\n" + BasisLocalization.Get("camera.video.status.reason", _activeCamera.LastVideoStopReason);
 
         private void ClearVideoReferences()
         {

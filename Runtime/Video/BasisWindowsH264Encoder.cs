@@ -42,6 +42,14 @@ namespace Basis
         private int wanted;
         private bool isAsync, givesSamples, drained;
         private int outputSize;
+        private IntPtr timer;
+        private bool noTimer;
+
+        private const uint HighResolution = 2, TimerAccess = 0x100002;
+        [DllImport("kernel32", ExactSpelling = true)] private static extern IntPtr CreateWaitableTimerExW(IntPtr attributes, IntPtr name, uint flags, uint access);
+        [DllImport("kernel32", ExactSpelling = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWaitableTimer(IntPtr timer, long* due, int period, IntPtr routine, IntPtr argument, int resume);
+        [DllImport("kernel32", ExactSpelling = true)] private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+        [DllImport("kernel32", ExactSpelling = true)] private static extern int CloseHandle(IntPtr handle);
 
         public bool Hardware { get; }
         public BasisEncodedPicture Encoded { get; set; }
@@ -64,17 +72,22 @@ namespace Basis
             }
         }
 
-        /// <summary>The first encoder that takes this size and rate. <paramref name="reason"/> holds what the last one said when none does.</summary>
-        internal static BasisWindowsH264Encoder Open(int width, int height, int frameRate, int bitRate, bool allowHardware, out string reason)
+        /// <summary>
+        /// The first encoder from <paramref name="choice"/> on that takes this size and rate, counted over the graphics card's and then the
+        /// processor's. <paramref name="reason"/> holds what the last one said when none does.
+        /// </summary>
+        internal static BasisWindowsH264Encoder Open(int width, int height, int frameRate, int bitRate, bool allowHardware, ref int choice, out string reason)
         {
             reason = "no H.264 encoder";
+            int place = 0;
             for (int Pass = allowHardware ? 0 : 1; Pass < 2; Pass++)
             {
                 void** list = BasisWindowsMedia.Transforms(BasisWindowsMedia.VideoEncoders, Pass == 0 ? HardwareFlags : SoftwareFlags, BasisWindowsMedia.Video, BasisWindowsMedia.H264, out int count);
                 try
                 {
-                    for (int Index = 0; Index < count; Index++)
+                    for (int Index = 0; Index < count; Index++, place++)
                     {
+                        if (place < choice) continue;
                         Guid id = TransformId;
                         void* made = null;
                         int result = ((delegate* unmanaged[Stdcall]<void*, Guid*, void**, int>)BasisWindowsMedia.Table(list[Index])[33])(list[Index], &id, &made);
@@ -85,6 +98,7 @@ namespace Basis
                         }
                         try
                         {
+                            choice = place;
                             return new BasisWindowsH264Encoder(made, width, height, frameRate, bitRate, Pass == 0);
                         }
                         catch (BasisMediaException e)
@@ -199,6 +213,11 @@ namespace Basis
         /// </summary>
         public void Dispose()
         {
+            if (timer != IntPtr.Zero)
+            {
+                CloseHandle(timer);
+                timer = IntPtr.Zero;
+            }
             if (transform != null && BasisWindowsMedia.Query(transform, ShutdownId, out void* shutdown))
             {
                 ((delegate* unmanaged[Stdcall]<void*, int>)BasisWindowsMedia.Table(shutdown)[3])(shutdown);
@@ -262,7 +281,7 @@ namespace Basis
                 {
                     if (done == null) return;
                     if ((Stopwatch.GetTimestamp() - started) * 1000 / Stopwatch.Frequency > StallMilliseconds) throw new BasisMediaException(BasisMediaException.NoAnswer);
-                    Thread.Sleep(1);
+                    Rest();
                     continue;
                 }
                 BasisWindowsMedia.Check(result, "GetEvent");
@@ -277,6 +296,26 @@ namespace Basis
                 else if (kind == EventHaveOutput) TakeOne();
                 else if (kind == EventDrained) drained = true;
             }
+        }
+
+        /// <summary>
+        /// Half a millisecond. Sleep(1) takes sixteen where nobody made the clock of Windows finer, and an encoder that is asked once for every
+        /// picture then writes about sixty a second. Older versions of Windows do not have this timer and sleep.
+        /// </summary>
+        private void Rest()
+        {
+            if (timer == IntPtr.Zero && !noTimer)
+            {
+                timer = CreateWaitableTimerExW(IntPtr.Zero, IntPtr.Zero, HighResolution, TimerAccess);
+                noTimer = timer == IntPtr.Zero;
+            }
+            long due = -5000;
+            if (noTimer || !SetWaitableTimer(timer, &due, 0, IntPtr.Zero, IntPtr.Zero, 0))
+            {
+                Thread.Sleep(1);
+                return;
+            }
+            WaitForSingleObject(timer, 100);
         }
 
         private void TakeAll()

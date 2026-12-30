@@ -107,7 +107,7 @@ namespace Basis.Tests.Camera
 
             // Ranges copied from SetupSliderRanges. A Slider defaults to 0..1, so without these
             // every value the settings carry would be clamped away on the way in.
-            FovSlider = NewSlider("FOV", 20f, 120f);
+            FovSlider = NewSlider("FOV", BasisHandHeldCameraUI.MinFov, BasisHandHeldCameraUI.MaxFov);
             ExposureSlider = NewSlider("Exposure", 0f, BasisHandHeldCameraUI.ExposureStopCount - 1);
             ApertureSlider = NewSlider("Aperture", BasisHandHeldCameraUI.MinAperture, BasisHandHeldCameraUI.MaxAperture);
             FocusSlider = NewSlider("Focus", 0.1f, 100f);
@@ -149,6 +149,8 @@ namespace Basis.Tests.Camera
                 focusDistance = 12.5f,
                 sensorSizeX = 23.6f,
                 sensorSizeY = 15.7f,
+                physicalCamera = true,
+                focusBreathing = 0.35f,
                 bloomIntensity = 1.75f,
                 bloomThreshold = 1.1f,
                 contrast = 22f,

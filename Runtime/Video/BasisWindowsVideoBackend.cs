@@ -22,7 +22,7 @@ namespace Basis
             if (!BasisWindowsMedia.TryLoad(out string missing)) throw new BasisMediaException(missing);
         }
 
-        public IBasisPictureEncoder OpenEncoder(int width, int height, int frameRate, int bitRate, out string reason) => BasisWindowsH264Encoder.Open(width, height, frameRate, bitRate, allowHardware, out reason);
+        public IBasisPictureEncoder OpenEncoder(int width, int height, int frameRate, int bitRate, ref int choice, out string reason) => BasisWindowsH264Encoder.Open(width, height, frameRate, bitRate, allowHardware, ref choice, out reason);
 
         public IBasisVideoContainer OpenContainer(string path, byte[] firstPicture, int width, int height, int frameRate, int bitRate, int audioSampleRate, int audioChannels) =>
             mp4 ? new Mp4Container(path, firstPicture, width, height, frameRate, bitRate, audioSampleRate, audioChannels) : new BasisMkvContainer(path, firstPicture, width, height, frameRate, audioSampleRate, audioChannels);

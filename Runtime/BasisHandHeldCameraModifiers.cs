@@ -477,7 +477,7 @@ public abstract partial class BasisHandHeldCameraInteractable
 
         if (modifiers.DrivesLens && HHC != null && HHC.captureCamera != null)
         {
-            HHC.captureCamera.fieldOfView = Mathf.Clamp(IsOnItsSide ? BasisCameraFraming.FovAcross(pose.Fov, context.Aspect) : pose.Fov, 1f, 179f);
+            HHC.SetPictureFieldOfView(IsOnItsSide ? BasisCameraFraming.FovAcross(pose.Fov, context.Aspect) : pose.Fov);
         }
 
         CaptureModifierGizmoSample(subject, pose);
@@ -493,7 +493,7 @@ public abstract partial class BasisHandHeldCameraInteractable
     {
         if (HHC != null && HHC.captureCamera != null)
         {
-            float fieldOfView = HHC.captureCamera.fieldOfView;
+            float fieldOfView = HHC.PictureFieldOfView;
             return IsOnItsSide ? BasisCameraFraming.FovAcross(fieldOfView, 1f / GetCaptureAspect()) : fieldOfView;
         }
         return 40f;

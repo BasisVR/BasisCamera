@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.11] - 2026-12-31
+
+- Focal length in millimetres next to Field of View, for people who think in lenses.
+- New Physical Camera switch: choose the film format, set focus breathing, and see motion blur as a shutter angle.
+- Depth of field uses a real lens blur, with the shape and size that focal length and aperture give.
+- A slider on the camera can be connected to a thumbstick: middle click or thumbstick click on it, then Connect to Joystick. The same way removes the connection.
+- The camera can be held with both hands while it flies. In VR the photo is taken when the trigger is released in flight, so tilting takes no photo.
+- Recordings hold an even frame rate and the sound stays in step with the picture.
+- Needs the current Basis developer branch.
+
 ## [0.0.10] - 2026-12-30
 
 - Presets have their own button at the top of the bar on the left. Save New asks for a name.

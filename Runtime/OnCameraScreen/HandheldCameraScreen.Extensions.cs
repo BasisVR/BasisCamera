@@ -81,15 +81,18 @@ namespace Basis.HandheldCameraSystem
             _addedDrawers.Clear();
             BuildExposure();
             BuildFocus();
+            BuildZoom();
             IReadOnlyList<CameraDrawerPage> pages = CameraDrawers.All;
             for (int Index = 0; Index < pages.Count; Index++)
             {
                 AddDrawer(pages[Index]);
             }
+            CameraStickTarget.Relink(this);
         }
         private void AddDrawer(CameraDrawerPage page)
         {
             CameraDrawer drawer = Instantiate(_drawerPrefab, _leftSide);
+            drawer.name = page.Name;
             CameraDrawerContent content = new CameraDrawerContent(_camera, this, new CameraDrawerParts((RectTransform)drawer.transform), (RectTransform)drawer.transform, _sliderPrefab, _drawerButtonPrefab);
             try
             {
@@ -159,9 +162,14 @@ namespace Basis.HandheldCameraSystem
             }
             _exposureContent?.Refresh(resetPointer);
             _focusContent?.Refresh(resetPointer);
+            _zoomContent?.Refresh(resetPointer);
         }
         private FocusableButton FindHoveredInAddedDrawer()
         {
+            if (_tabs.Current == ZoomTab)
+            {
+                return _zoomContent?.FindHovered();
+            }
             int open = _tabs.Current - FirstAddedTab;
             return open >= 0 && open < _addedDrawers.Count ? _addedDrawers[open].content.FindHovered() : null;
         }

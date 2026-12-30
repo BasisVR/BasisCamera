@@ -18,7 +18,7 @@ public sealed class BasisCameraBlur
     private const string ShaderResource = "BasisCameraBlur", MissingShader = "The shader for depth of field and bloom could not be loaded, so they get smaller in larger pictures.";
 
     private BasisCameraBlurPass pass;
-    private Material material, bokeh, gaussian;
+    private Material material, gaussian;
     private readonly Material[] bloomLevels = new Material[BasisCameraBlurPass.MostLevels];
     private bool shaderMissing;
     private DepthOfField openDepth;
@@ -33,7 +33,9 @@ public sealed class BasisCameraBlur
 
     /// <summary>Whether the pass has to be added to this render.</summary>
     /// <param name="sharp">How far everything is sharp in front of and behind the focus distance, in metres.</param>
-    public bool Begin(DepthOfField depth, Bloom bloom, int lines, Vector2 sharp, out ScriptableRenderPass wanted)
+    /// <param name="focalLength">The lens in millimetres.</param>
+    /// <param name="film">How large the circles are, against film 24 mm high.</param>
+    public bool Begin(DepthOfField depth, Bloom bloom, int lines, Vector2 sharp, float focalLength, float film, out ScriptableRenderPass wanted)
     {
         wanted = null;
         if (openDepth != null || openBloom != null || lines <= 0)
@@ -48,7 +50,7 @@ public sealed class BasisCameraBlur
         }
 
         pass ??= new BasisCameraBlurPass();
-        pass.Setup(lines, material, blurs ? depth : null, blurs && depth.mode.value == DepthOfFieldMode.Gaussian ? gaussian : bokeh, glows ? bloom : null, bloomLevels, sharp);
+        pass.Setup(lines, material, blurs ? depth : null, gaussian, glows ? bloom : null, bloomLevels, sharp, focalLength, film);
         if (blurs)
         {
             openDepth = depth;
@@ -81,7 +83,6 @@ public sealed class BasisCameraBlur
     {
         End();
         Drop(ref material);
-        Drop(ref bokeh);
         Drop(ref gaussian);
         for (int Index = 0; Index < bloomLevels.Length; Index++)
         {
@@ -101,7 +102,7 @@ public sealed class BasisCameraBlur
         {
             return false;
         }
-        bool ready = mode == DepthOfFieldMode.Off || (mode == DepthOfFieldMode.Gaussian ? gaussian : bokeh) != null;
+        bool ready = mode != DepthOfFieldMode.Gaussian || gaussian != null;
         if (ready && (!glows || bloomLevels[0] != null))
         {
             return true;
@@ -112,7 +113,7 @@ public sealed class BasisCameraBlur
         {
             return false;
         }
-        if (mode == DepthOfFieldMode.Gaussian && !Make(ref gaussian, shaders.gaussianDepthOfFieldPS) || mode == DepthOfFieldMode.Bokeh && !Make(ref bokeh, shaders.bokehDepthOfFieldPS))
+        if (mode == DepthOfFieldMode.Gaussian && !Make(ref gaussian, shaders.gaussianDepthOfFieldPS))
         {
             return false;
         }

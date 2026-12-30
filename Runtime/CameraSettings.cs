@@ -299,6 +299,10 @@ public partial class BasisHandHeldCameraUI
         public float focusDistance;
         public float sensorSizeX;
         public float sensorSizeY;
+        /// <summary>The lens and the film decide the blur, and the focal length is counted for the picture's width.</summary>
+        public bool physicalCamera;
+        /// <summary>How much the picture narrows as the focus comes nearer, from 0 to 1.</summary>
+        public float focusBreathing;
 
         public float bloomIntensity;
         public float bloomThreshold;

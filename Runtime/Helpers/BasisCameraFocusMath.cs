@@ -4,7 +4,7 @@ public static class BasisCameraFocusMath
 {
     private const float FocalLengthMargin = 1.15f, AutoFocusPullRate = 8f, AutoFocusSnapDistance = 8f, GaussianFalloffRatio = 2.5f;
     private const float RackEpsilon = 0.001f;
-    public static float MinimumDistance(DepthOfField depthOfField) => depthOfField != null ? Mathf.Max(0.1f, depthOfField.focalLength.value * 0.001f * FocalLengthMargin) : 0.1f;
+    public static float MinimumDistance(DepthOfField depthOfField, float focalLength) => depthOfField != null ? Mathf.Max(0.1f, focalLength * 0.001f * FocalLengthMargin) : 0.1f;
     public static float AutoFocusStep(float current, float depth, float deltaTime) => Mathf.Abs(depth - current) > AutoFocusSnapDistance ? depth : Mathf.Lerp(current, depth, 1f - Mathf.Exp(-AutoFocusPullRate * deltaTime));
     public static bool IsRackNegligible(float current, float target) => Mathf.Abs(target - current) <= RackEpsilon;
     public static bool TryGetDepth(Camera camera, Vector3 worldPoint, float minimumDistance, out float depth)

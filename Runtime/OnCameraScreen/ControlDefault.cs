@@ -16,6 +16,8 @@ namespace Basis.HandheldCameraSystem
         /// <summary>For a control that is taken away instead: what the question names, or null while there is nothing to ask.</summary>
         public readonly Func<string> Named;
         public readonly string Accept = "ui.reset";
+        /// <summary>The slider it belongs to, which a thumbstick can move.</summary>
+        internal SliderField Field { get; set; }
 
         private ControlDefault(string label, Func<string> named, string accept, Action action)
         {

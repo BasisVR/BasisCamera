@@ -34,6 +34,7 @@ public partial class BasisHandHeldCamera
     {
         // Left open only when a render broke off half way.
         EndOwnEffects();
+        EndLens();
         grain.End();
         blur.End();
         ReleaseWorldFog();
@@ -59,6 +60,7 @@ public partial class BasisHandHeldCamera
         if (!ReferenceEquals(renderingCamera, captureCamera)) return;
         BasisLocalAvatarDriver.ScaleHeadToNormal();
         BeginOwnEffects();
+        BeginLens();
         BasisNamePlateViews.Begin(captureCamera, ShowNamePlates);
         grain.Begin(MetaData?.filmGrain, Mathf.Min(captureCamera.pixelWidth, captureCamera.pixelHeight));
         EnqueueBlur();
@@ -72,6 +74,7 @@ public partial class BasisHandHeldCamera
         lookAtPick?.Draw();
         BasisNamePlateViews.End();
         EndOwnEffects();
+        EndLens();
         grain.End();
         blur.End();
         ReleaseWorldFog();
@@ -83,7 +86,7 @@ public partial class BasisHandHeldCamera
     private void EnqueueBlur()
     {
         ScriptableRenderer renderer = CameraData != null && CameraData.renderPostProcessing ? CameraData.scriptableRenderer : null;
-        if (renderer != null && blur.Begin(MetaData?.depthOfField, MetaData?.bloom, Mathf.Min(captureCamera.pixelWidth, captureCamera.pixelHeight), SharpZone, out ScriptableRenderPass pass))
+        if (renderer != null && blur.Begin(MetaData?.depthOfField, MetaData?.bloom, Mathf.Min(captureCamera.pixelWidth, captureCamera.pixelHeight), SharpZone, BlurFocalLength, PhysicalCamera ? BasisCameraFilm.CircleScale(FilmHeight) / drawnWider : 1f, out ScriptableRenderPass pass))
         {
             renderer.EnqueuePass(pass);
         }

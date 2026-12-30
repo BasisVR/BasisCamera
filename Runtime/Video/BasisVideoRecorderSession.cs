@@ -156,7 +156,7 @@ namespace Basis
                     if (writer.FrameCount == 0)
                     {
                         firstTimestamp = ready.Timestamp;
-                        if (audio != null) audioSkipBytes = (long)Math.Max(0, Math.Round((ready.Timestamp - audioStartTime) * audio.SampleRate)) * BasisRecordingAudioBuffer.BytesPerSampleFrame;
+                        if (audio != null) audioSkipBytes = (long)Math.Round((ready.Timestamp - audioStartTime) * audio.SampleRate) * BasisRecordingAudioBuffer.BytesPerSampleFrame;
                     }
                     lastTimestamp = ready.Timestamp;
 
@@ -272,6 +272,16 @@ namespace Basis
         {
             if (audio == null) return;
 
+            if (audioSkipBytes < 0) // the pictures begin before the sound
+            {
+                Array.Clear(audioScratch, 0, audioScratch.Length);
+                while (audioSkipBytes < 0)
+                {
+                    int silent = (int)Math.Min(-audioSkipBytes, audioScratch.Length);
+                    writer.WriteAudio(audioScratch, 0, silent);
+                    audioSkipBytes += silent;
+                }
+            }
             int bytes;
             while ((bytes = audio.Read(audioScratch)) > 0)
             {

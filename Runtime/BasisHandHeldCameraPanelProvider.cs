@@ -168,6 +168,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private readonly List<GameObject> _hiddenByPreview = new List<GameObject>();
 
         private PanelSlider _fovSlider;
+        private PanelTextField _focalLengthField;
         private PanelSlider _exposureSlider;
         private PanelToggle _exposureOnCameraToggle;
         private PanelSlider _bloomIntensitySlider;
@@ -357,6 +358,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private bool? _lastCameraHidden;
         private bool? _lastAudioListener;
         private float _lastFov = float.NaN;
+        private float _shownFocalLength = float.NaN;
         private float _lastExposure = float.NaN;
         private float _lastContrast = float.NaN;
         private float _lastSaturation = float.NaN;
@@ -861,6 +863,9 @@ namespace Basis.BasisUI.HandHeldCamera
             BasisHandHeldCameraUI.CameraSettings defaults = new BasisHandHeldCameraUI.CameraSettings();
 
             _fovSlider?.SetResetDefault(defaults.fov);
+            _physicalToggle?.SetResetDefault(defaults.physicalCamera);
+            _breathingSlider?.SetResetDefault(defaults.focusBreathing * 100f);
+            _filmFormatDropdown?.SetResetDefault(FilmLabels()[0]);
             _exposureSlider?.SetResetDefault(defaults.exposureIndex);
             _bloomIntensitySlider?.SetResetDefault(defaults.bloomIntensity);
             _bloomThresholdSlider?.SetResetDefault(defaults.bloomThreshold);
@@ -1061,6 +1066,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _previewExpanded = false;
             _hiddenByPreview.Clear();
             _fovSlider = null;
+            _focalLengthField = null;
+            ForgetPhysicalCamera();
             _exposureSlider = null;
             _exposureOnCameraToggle = null;
             _bloomIntensitySlider = null;
@@ -1303,6 +1310,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastSmoothDragLeash = float.NaN;
             _lastResize = _lastFollowPlaySpace = null;
             _lastFov = float.NaN;
+            _shownFocalLength = float.NaN;
             _lastExposure = float.NaN;
             _lastContrast = float.NaN;
             _lastSaturation = float.NaN;
@@ -1510,6 +1518,13 @@ namespace Basis.BasisUI.HandHeldCamera
                 BasisHandHeldCameraUI.MinFov, BasisHandHeldCameraUI.MaxFov, false, 1));
             _fovSlider.OnValueChanged = v => _activeCamera?.HandHeld.ChangeFOV(v);
 
+            _focalLengthField = PanelTextField.CreateNewEntry(content);
+            _focalLengthField.Descriptor.SetTitle(BasisLocalization.Get(BasisCameraFocalLength.TitleKey));
+            _focalLengthField.Descriptor.SetTooltip(BasisLocalization.Get(BasisCameraFocalLength.DescriptionKey));
+            _focalLengthField.OnValueChanged = OnFocalLengthTyped;
+            _shownFocalLength = float.NaN;
+            BuildPhysicalCamera(content);
+
             _msaaDropdown = PanelDropdown.CreateNewEntry(content);
             _msaaDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.msaa"));
             _msaaDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.msaa.description"));
@@ -1523,6 +1538,27 @@ namespace Basis.BasisUI.HandHeldCamera
                     _activeCamera.SetMsaaSamples(MsaaSampleCounts[index]);
                 }
             };
+        }
+
+        private void ShowFocalLength()
+        {
+            float focalLength = BasisCameraFocalLength.Rounded(BasisCameraFocalLength.Of(_activeCamera.SeenFieldOfView, _activeCamera.FilmHeight));
+            if (_focalLengthField == null || focalLength == _shownFocalLength || _focalLengthField._inputField.isFocused)
+            {
+                return;
+            }
+            _shownFocalLength = focalLength;
+            _focalLengthField.SetValueWithoutNotify(BasisCameraFocalLength.Text(focalLength));
+        }
+
+        /// <summary>What is left as it was shown is not taken: that is rounded, and would move the lens.</summary>
+        private void OnFocalLengthTyped(string text)
+        {
+            if (_activeCamera != null && _activeCamera.captureCamera != null && text != BasisCameraFocalLength.Text(_shownFocalLength) && BasisCameraFocalLength.TryRead(text, out float focalLength))
+            {
+                _activeCamera.HandHeld.ChangeFOV(Mathf.Clamp(BasisCameraFocalLength.ToFieldOfView(focalLength, _activeCamera.FilmHeight), BasisHandHeldCameraUI.MinFov, BasisHandHeldCameraUI.MaxFov));
+            }
+            _shownFocalLength = float.NaN;
         }
 
         /// <summary>
@@ -1986,6 +2022,7 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             BuildMotionBlurUseRow(content);
             _motionBlurSlider = PanelSlider.CreateNew(content);
+            _lastShutterAngle = float.NaN;
             _motionBlurSlider.SetSliderSettings(PanelSlider.SliderSettings.Percentage(BasisLocalization.Get("camera.motionBlur")));
             _motionBlurSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.motionBlur.description"));
             _motionBlurSlider.OnValueChanged = v =>
@@ -3456,6 +3493,7 @@ namespace Basis.BasisUI.HandHeldCamera
             };
             _topButtons.Add(_timerButton);
             HoldHeight(_timerButton);
+            FitTitle(_timerButton);
 
             _resetTopButton = PanelButton.CreateNew(_topActionRow);
             Basis.Scripts.UI.BasisExactClick.Mark(_resetTopButton);
@@ -3463,6 +3501,20 @@ namespace Basis.BasisUI.HandHeldCamera
             _resetTopButton.OnClicked += PromptResetSettings;
             _topButtons.Add(_resetTopButton);
             HoldHeight(_resetTopButton);
+            FitTitle(_resetTopButton);
+        }
+
+        /// <summary>A title too long for half the column gets smaller instead of breaking inside its word.</summary>
+        private static void FitTitle(PanelButton button)
+        {
+            TMPro.TextMeshProUGUI title = button.Descriptor.TitleLabel;
+            if (title == null)
+            {
+                return;
+            }
+            title.fontSizeMax = title.fontSize;
+            title.fontSizeMin = Mathf.Min(18f, title.fontSize);
+            title.enableAutoSizing = true;
         }
 
         private static void HoldHeight(PanelButton button)
@@ -3659,7 +3711,7 @@ namespace Basis.BasisUI.HandHeldCamera
 
             if (_activeCamera.captureCamera != null)
             {
-                _fovSlider?.SetValueWithoutNotify(_activeCamera.captureCamera.fieldOfView);
+                _fovSlider?.SetValueWithoutNotify(_activeCamera.SeenFieldOfView);
             }
 
             _exposureSlider?.SetValueWithoutNotify(_activeCamera.HandHeld.ExposureIndex);
@@ -4289,7 +4341,11 @@ namespace Basis.BasisUI.HandHeldCamera
             if (_activeCamera == null) return;
 
             if (_activeCamera.captureCamera != null)
-                SyncSlider(_fovSlider, _activeCamera.captureCamera.fieldOfView, ref _lastFov);
+            {
+                SyncSlider(_fovSlider, _activeCamera.SeenFieldOfView, ref _lastFov);
+                SyncPhysicalCamera();
+                ShowFocalLength();
+            }
 
             SyncSlider(_exposureSlider, _activeCamera.HandHeld.ExposureIndex, ref _lastExposure);
             SyncLook(_activeCamera.MetaData);
@@ -4569,7 +4625,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _focusSlider?.gameObject.SetActive(anyBlur && !_activeCamera.HandHeld.AutoFocusIsDriving);
             _apertureSlider?.gameObject.SetActive(bokeh);
             _apertureModeDropdown?.gameObject.SetActive(bokeh);
-            _dofFocalLengthSlider?.gameObject.SetActive(bokeh);
+            _dofFocalLengthSlider?.gameObject.SetActive(bokeh && !_activeCamera.PhysicalCamera);
             _dofBladeCountSlider?.gameObject.SetActive(bokeh);
             RefreshFocusSubjectNotice(false);
             RefreshSearch();

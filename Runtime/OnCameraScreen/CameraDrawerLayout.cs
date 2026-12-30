@@ -18,17 +18,22 @@ namespace Basis.HandheldCameraSystem
             /// <summary>Cells with the same number belong together, and the numbers go up from left to right.</summary>
             public int Group;
             public bool Shown;
+            /// <summary>For a slider with two numbers side by side: it takes the room of two sliders.</summary>
+            public bool Double;
             /// <summary>For wide buttons that come and go: they fill rows from the left instead of standing in the column of their group.</summary>
             public bool InRows;
             /// <summary>With <see cref="InRows"/>: it starts a row.</summary>
             public bool NewRow;
+            /// <summary>For wide buttons that stand in rows of two to the right of everything else, where they push nothing down.</summary>
+            public bool Beside;
+            internal bool Held;
             public float Width, Height;
             public float X, Y;
         }
 
         public const float Spacing = 4f, RowGap = 16f, BlockGap = 8f, Padding = 6f;
         public const float FieldWidth = 116f, FieldHeight = 600f, LeastFieldHeight = 456f;
-        public const float WideWidth = 236f, WideHeight = 84f, ResetSide = 92f, StripHeight = 44f;
+        public const float WideWidth = 236f, WideHeight = 84f, ResetSide = 92f, StripHeight = 44f, BesideGap = 16f;
         private const int UprightColumns = 3, RowColumns = 2;
         /// <summary>What a drawer can hold before it reaches the buttons at the bottom of the screen.</summary>
         public const float Room = 916f;
@@ -41,6 +46,36 @@ namespace Basis.HandheldCameraSystem
             {
                 return ArrangeUpright(cells, count);
             }
+            bool beside = false;
+            for (int i = 0; i < count; i++)
+            {
+                ref var cell = ref cells[i];
+                cell.Held = cell.Beside && cell.Shown;
+                cell.Shown &= !cell.Beside;
+                beside |= cell.Held;
+            }
+            var (width, height) = ArrangeLevel(cells, count);
+            if (!beside)
+            {
+                return (width, height);
+            }
+            int next = 0;
+            for (int i = 0; i < count; i++)
+            {
+                ref var cell = ref cells[i];
+                if (cell.Held)
+                {
+                    (cell.Shown, cell.Width, cell.Height) = (true, WideWidth, WideHeight);
+                    cell.X = width + BesideGap + next % RowColumns * (WideWidth + Spacing) + WideWidth * 0.5f;
+                    cell.Y = next / RowColumns * (WideHeight + RowGap) + WideHeight * 0.5f;
+                    next++;
+                }
+            }
+            return (width + BesideGap + RowColumns * (WideWidth + Spacing) - Spacing, Math.Max(height, (next + RowColumns - 1) / RowColumns * (WideHeight + RowGap) - RowGap));
+        }
+
+        private static (float Width, float Height) ArrangeLevel(Cell[] cells, int count)
+        {
             int sliders = 0, everySlider = 0, reset = -1;
             bool wide = false, rows = false;
             for (int i = 0; i < count; i++)
@@ -49,7 +84,7 @@ namespace Basis.HandheldCameraSystem
                 rows |= cell.InRows;
                 if (cell.Kind == Kind.Slider)
                 {
-                    everySlider++;
+                    everySlider += cell.Double ? 2 : 1;
                     sliders += cell.Shown ? 1 : 0;
                 }
                 else if (cell.Shown)
@@ -150,7 +185,7 @@ namespace Basis.HandheldCameraSystem
             for (int i = 0; i < count; i++)
             {
                 ref var cell = ref cells[i];
-                everySlider += cell.Kind == Kind.Slider ? 1 : 0;
+                everySlider += cell.Kind != Kind.Slider ? 0 : cell.Double ? 2 : 1;
                 if (cell.Shown)
                 {
                     wide += cell.Kind == Kind.Wide ? 1 : 0;
@@ -390,7 +425,7 @@ namespace Basis.HandheldCameraSystem
                 bool listed = i > 0 && cells[i - 1].Group == cell.Group && cells[i - 1].Width == WideWidth;
                 (cell.Width, cell.Height) = cell.Kind switch
                 {
-                    Kind.Slider => (FieldWidth, FieldHeight),
+                    Kind.Slider => (cell.Double ? 2f * FieldWidth : FieldWidth, FieldHeight),
                     Kind.Wide => (WideWidth, WideHeight),
                     Kind.Reset => listed ? (WideWidth, WideHeight) : (ResetSide, ResetSide),
                     _ => (cell.Width, cell.Height),

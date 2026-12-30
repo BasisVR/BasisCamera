@@ -182,6 +182,12 @@ public partial class BasisHandHeldCamera
             captureCamera.gateFit = Camera.GateFitMode.Vertical;
             captureCamera.fieldOfView = fieldOfView;
         }
+        else if (PhysicalCamera && captureCamera != null && previous.SensorSize.x > 0f)
+        {
+            float fieldOfView = captureCamera.fieldOfView;
+            captureCamera.sensorSize = ownFilm;
+            captureCamera.fieldOfView = fieldOfView;
+        }
 
         if (traits.CaptureSize.x > 0 && traits.CaptureSize.y > 0)
         {

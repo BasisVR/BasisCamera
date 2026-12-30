@@ -28,7 +28,8 @@ namespace Basis
 
     /// <summary>
     /// Which formats this computer can write. AVI needs nothing. The others use the encoder of the operating system, so each is tried once for every
-    /// size and rate, with a few pictures and on a thread of its own, and the answer is kept.
+    /// size and rate, with a few pictures and on a thread of its own, and the answer is kept until
+    /// somebody asks again.
     /// </summary>
     [NoAutoStaticsCleanup]
     public static class BasisVideoFormats
@@ -50,7 +51,20 @@ namespace Basis
 
         public static readonly string[] NameKeys = { "camera.video.format.avi", "camera.video.format.mp4", "camera.video.format.mkv" };
 
-        private static readonly ConcurrentDictionary<Key, BasisVideoFormatState> known = new ConcurrentDictionary<Key, BasisVideoFormatState>();
+        /// <summary>What a try said, and the size it wrote: the one asked for, or the largest one an encoder takes.</summary>
+        private sealed class Answer
+        {
+            public readonly BasisVideoFormatState State;
+            public readonly int Width, Height;
+            public Answer(BasisVideoFormatState state, int width, int height)
+            {
+                State = state;
+                Width = width;
+                Height = height;
+            }
+        }
+
+        private static readonly ConcurrentDictionary<Key, Answer> known = new ConcurrentDictionary<Key, Answer>();
         private static readonly object oneAtATime = new object();
         private static int trials;
 
@@ -75,27 +89,59 @@ namespace Basis
         {
             if (format == BasisVideoFormat.Avi) return BasisVideoFormatState.Good;
             if (!HasChoice) return BasisVideoFormatState.NoSystemParts;
-            int rate = frameRate <= 30 ? 30 : frameRate <= 60 ? 60 : 120;
-            Key key = new Key(format, width, height, rate);
-            if (known.TryGetValue(key, out BasisVideoFormatState state)) return state;
-            known[key] = BasisVideoFormatState.Unknown;
+            Key key = KeyOf(format, width, height, frameRate);
+            if (known.TryGetValue(key, out Answer answer)) return answer.State;
+            known[key] = new Answer(BasisVideoFormatState.Unknown, width, height);
+            int rate = RateOf(frameRate);
             new Thread(() =>
             {
                 lock (oneAtATime)
                 {
                     // Both hold the same pictures. What is left of MKV is our own and works everywhere.
-                    bool tried = format == BasisVideoFormat.Mkv && known.TryGetValue(new Key(BasisVideoFormat.Mp4, width, height, rate), out BasisVideoFormatState other) && other == BasisVideoFormatState.Good;
-                    known[key] = tried ? BasisVideoFormatState.Good : Try(format, width, height, rate);
+                    bool tried = format == BasisVideoFormat.Mkv & known.TryGetValue(KeyOf(BasisVideoFormat.Mp4, width, height, rate), out Answer other) && other.State == BasisVideoFormatState.Good;
+                    known[key] = tried ? other : Try(format, width, height, rate);
                 }
             }) { IsBackground = true, Name = "BasisVideoTrial" }.Start();
             return BasisVideoFormatState.Unknown;
         }
 
-        /// <summary>What a video is really saved as. While the answer is open the wish stands, since a recording goes on as an AVI by itself.</summary>
+        private static int RateOf(int frameRate) => frameRate <= 30 ? 30 : frameRate <= 60 ? 60 : 120;
+        private static Key KeyOf(BasisVideoFormat format, int width, int height, int frameRate) => new Key(format, width, height, RateOf(frameRate));
+
+        /// <summary>
+        /// What a video is recorded as. Only a system without any encoder makes the wish an AVI: a recording asks every encoder itself, and one that
+        /// failed in a try may work now.
+        /// </summary>
         public static BasisVideoFormat Usable(BasisVideoFormat wanted, int width, int height, int frameRate)
         {
-            BasisVideoFormatState state = Check(wanted, width, height, frameRate);
-            return state == BasisVideoFormatState.Good || state == BasisVideoFormatState.Unknown ? wanted : BasisVideoFormat.Avi;
+            if (!HasChoice) return BasisVideoFormat.Avi;
+            BasisVideoFormatState state = known.TryGetValue(KeyOf(wanted, width, height, frameRate), out Answer answer) ? answer.State : BasisVideoFormatState.Unknown;
+            return state == BasisVideoFormatState.NoSystemParts || state == BasisVideoFormatState.NoEncoder ? BasisVideoFormat.Avi : wanted;
+        }
+
+        /// <summary>Makes the size the largest one an encoder takes, where a try found that to be smaller. True when it did.</summary>
+        public static bool Fit(BasisVideoFormat format, int frameRate, ref int width, ref int height)
+        {
+            if (!known.TryGetValue(KeyOf(format, width, height, frameRate), out Answer answer) || answer.State != BasisVideoFormatState.Good || answer.Width == width && answer.Height == height) return false;
+            width = answer.Width;
+            height = answer.Height;
+            return true;
+        }
+
+        /// <summary>A recording in this format came out well, whatever a try had said.</summary>
+        public static void Worked(BasisVideoFormat format, int width, int height, int frameRate)
+        {
+            Key key = KeyOf(format, width, height, frameRate);
+            if (known.TryGetValue(key, out Answer answer) && answer.State == BasisVideoFormatState.Refused) known[key] = new Answer(BasisVideoFormatState.Good, width, height);
+        }
+
+        /// <summary>Lets every refused format be tried again. An encoder may have been busy.</summary>
+        public static void AskAgain()
+        {
+            foreach (var each in known)
+            {
+                if (each.Value.State == BasisVideoFormatState.Refused) known.TryRemove(each.Key, out _);
+            }
         }
 
         public static IBasisVideoBackend Backend(BasisVideoFormat format)
@@ -106,7 +152,7 @@ namespace Basis
             return null;
         }
 
-        private static BasisVideoFormatState Try(BasisVideoFormat format, int width, int height, int frameRate)
+        private static Answer Try(BasisVideoFormat format, int width, int height, int frameRate)
         {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             try
@@ -114,35 +160,36 @@ namespace Basis
                 if (!BasisWindowsMedia.TryLoad(out string missing))
                 {
                     BasisDebug.LogWarning($"Only AVI videos on this computer: Windows' media features have no {missing}.", BasisDebug.LogTag.Camera);
-                    return BasisVideoFormatState.NoSystemParts;
+                    return new Answer(BasisVideoFormatState.NoSystemParts, width, height);
                 }
                 if (!BasisWindowsMedia.HasTransform(BasisWindowsMedia.VideoEncoders, BasisWindowsMedia.Video, BasisWindowsMedia.H264) ||
                     format == BasisVideoFormat.Mp4 && !BasisWindowsMedia.HasTransform(BasisWindowsMedia.AudioEncoders, BasisWindowsMedia.Audio, BasisWindowsMedia.Aac))
                 {
-                    return BasisVideoFormatState.NoEncoder;
+                    return new Answer(BasisVideoFormatState.NoEncoder, width, height);
                 }
             }
             catch (Exception e)
             {
                 BasisDebug.LogWarning($"Only AVI videos on this computer: {e.Message}", BasisDebug.LogTag.Camera);
-                return BasisVideoFormatState.NoSystemParts;
+                return new Answer(BasisVideoFormatState.NoSystemParts, width, height);
             }
 #endif
-            string problem = Record(Backend(format), format, width, height, frameRate);
+            int fitWidth = width, fitHeight = height;
+            string problem = Record(Backend(format), format, ref fitWidth, ref fitHeight, frameRate);
             for (int Again = 0; problem == BasisMediaException.NoAnswer && Again < 2; Again++)
             {
-                problem = Record(Backend(format), format, width, height, frameRate);
+                problem = Record(Backend(format), format, ref fitWidth, ref fitHeight, frameRate);
             }
-            if (problem == null) return BasisVideoFormatState.Good;
+            if (problem == null) return new Answer(BasisVideoFormatState.Good, fitWidth, fitHeight);
             BasisDebug.LogWarning($"No {format} videos at {width}x{height} and {frameRate} pictures a second: {problem}", BasisDebug.LogTag.Camera);
-            return BasisVideoFormatState.Refused;
+            return new Answer(BasisVideoFormatState.Refused, width, height);
         }
 
-        /// <summary>A few black pictures with silence, in the temporary folder. Null when the file came out as asked.</summary>
-        internal static string Record(IBasisVideoBackend backend, BasisVideoFormat format, int width, int height, int frameRate)
+        /// <summary>A few black pictures with silence, in the temporary folder. Null when the file came out, with the size that is in it.</summary>
+        internal static string Record(IBasisVideoBackend backend, BasisVideoFormat format, ref int width, ref int height, int frameRate)
         {
             string path = Path.Combine(Path.GetTempPath(), $"BasisVideoTrial_{System.Diagnostics.Process.GetCurrentProcess().Id}_{Environment.TickCount}_{Interlocked.Increment(ref trials)}{Extension(format)}");
-            string written = null;
+            string written = null, more = null;
             try
             {
                 var audio = new BasisRecordingAudioBuffer(48000, 1f);
@@ -160,6 +207,12 @@ namespace Basis
                     Thread.Sleep(10);
                 }
                 written = session.FinalPath;
+                more = session.MovedOnTo;
+                if (session.EncodedWidth < width - 1)
+                {
+                    width = session.EncodedWidth;
+                    height = session.EncodedHeight;
+                }
                 return session.SwitchedBecause ?? session.FailureMessage;
             }
             catch (Exception e)
@@ -171,6 +224,7 @@ namespace Basis
                 try
                 {
                     if (written != null) File.Delete(written);
+                    if (more != null) File.Delete(more);
                     File.Delete(path);
                 }
                 catch (Exception)

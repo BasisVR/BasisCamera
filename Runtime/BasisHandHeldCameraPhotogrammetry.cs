@@ -77,7 +77,7 @@ public partial class BasisHandHeldCamera
         if (!IsPhotogrammetryActive || captureCamera.targetTexture != renderTexture) return;
 
         captureCamera.transform.GetPositionAndRotation(out photogrammetryFeedPosition, out photogrammetryFeedRotation);
-        photogrammetryFeedFieldOfView = 2f * Mathf.Atan(1f / Mathf.Max(0.0001f, Mathf.Abs(captureCamera.projectionMatrix.m11))) * Mathf.Rad2Deg;
+        photogrammetryFeedFieldOfView = BasisCameraFilm.Widen(2f * Mathf.Atan(1f / Mathf.Max(0.0001f, Mathf.Abs(captureCamera.projectionMatrix.m11))) * Mathf.Rad2Deg, Breath);
         photogrammetryFeed = renderTexture;
         photogrammetryFeedFrames++;
     }

@@ -76,7 +76,7 @@ public partial class BasisHandHeldCamera
         ToggleToneMapping(CaptureTonemapping);
         RenderCapture(heldPosition, heldRotation, true);
 
-        BasisHandHeldCameraPhotoMetadata.PhotoMetadata photoMetadata = BasisHandHeldCameraPhotoMetadata.CollectMetadata(captureCamera, transform);
+        BasisHandHeldCameraPhotoMetadata.PhotoMetadata photoMetadata = DescribePhoto(false);
         if (photoMetadata != null && ApertureIsAutomatic) photoMetadata.FNumber = MetaData.depthOfField.aperture.value;
         string stamp = BasisCameraPhotoFolder.Timestamp();
         RenderTexture shot = CaptureOutputTexture;

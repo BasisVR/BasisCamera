@@ -43,6 +43,22 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void ThePictureStandsToTheTrailAsItDoesToTheBody()
+        {
+            Vector3 body = new Vector3(1f, 2f, 3f), trail = new Vector3(0.8f, 2f, 3f), offset = new Vector3(0.1f, 0f, 0.2f);
+            Quaternion bodyTurn = Quaternion.Euler(0f, 90f, 0f), trailTurn = Quaternion.Euler(0f, 60f, 0f);
+
+            Vector3 position = body + bodyTurn * offset;
+            Quaternion rotation = bodyTurn;
+            BasisHandHeldCameraInteractable.BehindBody(ref position, ref rotation, body, bodyTurn, body, bodyTurn);
+            Assert.That(Vector3.Distance(position, body + bodyTurn * offset), Is.LessThan(1e-5f), "without a trail nothing moves");
+
+            BasisHandHeldCameraInteractable.BehindBody(ref position, ref rotation, body, bodyTurn, trail, trailTurn);
+            Assert.That(Vector3.Distance(position, trail + trailTurn * offset), Is.LessThan(1e-5f));
+            Assert.That(Quaternion.Angle(rotation, trailTurn), Is.LessThan(0.1f));
+        }
+
+        [Test]
         public void ItSettlesOnAHandThatHasStopped()
         {
             Vector3 position = new Vector3(0f, 0f, -0.2f);

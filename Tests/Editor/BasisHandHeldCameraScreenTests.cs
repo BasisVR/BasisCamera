@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Basis.BasisUI;
 using Basis.Cinematics;
 using Basis.HandheldCameraSystem;
+using Basis.Scripts.TransformBinders.BoneControl;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -301,6 +302,45 @@ namespace Basis.Tests.Camera
                 found++;
             }
             Assert.That(found, Is.GreaterThanOrEqualTo(8));
+        }
+
+        [Test]
+        public void ASliderGoesOnTheStickThatAskedAndComesOffAgain()
+        {
+            OneSliderPage page = new OneSliderPage();
+            CameraDrawers.Add(page);
+            try
+            {
+                HandheldCameraScreen screen = BindScreen();
+                ControlDefault control = page.Field.GetComponent<ResetTarget>().Control;
+                Assert.That(screen.Question.Ask(control, BasisBoneTrackedRole.RightHand), Is.True, "at its default too");
+                Assert.That(screen.Question.ResetButton.button.interactable, Is.False);
+                screen.Question.StickButton.onClick.Invoke();
+                screen.Question.DirectionButton.onClick.Invoke();
+                screen.Question.ConnectButton.onClick.Invoke();
+                Assert.That(screen.Question.IsOpen, Is.False);
+                Assert.That(BasisPanelJoystickBind.IsTaken(BasisBoneTrackedRole.RightHand, BasisStickAxis.Horizontal), Is.True);
+                page.Field.Tick(screen.Theme, 0.1f);
+                Assert.That(page.Field.Stick, Is.EqualTo("R"));
+
+                Assert.That(screen.Question.Ask(control), Is.True, "a mouse takes it off");
+                screen.Question.StickButton.onClick.Invoke();
+                Assert.That(BasisPanelJoystickBind.HasBinding, Is.False);
+                page.Field.Tick(screen.Theme, 0.1f);
+                Assert.That(page.Field.Stick, Is.Empty);
+
+                screen.Question.Ask(control, BasisBoneTrackedRole.LeftHand);
+                screen.Question.StickButton.onClick.Invoke();
+                screen.Question.ConnectButton.onClick.Invoke();
+                Assert.That(BasisPanelJoystickBind.IsTaken(BasisBoneTrackedRole.LeftHand, BasisStickAxis.Vertical), Is.True);
+                screen.DisconnectSticks();
+                Assert.That(BasisPanelJoystickBind.HasBinding, Is.False, "the camera is put away");
+            }
+            finally
+            {
+                BasisPanelJoystickBind.Clear();
+                CameraDrawers.Remove(page.Name);
+            }
         }
 
         private sealed class OneSliderPage : CameraDrawerPage

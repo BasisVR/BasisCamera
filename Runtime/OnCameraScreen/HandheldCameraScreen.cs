@@ -82,7 +82,7 @@ namespace Basis.HandheldCameraSystem
         private BasisHandHeldCamera _camera;
         private ScreenBackdrop _backdrop;
         private CaptureMode _shownMode;
-        private FocusableButton _tooltipButton;
+        private Component _tooltipPart;
         private ScreenSpring _markerX, _markerY;
         private Vector2 _leftRest, _rightRest, _dockRest, _cursorSeen;
         private string[] _zoomStepLabels;
@@ -96,6 +96,8 @@ namespace Basis.HandheldCameraSystem
         private readonly PointersOver _pointers = new PointersOver();
         private float _ringFill, _idleFor, _presence = 1f, _intro, _dockWidth, _announceFor, _tooltipFor, _blinkAlpha, _countPop, _cursorPop;
         private float _zoomShown = float.NaN, _exposureShown = float.NaN, _lastTick;
+        private TMP_InputField _focalLength;
+        private float _focalLengthShown = float.NaN;
         private StatusKind _statusKind = StatusKind.None;
         private int _shownClips;
         private bool _lightOn, _markerPlaced, _clipRunning;
@@ -107,6 +109,7 @@ namespace Basis.HandheldCameraSystem
         {
             _camera = camera;
             CaptureModes.RefreshPhotogrammetry();
+            AddLongStep();
             _backdrop ??= new ScreenBackdrop(_shapeMaterial, _blurMaterial);
             _backdrop.Assign(this);
             _leftRest = _leftSide.anchoredPosition;
@@ -120,6 +123,9 @@ namespace Basis.HandheldCameraSystem
             _shotPreview.Bind(camera);
             _shownClips = camera.ClipsSaved;
             _zoom.Bind(_sprites);
+            _zoom.FineBelow = BasisCameraFilm.LongLensBelow;
+            _focalLength = _zoom.AddSecond("Focal Length", _theme);
+            _focalLength.onEndEdit.AddListener(OnFocalLengthTyped);
             for (int Index = 0; Index < _zoomSteps.Length; Index++)
             {
                 float angle = _zoomStepAngles[Index];
@@ -164,6 +170,7 @@ namespace Basis.HandheldCameraSystem
         }
         private void OnDestroy()
         {
+            DisconnectSticks();
             BasisLocalization.OnLanguageChanged -= RefreshLabels;
             if (_backdrop != null)
             {
@@ -182,7 +189,7 @@ namespace Basis.HandheldCameraSystem
             _exposure.label.text = BasisLocalization.Get("camera.exposure");
             _depthOfFieldLabel.text = BasisLocalization.Get("camera.depthOfField");
             _shownDrawerVersion = NoDrawers;
-            _tooltipButton = null;
+            _tooltipPart = null;
             _statusKind = StatusKind.None;
             _question.Close();
         }
@@ -542,7 +549,7 @@ namespace Basis.HandheldCameraSystem
             BasisHandHeldCameraUI ui = _camera.HandHeld;
             _tabs.SetTabVisible(ExposureTab, ui.ShowExposureOnCamera);
 
-            float fieldOfView = Mathf.Round(_camera.captureCamera.fieldOfView);
+            float fieldOfView = Mathf.Round(_camera.SeenFieldOfView);
             if (fieldOfView != _zoomShown)
             {
                 _zoomShown = fieldOfView;
@@ -572,12 +579,13 @@ namespace Basis.HandheldCameraSystem
             switch (_tabs.Current)
             {
                 case ZoomTab:
-                    ShowSlider(_zoom, _camera.captureCamera.fieldOfView, _camera.captureCamera.fieldOfView, deltaTime);
+                    ShowSlider(_zoom, _camera.SeenFieldOfView, _camera.SeenFieldOfView, deltaTime);
+                    ShowFocalLength();
                     for (int Index = 0; Index < _zoomSteps.Length; Index++)
                     {
                         _zoomSteps[Index].ApplyState(new FocusableButtonState { label = ZoomStepLabel(Index), isFocused = Mathf.Abs(fieldOfView - _zoomStepAngles[Index]) < 0.5f }, _sprites);
                     }
-                    _zoomParts.Place();
+                    _zoomContent.Tick(deltaTime);
                     break;
                 case ExposureTab:
                     ShowSlider(_exposure, ui.ExposureIndex, stop, deltaTime);
@@ -606,10 +614,29 @@ namespace Basis.HandheldCameraSystem
             }
             return _zoomStepLabels[index];
         }
+        private void ShowFocalLength()
+        {
+            float focalLength = BasisCameraFocalLength.Rounded(BasisCameraFocalLength.Of(_camera.SeenFieldOfView, _camera.FilmHeight));
+            if (focalLength == _focalLengthShown || _focalLength.isFocused)
+            {
+                return;
+            }
+            _focalLengthShown = focalLength;
+            _focalLength.SetTextWithoutNotify(BasisCameraFocalLength.Text(focalLength));
+        }
+        /// <summary>What is left as it was shown is not taken: that is rounded, and would move the zoom.</summary>
+        private void OnFocalLengthTyped(string text)
+        {
+            if (text != BasisCameraFocalLength.Text(_focalLengthShown) && BasisCameraFocalLength.TryRead(text, out float focalLength))
+            {
+                _zoom.slider.value = BasisCameraFocalLength.ToFieldOfView(focalLength, _camera.FilmHeight);
+            }
+            _focalLengthShown = float.NaN;
+        }
         private void ZoomTo(float angle)
         {
             _zoomGoal = angle;
-            _zoomLast = _camera.captureCamera.fieldOfView;
+            _zoomLast = _camera.SeenFieldOfView;
         }
         /// <summary>Glides to a zoom step rather than jumping, and lets go as soon as anything else changes the zoom.</summary>
         private void TickZoomGlide(float deltaTime)
@@ -618,7 +645,7 @@ namespace Basis.HandheldCameraSystem
             {
                 return;
             }
-            float now = _camera.captureCamera.fieldOfView;
+            float now = _camera.SeenFieldOfView;
             if (Mathf.Abs(now - _zoomLast) > 0.01f)
             {
                 _zoomGoal = 0f;
@@ -630,7 +657,7 @@ namespace Basis.HandheldCameraSystem
                 next = _zoomGoal;
             }
             _zoom.slider.value = next;
-            _zoomLast = _camera.captureCamera.fieldOfView;
+            _zoomLast = _camera.SeenFieldOfView;
             if (next == _zoomGoal || _zoomLast == now)
             {
                 _zoomGoal = 0f;
@@ -645,12 +672,18 @@ namespace Basis.HandheldCameraSystem
 
         private void TickTooltip(float deltaTime)
         {
-            FocusableButton hovered = FindHovered();
-            _tooltipFor = hovered != null ? _tooltipFor + deltaTime : 0f;
-            if (hovered != null && hovered != _tooltipButton)
+            FocusableButton button = FindHovered();
+            SliderField slider = button == null ? FindConnectedSlider() : null;
+            Component hovered = button != null ? button : slider;
+            if (hovered == null && _tooltipPart is SliderField)
             {
-                _tooltipButton = hovered;
-                _tooltip.SetText(hovered.TooltipText);
+                _tooltipPart = null;
+            }
+            _tooltipFor = hovered != null ? _tooltipFor + deltaTime : 0f;
+            if (hovered != null && hovered != _tooltipPart)
+            {
+                _tooltipPart = hovered;
+                _tooltip.SetText(button != null ? button.TooltipText : BasisPanelJoystickBind.ShortHintFor(CameraStickTarget.BindOf(slider)));
                 _tooltip.Snap();
             }
             if (hovered != null)
@@ -658,6 +691,23 @@ namespace Basis.HandheldCameraSystem
                 PlaceTooltip(hovered);
             }
             _tooltip.Tick(_theme, _tooltipFor > TooltipDelay, false, deltaTime);
+        }
+        /// <summary>The slider under a pointer, where a thumbstick moves it.</summary>
+        private SliderField FindConnectedSlider()
+        {
+            if (_question.IsOpen || !BasisPanelJoystickBind.HasBinding || !_pointers.Any(gameObject))
+            {
+                return null;
+            }
+            for (int Index = 0; Index < _pointers.Count; Index++)
+            {
+                SliderField field = IsPressing(_pointers[Index]) ? null : FindField(_pointers[Index].pointerCurrentRaycast.worldPosition);
+                if (field != null && CameraStickTarget.BindOf(field) != null)
+                {
+                    return field;
+                }
+            }
+            return null;
         }
         private FocusableButton FindHovered()
         {
@@ -700,14 +750,23 @@ namespace Basis.HandheldCameraSystem
         }
         private static bool Named(FocusableButton button) => button.IsHovered && !string.IsNullOrEmpty(button.TooltipText);
         /// <summary>Beside the button, on whichever side faces the middle of the screen.</summary>
-        private void PlaceTooltip(FocusableButton button)
+        private void PlaceTooltip(Component part)
         {
-            RectTransform tip = (RectTransform)_tooltip.transform, source = (RectTransform)button.transform;
-            Vector3 centre = transform.InverseTransformPoint(source.position);
+            // A slider's drawer reaches further than the slider, and its controls stay clear.
+            bool wide = part is SliderField;
+            RectTransform tip = (RectTransform)_tooltip.transform, source = (RectTransform)(wide ? part.GetComponentInParent<CameraDrawer>().transform : part.transform);
+            Vector3 centre = transform.InverseTransformPoint(wide ? source.TransformPoint(source.rect.center) : source.position);
+            Vector2 size = wide && IsUpright ? new Vector2(source.rect.height, source.rect.width) : source.rect.size;
             Vector2 half = IsUpright ? new Vector2(_tooltip.Height, _tooltip.Width) * 0.5f : new Vector2(_tooltip.Width, _tooltip.Height) * 0.5f;
-            Vector2 reach = source.rect.size * 0.5f + half + new Vector2(TooltipGap, TooltipGap);
-            Vector2 offset = centre.x < -SideColumn ? new Vector2(reach.x, 0f) : centre.x > SideColumn ? new Vector2(-reach.x, 0f) : new Vector2(0f, reach.y);
-            tip.localPosition = (Vector2)centre + offset;
+            Vector2 reach = size * 0.5f + half + new Vector2(TooltipGap, TooltipGap);
+            Vector2 offset = wide || centre.x < -SideColumn ? new Vector2(reach.x, 0f) : centre.x > SideColumn ? new Vector2(-reach.x, 0f) : new Vector2(0f, reach.y);
+            Vector2 position = (Vector2)centre + offset;
+            if (wide)
+            {
+                Vector2 room = ((RectTransform)transform).rect.size * 0.5f - half - new Vector2(TooltipGap, TooltipGap);
+                position = new Vector2(Mathf.Clamp(position.x, -room.x, room.x), Mathf.Clamp(position.y, -room.y, room.y));
+            }
+            tip.localPosition = position;
             tip.localRotation = Quaternion.Euler(0f, 0f, _laidOut);
         }
 

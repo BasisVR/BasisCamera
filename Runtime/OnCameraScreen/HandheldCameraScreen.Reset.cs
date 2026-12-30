@@ -42,6 +42,7 @@ namespace Basis.HandheldCameraSystem
             UsualLayers = camera.WorldCullingMask;
             _question = ResetQuestion.Make((RectTransform)transform, _drawerButtonPrefab, _zoom.label, _theme, _sprites);
             _backdrop.Assign(_question);
+            BindSources();
 
             ControlDefault zoom = _zoom.SetDefault("camera.ui.fov", () => defaults.fov);
             for (int Index = 0; Index < _zoomSteps.Length; Index++)
@@ -49,11 +50,24 @@ namespace Basis.HandheldCameraSystem
                 ResetTarget.Set(_zoomSteps[Index], zoom);
             }
             _focusDistance.SetDefault("camera.focusDistance", () => defaults.depthFocusDistance);
-            ResetTarget.Set(_aperture, ControlDefault.Slider("camera.aperture", () => camera.OwnAperture, () => defaults.depthAperture, camera.SetOwnAperture));
+            ControlDefault aperture = ControlDefault.Slider("camera.aperture", () => camera.OwnAperture, () => defaults.depthAperture, camera.SetOwnAperture);
+            aperture.Field = _aperture;
+            ResetTarget.Set(_aperture, aperture);
             _exposure.SetDefault("camera.exposure", () => defaults.exposureIndex, index => ControlDefault.Number(BasisHandHeldCameraUI.ExposureStopAt((int)index)));
             Toggle depthOfField = _depthOfFieldSwitch.GetComponent<Toggle>();
             ResetTarget.Set(_depthOfFieldSwitch, ControlDefault.Switch("camera.depthOfField", () => depthOfField.isOn, defaults.depthIsActive, on => depthOfField.isOn = on));
         }
+        /// <summary>Where the built-in sliders have their values from.</summary>
+        private void BindSources()
+        {
+            BasisHandHeldCamera camera = _camera;
+            _zoom.Source = () => camera.SeenFieldOfView;
+            _focusDistance.Source = () => camera.MetaData.depthOfField != null ? camera.MetaData.depthOfField.focusDistance.value : _focusDistance.slider.value;
+            _aperture.Source = () => camera.MetaData.depthOfField != null ? camera.MetaData.depthOfField.aperture.value : _aperture.slider.value;
+            _exposure.Source = () => camera.HandHeld.ExposureIndex;
+        }
+        /// <summary>The camera is put away: the thumbsticks walk and turn again.</summary>
+        public void DisconnectSticks() => CameraStickTarget.DisconnectAll(this);
         private void SetFeatureDefaults(CaptureMode mode)
         {
             for (int Index = 0; Index < mode.Features.Count; Index++)
@@ -137,7 +151,7 @@ namespace Basis.HandheldCameraSystem
                 _resetPointers[slot] = state;
                 if (clicked)
                 {
-                    AskReset(target);
+                    AskReset(target, state.Device);
                 }
             }
         }
@@ -238,11 +252,12 @@ namespace Basis.HandheldCameraSystem
             }
             return -1;
         }
-        private void AskReset(ResetTarget target)
+        private void AskReset(ResetTarget target, BasisInput device)
         {
             try
             {
-                if (_question.Ask(target.Control))
+                BasisBoneTrackedRole? hand = device != null && IsHand(device) && device.TryGetRole(out BasisBoneTrackedRole role) ? role : null;
+                if (_question.Ask(target.Control, hand))
                 {
                     _askedMode = _shownMode;
                     _askedTab = _tabs.Current;

@@ -84,6 +84,8 @@ public static partial class BasisCameraSettingsReadout
         Section("camera.lens");
         Row("camera.fieldOfView", Number(settings.fov), BasisCameraPresetField.FieldOfView);
         Row("camera.sensorSize", $"{Number(settings.sensorSizeX)} x {Number(settings.sensorSizeY)} mm");
+        Row(BasisCameraFilm.PhysicalKey, OnOff(settings.physicalCamera));
+        Row(BasisCameraFilm.BreathingKey, Number(settings.focusBreathing));
         Row("camera.aperture", Preset(metaData?.apertures, settings.apertureIndex));
         Row("camera.shutterSpeed", Preset(metaData?.shutterSpeeds, settings.shutterSpeedIndex));
         Row("camera.iso", Preset(metaData?.isoValues, settings.isoIndex));

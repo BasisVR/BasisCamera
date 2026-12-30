@@ -230,8 +230,8 @@ public sealed class BasisHandHeldCameraGizmos
         _frustum.Begin();
 
         float depth = Mathf.Clamp(FrustumDrawDepth * scale, cam.nearClipPlane * 2f, cam.farClipPlane);
-        BuildQuad(cam, t, cam.nearClipPlane, _nearQuad);
-        BuildQuad(cam, t, depth, _farQuad);
+        BuildQuad(camera, t, cam.nearClipPlane, _nearQuad);
+        BuildQuad(camera, t, depth, _farQuad);
 
         _frustum.Poly(_nearQuad, FrustumColor, true, LineWidth);
         _frustum.Poly(_farQuad, FrustumFarColor, true, LineWidth);
@@ -255,16 +255,16 @@ public sealed class BasisHandHeldCameraGizmos
 
         if (readouts)
         {
-            float vertical = cam.fieldOfView;
+            float vertical = camera.PictureFieldOfView;
             float horizontal = 2f * Mathf.Atan(Mathf.Tan(vertical * 0.5f * Mathf.Deg2Rad) * cam.aspect) * Mathf.Rad2Deg;
-            float derivedFocal = cam.sensorSize.y * 0.5f / Mathf.Tan(vertical * 0.5f * Mathf.Deg2Rad);
+            float focal = camera.LensFocalLength, derivedFocal = BasisCameraFocalLength.Of(cam.fieldOfView, camera.FilmHeight);
 
-            int key = Quantize(vertical, 10f) ^ (Quantize(horizontal, 10f) << 8) ^ (Quantize(cam.focalLength, 10f) << 15) ^
+            int key = Quantize(vertical, 10f) ^ (Quantize(horizontal, 10f) << 8) ^ (Quantize(focal, 10f) << 15) ^
                       (Quantize(cam.aspect, 100f) << 22);
             if (_opticsText == null || key != _opticsKey)
             {
                 _opticsKey = key;
-                _opticsText = BuildOpticsText(cam, vertical, horizontal, derivedFocal);
+                _opticsText = BuildOpticsText(cam, vertical, horizontal, focal, derivedFocal);
             }
             _frustum.Label(farCentre + Vector3.up * (0.18f * scale), _opticsText, FrustumColor, viewer, scale);
         }
@@ -272,7 +272,7 @@ public sealed class BasisHandHeldCameraGizmos
         _frustum.End();
     }
 
-    private string BuildOpticsText(Camera cam, float vertical, float horizontal, float derivedFocal)
+    private string BuildOpticsText(Camera cam, float vertical, float horizontal, float focal, float derivedFocal)
     {
         _builder.Clear();
         _builder.Append("FOV  ").Append(vertical.ToString("0.0")).Append("° v   ")
@@ -285,8 +285,8 @@ public sealed class BasisHandHeldCameraGizmos
         _builder.Append('\n');
         _builder.Append("sensor ").Append(cam.sensorSize.x.ToString("0.#")).Append('x')
             .Append(cam.sensorSize.y.ToString("0.#")).Append("mm  gate ").Append(cam.gateFit).Append('\n');
-        _builder.Append("focal ").Append(cam.focalLength.ToString("0.0")).Append("mm");
-        if (Mathf.Abs(cam.focalLength - derivedFocal) > 0.5f)
+        _builder.Append("focal ").Append(focal.ToString("0.0")).Append("mm");
+        if (Mathf.Abs(focal - derivedFocal) > 0.5f)
         {
             _builder.Append("  ≠ FOV-derived ").Append(derivedFocal.ToString("0.0")).Append("mm");
         }
@@ -313,7 +313,7 @@ public sealed class BasisHandHeldCameraGizmos
         Vector3 forward = rotation * Vector3.forward;
 
         float focus = Mathf.Max(dof.focusDistance.value, cam.nearClipPlane);
-        BuildQuad(cam, t, Mathf.Min(focus, cam.farClipPlane), _planeQuad);
+        BuildQuad(camera, t, Mathf.Min(focus, cam.farClipPlane), _planeQuad);
         Vector3 focusCentre = Centre(_planeQuad);
         _depth.Poly(_planeQuad, FocusColor, true, LineWidth);
         _depth.Sphere(origin + forward * focus, SmallNodeSize * scale, FocusColor);
@@ -327,19 +327,19 @@ public sealed class BasisHandHeldCameraGizmos
         if (bokeh)
         {
             circleOfConfusion = cam.sensorSize.magnitude / 1500f;
-            ComputeDepthOfField(dof.focalLength.value, dof.aperture.value, focus, circleOfConfusion,
+            ComputeDepthOfField(camera.BlurFocalLength, dof.aperture.value, focus, circleOfConfusion,
                 out near, out far, out hyperfocal);
             Vector2 sharp = camera.SharpZone;
             near = Mathf.Min(near, focus - sharp.x);
             far = Mathf.Max(far, focus + sharp.y);
 
             float nearDraw = Mathf.Clamp(near, cam.nearClipPlane, cam.farClipPlane);
-            BuildQuad(cam, t, nearDraw, _planeQuad);
+            BuildQuad(camera, t, nearDraw, _planeQuad);
             _depth.Poly(_planeQuad, FocusLimitColor, true, ThinLineWidth);
 
             float farDraw = Mathf.Clamp(float.IsInfinity(far) ? MaxPlaneDrawDistance : far,
                 cam.nearClipPlane, Mathf.Min(cam.farClipPlane, MaxPlaneDrawDistance));
-            BuildQuad(cam, t, farDraw, _planeQuad);
+            BuildQuad(camera, t, farDraw, _planeQuad);
             _depth.Poly(_planeQuad, FocusLimitColor, true, ThinLineWidth);
 
             _depth.Line(origin + forward * nearDraw, origin + forward * farDraw, FocusColor, LineWidth);
@@ -354,7 +354,7 @@ public sealed class BasisHandHeldCameraGizmos
         if (readouts)
         {
             int key = Quantize(focus, 20f) ^ (Quantize(dof.aperture.value, 10f) << 9) ^
-                      (Quantize(dof.focalLength.value, 1f) << 17) ^ ((int)dof.mode.value << 25) ^ (Quantize(far - near, 20f) << 12) ^ ((int)camera.focusMode << 28);
+                      (Quantize(camera.BlurFocalLength, 1f) << 17) ^ ((int)dof.mode.value << 25) ^ (Quantize(far - near, 20f) << 12) ^ ((int)camera.focusMode << 28);
             if (_depthText == null || key != _depthKey)
             {
                 _depthKey = key;
@@ -378,10 +378,10 @@ public sealed class BasisHandHeldCameraGizmos
         }
 
         _builder.Append("   f/").Append(dof.aperture.value.ToString("0.0")).Append('\n');
-        _builder.Append("blur focal ").Append(dof.focalLength.value.ToString("0")).Append("mm");
-        if (Mathf.Abs(dof.focalLength.value - cam.focalLength) > 1f)
+        _builder.Append("blur focal ").Append(camera.BlurFocalLength.ToString("0")).Append("mm");
+        if (Mathf.Abs(camera.BlurFocalLength - camera.LensFocalLength) > 1f)
         {
-            _builder.Append("  (lens ").Append(cam.focalLength.ToString("0")).Append("mm)");
+            _builder.Append("  (lens ").Append(camera.LensFocalLength.ToString("0")).Append("mm)");
         }
         _builder.Append('\n');
         _builder.Append("sharp ").Append(near.ToString("0.00")).Append(" – ")
@@ -636,12 +636,14 @@ public sealed class BasisHandHeldCameraGizmos
         }
     }
 
-    private void BuildQuad(Camera cam, Transform t, float distance, Vector3[] into)
+    private void BuildQuad(BasisHandHeldCamera camera, Transform t, float distance, Vector3[] into)
     {
-        cam.CalculateFrustumCorners(FullViewport, distance, Camera.MonoOrStereoscopicEye.Mono, _cornerScratch);
+        float breath = camera.Breath;
+        camera.captureCamera.CalculateFrustumCorners(FullViewport, distance, Camera.MonoOrStereoscopicEye.Mono, _cornerScratch);
         for (int Index = 0; Index < 4; Index++)
         {
-            into[Index] = t.TransformPoint(_cornerScratch[Index]);
+            Vector3 corner = _cornerScratch[Index];
+            into[Index] = t.TransformPoint(new Vector3(corner.x * breath, corner.y * breath, corner.z));
         }
     }
 

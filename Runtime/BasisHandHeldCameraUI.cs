@@ -1,3 +1,4 @@
+using Basis.Scripts.Common;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -689,6 +690,10 @@ public partial class BasisHandHeldCameraUI
         if (HHC == null) return;
 
         ReleaseUILock();
+        if (HHC.OnCameraScreen != null)
+        {
+            HHC.OnCameraScreen.DisconnectSticks();
+        }
 
         if (CloseHidesCamera)
         {
@@ -704,7 +709,7 @@ public partial class BasisHandHeldCameraUI
 
     public const string CameraSettingsJson = "CameraSettings.json";
 
-    public async Task SaveSettings()
+    public Task SaveSettings()
     {
         var settingsToSave = SettingsForFile();
 
@@ -712,13 +717,14 @@ public partial class BasisHandHeldCameraUI
         {
             string json = JsonUtility.ToJson(settingsToSave, true);
             string path = Path.Combine(Application.persistentDataPath, CameraSettingsJson);
-            await BasisFiles.WriteAllTextAsync(path, json);
+            BasisDataStore.WriteAllTextAtomic(path, json);
         }
         catch (Exception ex)
         {
+            // Whatever was saved before is still whole.
             BasisDebug.LogError($"[SaveSettings] Failed: {ex.Message}");
-            await SaveDefaultSettings();
         }
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -762,17 +768,20 @@ public partial class BasisHandHeldCameraUI
             shutterSpeedIndex = baseline.shutterSpeedIndex,
             isoIndex = baseline.isoIndex,
             focusDistance = baseline.focusDistance,
+            physicalCamera = HHC != null ? HHC.PhysicalCamera : baseline.physicalCamera,
+            focusBreathing = HHC != null ? HHC.FocusBreathing : baseline.focusBreathing,
             sensorSizeX = HHC != null && HHC.captureCamera != null
-                ? HHC.captureCamera.sensorSize.x
+                ? HHC.OwnFilm.x
                 : baseline.sensorSizeX,
             sensorSizeY = HHC != null && HHC.captureCamera != null
-                ? HHC.captureCamera.sensorSize.y
+                ? HHC.OwnFilm.y
                 : baseline.sensorSizeY,
 
             resolutionIndex = currentResolutionIndex,
             formatIndex = GetFormatIndex(),
             msaaSamples = HHC != null ? HHC.msaaSamples : 2,
-            fov = FOVSlider != null ? FOVSlider.value : 40f,
+            // The slider shows the finished picture, which a physical camera may have cropped.
+            fov = HHC != null && HHC.PhysicalCamera ? HHC.captureCamera.fieldOfView : FOVSlider != null ? FOVSlider.value : 40f,
             bloomIntensity = bloom != null ? bloom.intensity.value : 0.5f,
             bloomThreshold = bloom != null ? bloom.threshold.value : 0.5f,
             contrast = colorAdjustments != null ? colorAdjustments.contrast.value : 1f,
@@ -1061,22 +1070,6 @@ public partial class BasisHandHeldCameraUI
         return settings;
     }
 
-    private async Task SaveDefaultSettings()
-    {
-        try
-        {
-            var defaultSettings = new CameraSettings();
-            string json = JsonUtility.ToJson(defaultSettings, true);
-            string path = Path.Combine(Application.persistentDataPath, CameraSettingsJson);
-            await BasisFiles.WriteAllTextAsync(path, json);
-            BasisDebug.Log("Default camera settings saved.");
-        }
-        catch (Exception ex)
-        {
-            BasisDebug.LogError($"[SaveDefaultSettings] Failed: {ex.Message}");
-        }
-    }
-
     public void ResetSettings()
     {
         try
@@ -1112,7 +1105,21 @@ public partial class BasisHandHeldCameraUI
         catch (Exception ex)
         {
             BasisDebug.LogError($"[LoadSettings] Failed to load settings: {ex.Message}");
+            KeepUnreadable(path);
             ApplySettings(new CameraSettings());
+        }
+    }
+
+    /// <summary>The camera saves its settings again as soon as it is out, which would replace a file it could not read.</summary>
+    private static void KeepUnreadable(string path)
+    {
+        try
+        {
+            File.Copy(path, path + ".unreadable", true);
+        }
+        catch (Exception ex)
+        {
+            BasisDebug.LogError($"[LoadSettings] Could not keep a copy of the settings: {ex.Message}");
         }
     }
 
@@ -1397,6 +1404,8 @@ public partial class BasisHandHeldCameraUI
             if (HHC.captureCamera != null)
             {
                 HHC.captureCamera.sensorSize = new Vector2(settings.sensorSizeX, settings.sensorSizeY);
+                HHC.RestoreFilm(settings.physicalCamera, HHC.captureCamera.sensorSize);
+                HHC.FocusBreathing = settings.focusBreathing;
                 HHC.captureCamera.gateFit = Camera.GateFitMode.Vertical;
                 HHC.captureCamera.fieldOfView = settings.fov;
 
@@ -1733,7 +1742,7 @@ public partial class BasisHandHeldCameraUI
         if (HHC == null) return;
 
         if (FOVSlider != null && HHC.captureCamera != null)
-            FOVSlider.SetValueWithoutNotify(HHC.captureCamera.fieldOfView);
+            FOVSlider.SetValueWithoutNotify(HHC.SeenFieldOfView);
 
         if (ExposureSlider != null)
             ExposureSlider.SetValueWithoutNotify(ExposureIndex);
@@ -1769,7 +1778,7 @@ public partial class BasisHandHeldCameraUI
     // is dead, since the parameter's setter clamps before anything renders.
 
     /// <summary>Field of view range offered on both the prop and the panel.</summary>
-    public const float MinFov = 20f;
+    public const float MinFov = 8f;
     public const float MaxFov = 120f;
 
     /// <summary>Focus distance range, in metres. The usable floor is per-lens — see <c>MinimumFocusDistance</c>.</summary>
@@ -2247,7 +2256,14 @@ public partial class BasisHandHeldCameraUI
     public void ChangeFOV(float value)
     {
         // Applies the field of view directly. (Follow distance is a plain dolly, not a lens zoom.)
-        HHC?.SetFieldOfView(value);
+        if (HHC != null && HHC.PhysicalCamera)
+        {
+            HHC.SetSeenFieldOfView(value);
+        }
+        else
+        {
+            HHC?.SetFieldOfView(value);
+        }
 
         if (FOVOutput != null)
             FOVOutput.text = value.ToString();

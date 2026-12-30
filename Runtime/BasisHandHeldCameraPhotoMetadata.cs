@@ -487,9 +487,18 @@ public static partial class BasisHandHeldCameraPhotoMetadata
         {
             sb.Append(",\"camera\":{");
             sb.Append("\"focalLengthMm\":").Append(Num(meta.FocalLengthMm));
-            sb.Append(",\"fNumber\":").Append(Num(meta.FNumber));
-            sb.Append(",\"exposureSeconds\":").Append(Num(meta.ExposureSeconds));
-            sb.Append(",\"iso\":").Append(meta.Iso);
+            if (meta.FNumber > 0f)
+            {
+                sb.Append(",\"fNumber\":").Append(Num(meta.FNumber));
+            }
+            if (meta.ExposureSeconds > 0f)
+            {
+                sb.Append(",\"exposureSeconds\":").Append(Num(meta.ExposureSeconds));
+            }
+            if (meta.Iso > 0)
+            {
+                sb.Append(",\"iso\":").Append(meta.Iso);
+            }
             sb.Append(",\"sensorMm\":[").Append(Num(meta.SensorWidthMm)).Append(',').Append(Num(meta.SensorHeightMm)).Append(']');
             sb.Append(",\"fieldOfView\":").Append(Num(meta.FieldOfView));
             sb.Append('}');
@@ -598,10 +607,19 @@ public static partial class BasisHandHeldCameraPhotoMetadata
 
         if (meta.HasCamera)
         {
-            sb.Append("<exif:FNumber>").Append(Rational(meta.FNumber)).Append("</exif:FNumber>");
-            sb.Append("<exif:ExposureTime>").Append(ExposureRational(meta.ExposureSeconds)).Append("</exif:ExposureTime>");
+            if (meta.FNumber > 0f)
+            {
+                sb.Append("<exif:FNumber>").Append(Rational(meta.FNumber)).Append("</exif:FNumber>");
+            }
+            if (meta.ExposureSeconds > 0f)
+            {
+                sb.Append("<exif:ExposureTime>").Append(ExposureRational(meta.ExposureSeconds)).Append("</exif:ExposureTime>");
+            }
             sb.Append("<exif:FocalLength>").Append(Rational(meta.FocalLengthMm)).Append("</exif:FocalLength>");
-            sb.Append("<exif:ISOSpeedRatings><rdf:Seq><rdf:li>").Append(meta.Iso).Append("</rdf:li></rdf:Seq></exif:ISOSpeedRatings>");
+            if (meta.Iso > 0)
+            {
+                sb.Append("<exif:ISOSpeedRatings><rdf:Seq><rdf:li>").Append(meta.Iso).Append("</rdf:li></rdf:Seq></exif:ISOSpeedRatings>");
+            }
             sb.Append("<exif:PixelXDimension>").Append(meta.ImageWidth).Append("</exif:PixelXDimension>");
             sb.Append("<exif:PixelYDimension>").Append(meta.ImageHeight).Append("</exif:PixelYDimension>");
         }
