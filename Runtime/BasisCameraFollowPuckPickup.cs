@@ -3,7 +3,7 @@ using UnityEngine;
 
 /// <summary>
 /// The grab handle on the camera's follow puck. Holding it flies the camera — a selfie-stick grip —
-/// and the two-hand pinch resizes the detached marker.
+/// with one hand or with both, and the two-hand pinch resizes the detached marker.
 ///
 /// <para>The resize is routed onto the camera rather than written straight onto this transform,
 /// because the puck is not what owns its size. It is rebuilt from its prefab every time the camera
@@ -12,7 +12,7 @@ using UnityEngine;
 /// last resize as the new natural size and the range would ratchet outwards a factor at a time.
 /// Both are the reasons the camera body overrides these same two hooks.</para>
 /// </summary>
-public class BasisCameraFollowPuckPickup : BasisPickupInteractable
+public class BasisCameraFollowPuckPickup : BasisTwoHandedPickupInteractable
 {
     /// <summary>The camera this puck marks, assigned by that camera as it spawns the puck.</summary>
     public BasisHandHeldCamera Owner;

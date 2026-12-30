@@ -298,7 +298,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelSlider _smoothDragPositionSlider;
         private PanelSlider _smoothDragRotationSlider;
         private PanelSlider _smoothDragLeashSlider;
-        private PanelToggle _resizeToggle;
+        private PanelToggle _resizeToggle, _followPlaySpaceToggle;
         private PanelToggle _capture360Toggle;
         private PanelToggle _printPhotoToggle;
         private PanelElementDescriptor _photoStatus;
@@ -405,7 +405,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private float _lastSmoothDragPosition = float.NaN;
         private float _lastSmoothDragRotation = float.NaN;
         private float _lastSmoothDragLeash = float.NaN;
-        private bool? _lastResize;
+        private bool? _lastResize, _lastFollowPlaySpace;
         private bool? _lastCloseHides;
         private bool? _lastExposureOnCamera;
         private BasisCameraFocusMode? _lastFocusMode;
@@ -1264,7 +1264,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _smoothDragPositionSlider = null;
             _smoothDragRotationSlider = null;
             _smoothDragLeashSlider = null;
-            _resizeToggle = null;
+            _resizeToggle = _followPlaySpaceToggle = null;
             _lastFly = null;
             _lastFlyOnMenu = null;
             _lastFlySpeed = float.NaN;
@@ -1301,7 +1301,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastSmoothDragPosition = float.NaN;
             _lastSmoothDragRotation = float.NaN;
             _lastSmoothDragLeash = float.NaN;
-            _lastResize = null;
+            _lastResize = _lastFollowPlaySpace = null;
             _lastFov = float.NaN;
             _lastExposure = float.NaN;
             _lastContrast = float.NaN;
@@ -2960,6 +2960,14 @@ namespace Basis.BasisUI.HandHeldCamera
             _resizeToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.resize.description"));
             _resizeToggle.OnValueChanged = v => _activeCamera?.SetResizeWithGesture(v);
 
+            _followPlaySpaceToggle = Favouritable(PanelToggle.CreateNewEntry(content), "camera.followPlaySpace");
+            _followPlaySpaceToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.followPlaySpace"));
+            _followPlaySpaceToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.followPlaySpace.description"));
+            _followPlaySpaceToggle.OnValueChanged = v =>
+            {
+                if (_activeCamera != null) _activeCamera.followPlaySpace = v;
+            };
+
             RefreshPlatformVisibility();
         }
 
@@ -3135,6 +3143,7 @@ namespace Basis.BasisUI.HandHeldCamera
             _leftHandFlyToggle?.gameObject.SetActive(!desktop);
             _rightHandFlyRotateToggle?.gameObject.SetActive(!desktop);
             _resizeToggle?.gameObject.SetActive(!desktop);
+            _followPlaySpaceToggle?.gameObject.SetActive(!desktop);
             RefreshStabilizationVisibility();
             RefreshHandFlyVisibility();
             // Carries the grip's roll switch, which is VR-only for the same reason the ones above are.
@@ -3862,6 +3871,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _smoothDragLeashSlider?.SetValueWithoutNotify(_activeCamera.smoothDragMaxDistance);
             _lastResize = _activeCamera.ResizeWithGesture;
             _resizeToggle?.SetValueWithoutNotify(_activeCamera.ResizeWithGesture);
+            _lastFollowPlaySpace = _activeCamera.followPlaySpace;
+            _followPlaySpaceToggle?.SetValueWithoutNotify(_activeCamera.followPlaySpace);
             RefreshSmoothDragVisibility();
             _capture360Toggle?.SetValueWithoutNotify(_activeCamera.capture360Enabled);
             _printPhotoToggle?.SetValueWithoutNotify(_activeCamera.printPhotoEnabled);
@@ -4387,6 +4398,7 @@ namespace Basis.BasisUI.HandHeldCamera
             SyncSlider(_smoothDragRotationSlider, _activeCamera.smoothDragRotationDamping, ref _lastSmoothDragRotation);
             SyncSlider(_smoothDragLeashSlider, _activeCamera.smoothDragMaxDistance, ref _lastSmoothDragLeash);
             SyncToggle(_resizeToggle, _activeCamera.ResizeWithGesture, ref _lastResize);
+            SyncToggle(_followPlaySpaceToggle, _activeCamera.followPlaySpace, ref _lastFollowPlaySpace);
             // Loading a settings file rewrites this under an open panel, the same way the drag
             // numbers above are rewritten.
             SyncToggle(_puckPreviewToggle, _activeCamera.puckLookAtPreview, ref _lastPuckPreview);

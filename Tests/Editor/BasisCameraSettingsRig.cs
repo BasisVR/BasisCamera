@@ -281,6 +281,7 @@ namespace Basis.Tests.Camera
                 vrHandFlyTurnReach = 60f,
                 vrHandFlyTurnSensitivity = 1.5f,
                 resizeWithGesture = true,
+                followPlaySpace = false,
                 printPhoto = true,
                 gifDurationSeconds = 8f,
                 gifFrameRate = 24,
@@ -355,6 +356,8 @@ namespace Basis.Tests.Camera
             stack.follow.moveStyle = BasisCameraMoveStyle.Weighted;
             stack.follow.freeDistance = 0.75f;
             stack.follow.bounce = 0.55f;
+            stack.follow.keepOut = BasisCameraKeepOut.Capsule;
+            stack.follow.keepOutDistance = 2.2f;
             stack.turn.style = BasisCameraMoveStyle.Steady;
             stack.turn.freeAngle = 13f;
             stack.turn.maxSpeed = 95f;

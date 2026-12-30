@@ -13,6 +13,19 @@ namespace Basis.HandheldCameraSystem
         /// <summary>The default as it is shown, or null while there is none.</summary>
         public readonly Func<string> Standard;
         public readonly Action Reset;
+        /// <summary>For a control that is taken away instead: what the question names, or null while there is nothing to ask.</summary>
+        public readonly Func<string> Named;
+        public readonly string Accept = "ui.reset";
+
+        private ControlDefault(string label, Func<string> named, string accept, Action action)
+        {
+            Label = label;
+            Named = named;
+            Accept = accept;
+            Reset = action;
+        }
+        /// <summary>The same click asks whether to remove something.</summary>
+        public static ControlDefault Question(string label, Func<string> named, string accept, Action action) => new ControlDefault(label, named, accept, action);
 
         public ControlDefault(string label, Func<string> now, Func<string> standard, Action reset)
         {

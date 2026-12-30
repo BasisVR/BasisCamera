@@ -102,6 +102,10 @@ namespace Basis.HandheldCameraSystem
                 return;
             }
             FocusableButton tab = Instantiate(_tabPrefab, _tabs.transform);
+            if (page.OnTop)
+            {
+                tab.transform.SetSiblingIndex(_tabs.ButtonAt(ZoomTab).transform.GetSiblingIndex());
+            }
             _backdrop.Assign(drawer);
             _backdrop.Assign(tab);
             _theme.Add(drawer.GetComponent<ScreenShape>(), CameraScreenTheme.Role.Panel);

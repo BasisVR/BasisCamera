@@ -1352,6 +1352,58 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         ApplyCameraScale();
     }
 
+    /// <summary>Let go of in VR, the camera comes along when the play space moves.</summary>
+    public bool followPlaySpace = true;
+    private bool hasPlaySpace;
+    private Vector3 playSpacePosition;
+    private Quaternion playSpaceRotation = Quaternion.identity;
+
+    private bool IsHeldInVR => twoHanded || GetActiveVRInput(out _);
+
+    /// <param name="rootShift">How much of the root's move kept the head in place and moved nothing the player sees.</param>
+    private void CarryWithPlaySpace(Vector3 rootShift = default)
+    {
+        BasisLocalPlayer player = BasisLocalPlayer.Instance;
+        if (player == null || BasisDeviceManagement.IsUserInDesktop())
+        {
+            hasPlaySpace = false;
+            return;
+        }
+        player.PlayerSelf.GetPositionAndRotation(out Vector3 position, out Quaternion rotation);
+        rotation = BasisLocalPlayspaceMover.ApplyFlipToWorldRotation(rotation);
+        Vector3 moved = position - rootShift;
+        if (hasPlaySpace && followPlaySpace && !IsHeldInVR
+            && BasisCameraAnchorMath.HasMoved(playSpacePosition, playSpaceRotation, moved, rotation))
+        {
+            transform.GetPositionAndRotation(out Vector3 at, out Quaternion facing);
+            transform.SetPositionAndRotation(
+                BasisCameraAnchorMath.TransportPoint(at, playSpacePosition, playSpaceRotation, moved, rotation),
+                BasisCameraAnchorMath.TransportRotation(facing, playSpaceRotation, rotation));
+            smoothedHandheldWorldPos = BasisCameraAnchorMath.TransportPoint(smoothedHandheldWorldPos, playSpacePosition, playSpaceRotation, moved, rotation);
+            smoothedHandheldWorldRot = BasisCameraAnchorMath.TransportRotation(smoothedHandheldWorldRot, playSpaceRotation, rotation);
+        }
+        playSpacePosition = position;
+        playSpaceRotation = rotation;
+        hasPlaySpace = true;
+    }
+
+    /// <summary>Everything in the play space moves away from the head, or nearer to it, by as much as the player's size has changed.</summary>
+    private void OnDeviceScaleChanged(BasisHeightDriver.BasisDeviceScaleChange change)
+    {
+        if (this == null || !isActiveAndEnabled)
+        {
+            return;
+        }
+        CarryWithPlaySpace(change.RootShift);
+        if (!hasPlaySpace || !followPlaySpace || IsHeldInVR || !change.HasHead || change.OldScale <= 1e-5f)
+        {
+            return;
+        }
+        float ratio = change.NewScale / change.OldScale;
+        transform.position = change.HeadWorld + (transform.position - change.HeadWorld) * ratio;
+        smoothedHandheldWorldPos = change.HeadWorld + (smoothedHandheldWorldPos - change.HeadWorld) * ratio;
+    }
+
     private bool isPlayerManuallyUnlocked = false;
     private bool desktopSetup = false;
     private CameraPinSpace previousPinState = CameraPinSpace.HandHeld;
@@ -1562,6 +1614,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
 
         BasisLocalPlayer.OnPlayersHeightChangedNextFrame += OnHeightChanged;
         BasisLocalPlayer.OnTeleportEvent += OnLocalPlayerTeleported;
+        BasisHeightDriver.OnDeviceScaleChanged += OnDeviceScaleChanged;
 
         // scale camera to avatar size
         ApplyCameraScale();
@@ -1614,6 +1667,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             return;
         }
 
+        CarryWithPlaySpace();
         bool inDesktop = BasisDeviceManagement.IsUserInDesktop();
         if (!inDesktop && RequiresUpdateLoop)
         {
@@ -1985,6 +2039,22 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         return false;
     }
 
+    private bool flyGripHeld, flyGripIsForUI, flyFast;
+
+    /// <summary>The left grip speeds the flight up, but not while either hand is on a menu, and not with a press that began on one.</summary>
+    private void ReadFlyFast()
+    {
+        bool held = isVRFlying && Inputs.TryGetByRole(BasisBoneTrackedRole.LeftHand, out BasisInputWrapper left) && left.Source != null && left.BoneControl != null
+            && left.Source.CurrentInputState != null && left.Source.CurrentInputState.GripButton;
+        bool onUI = held && (HandPointingAtUI(BasisBoneTrackedRole.LeftHand) || HandPointingAtUI(BasisBoneTrackedRole.RightHand));
+        if (held && !flyGripHeld)
+        {
+            flyGripIsForUI = onUI;
+        }
+        flyGripHeld = held;
+        flyFast = held && !onUI && !flyGripIsForUI;
+    }
+
     private static bool HandPointingAtUI(BasisBoneTrackedRole hand)
     {
         if (BasisDeviceManagement.Instance == null) return false;
@@ -2102,6 +2172,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         }
         markerTurns = QuarterTurns;
 
+        ReadFlyFast();
         ReadOperatorInput(deltaTime, out Vector3 move, out float yaw, out float pitch);
         MoveCameraModifiers(deltaTime, move, yaw, pitch);
     }
@@ -2162,8 +2233,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
                 return HandleHandFlyMovementInput(out movement, out speedMultiplier);
             }
 
-            bool hasMove = TryGetFlyMoveInput(out BasisInputState moveState);
-            Vector2 stick = hasMove ? moveState.Primary2DAxisDeadZoned : Vector2.zero;
+            Vector2 stick = TryGetFlyMoveInput(out BasisInputState moveState) ? moveState.Primary2DAxisDeadZoned : Vector2.zero;
 
             Vector3 planar = new Vector3(stick.x * SidewaysSign, 0f, stick.y);
             if (planar.magnitude > 1f)
@@ -2178,7 +2248,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
             if (movement.magnitude < 0.01f)
                 return false;
 
-            speedMultiplier = hasMove && moveState.GripButton ? flyFastMultiplier : 1f;
+            speedMultiplier = flyFast ? flyFastMultiplier : 1f;
             return true;
         }
         else
@@ -2243,8 +2313,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         if (movement.magnitude < 0.01f)
             return false;
 
-        speedMultiplier = TryGetFlyMoveInput(out BasisInputState moveState) && moveState.GripButton
-            ? flyFastMultiplier : 1f;
+        speedMultiplier = flyFast ? flyFastMultiplier : 1f;
         return true;
     }
 
@@ -2729,6 +2798,7 @@ public abstract partial class BasisHandHeldCameraInteractable : BasisPickupInter
         OnInteractStartEvent.RemoveListener(OnInteractDesktopTweak);
         BasisLocalPlayer.OnPlayersHeightChangedNextFrame -= OnHeightChanged;
         BasisLocalPlayer.OnTeleportEvent -= OnLocalPlayerTeleported;
+        BasisHeightDriver.OnDeviceScaleChanged -= OnDeviceScaleChanged;
 
         BasisLocalPlayer.AfterSimulateOnRender.RemoveAction(202, UpdateCamera);
 

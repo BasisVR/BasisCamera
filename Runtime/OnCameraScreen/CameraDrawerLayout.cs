@@ -42,10 +42,11 @@ namespace Basis.HandheldCameraSystem
                 return ArrangeUpright(cells, count);
             }
             int sliders = 0, everySlider = 0, reset = -1;
-            bool wide = false;
+            bool wide = false, rows = false;
             for (int i = 0; i < count; i++)
             {
                 ref var cell = ref cells[i];
+                rows |= cell.InRows;
                 if (cell.Kind == Kind.Slider)
                 {
                     everySlider++;
@@ -58,7 +59,7 @@ namespace Basis.HandheldCameraSystem
                 }
             }
 
-            if (everySlider == 0)
+            if (everySlider == 0 && !rows)
             {
                 return PlaceBeside(cells, count);
             }

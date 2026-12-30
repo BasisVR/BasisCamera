@@ -19,6 +19,10 @@ namespace Basis.Cinematics
 
         private static List<BasisCameraOwnPreset> _presets;
 
+        /// <summary>Goes up whenever one is stored or taken off.</summary>
+        public static int Version => _version;
+        private static int _version;
+
         /// <summary>By name.</summary>
         public static IReadOnlyList<BasisCameraOwnPreset> Presets
         {
@@ -71,6 +75,7 @@ namespace Basis.Cinematics
                 return false;
             }
 
+            _version++;
             _presets.Remove(former);
             _presets.Add(preset);
             Sort();
@@ -121,6 +126,7 @@ namespace Basis.Cinematics
                 error = "camera.ownPreset.error.file";
                 return false;
             }
+            _version++;
             _presets.Remove(preset);
             return true;
         }
@@ -129,7 +135,11 @@ namespace Basis.Cinematics
         public static void SetAside(BasisCameraOwnPreset preset)
         {
             EnsureLoaded();
-            if (_presets.Remove(preset)) SetAside(preset.file);
+            if (_presets.Remove(preset))
+            {
+                _version++;
+                SetAside(preset.file);
+            }
         }
 
         private static void SetAside(string file)

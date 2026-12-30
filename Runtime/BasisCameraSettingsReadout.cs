@@ -241,6 +241,7 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.smoothDrag.rotation", Number(settings.smoothDragRotationDamping) + " s");
         Row("camera.smoothDrag.leash", Number(settings.smoothDragMaxDistance) + " m");
         Row("camera.resize", OnOff(settings.resizeWithGesture));
+        Row("camera.followPlaySpace", OnOff(settings.followPlaySpace));
         int fadeAfter = BasisCameraTimes.SanitizeFadeAfter(settings.buttonFadeAfter);
         Row("camera.fadeButtons", BasisCameraTimes.Label(fadeAfter, "ui.option.off"));
         if (fadeAfter != BasisCameraTimes.Never)
@@ -318,6 +319,8 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.moveStyle", StyleLabel(stack.follow.moveStyle));
         Row("camera.freeDistance", Number(stack.follow.freeDistance) + " m");
         Row("camera.rigWeightBounce", Number(stack.follow.bounce * 100f) + "%");
+        Row("camera.keepOut", BasisLocalization.Get(Basis.Cinematics.BasisCameraFollowSliders.KeepOuts[(int)stack.follow.keepOut]));
+        Row("camera.keepOutDistance", Number(stack.follow.keepOutDistance) + " m");
         Row("camera.turnStyle", StyleLabel(stack.turn.style));
         Row("camera.freeAngle", Number(stack.turn.freeAngle) + " °");
         Row("camera.maxTurnSpeed", stack.turn.maxSpeed > 0f ? Number(stack.turn.maxSpeed) + " °/s" : OnOff(false));

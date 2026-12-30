@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.10] - 2026-12-30
+
+- Presets have their own button at the top of the bar on the left. Save New asks for a name.
+- One of your own presets can be removed with a middle click or a thumbstick click, after a question.
+- New keep-out zone on the Limits page: a capsule or a sphere around the followed person that the camera stays out of. Off by default.
+- New Follow Play Space switch, on by default: the camera comes along when you move with the thumbstick.
+- Your own camera puck can be held with both hands.
+- The separate Look choice is gone from the Effects page, the looks are among the presets.
+- Needs the current Basis developer branch.
+
 ## [0.0.8] - 2026-12-30
 
 - Camera presets can be shared with other players.

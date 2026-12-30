@@ -5,7 +5,7 @@ using Basis.BasisUI;
 namespace Basis.HandheldCameraSystem
 {
     /// <summary>
-    /// The look of the picture, the effects that can be mixed into it, and how the camera behaves. One choice says which few of the effects are shown,
+    /// The effects that can be mixed into the picture, and how the camera behaves. One choice says which few of the effects are shown,
     /// and the same four sliders show them all.
     /// </summary>
     internal sealed class EffectsDrawer : CameraDrawerPage
@@ -42,7 +42,6 @@ namespace Basis.HandheldCameraSystem
         }
 
         private readonly BasisHandHeldCamera _camera;
-        private readonly CameraEffectTexts.Looks _looks = new CameraEffectTexts.Looks();
         private readonly List<Page> _pages = new List<Page>();
         private readonly SliderField[] _fields = new SliderField[Sliders];
         private readonly Shown[] _shown = new Shown[Sliders];
@@ -55,7 +54,6 @@ namespace Basis.HandheldCameraSystem
         {
             AddPages();
             content.UseRows();
-            content.AddChoice(CameraEffectTexts.LookKey, () => _looks.Count, _looks.NameOf, () => _looks.IndexOf(_camera), at => _camera.SetLook(_looks.IdOf(at)), standard: () => 0);
             string[] behaviours = CameraEffectTexts.Texts(CameraEffectTexts.BehaviourKeys);
             content.AddChoice(CameraEffectTexts.BehaviourKey, () => behaviours.Length, at => behaviours[at], () => (int)_camera.Body, at => _camera.SetBehaviour((BasisCameraBodyKind)at), standard: () => 0, missing: at => _camera.CaptureMode.IsBusy(_camera) ? behaviours[at] : null);
             content.AddChoice("camera.sliders", () => _pages.Count, at => _pages[at].name, () => _page, at => _page = at);

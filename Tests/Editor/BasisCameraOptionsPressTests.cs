@@ -48,6 +48,20 @@ namespace Basis.Tests.Camera
         }
 
         [Test]
+        public void AQuestion_IsAboutWhatTheControlStandsForAndNeverAReset()
+        {
+            string preset = null;
+            bool removed = false;
+            ControlDefault question = ControlDefault.Question("camera.userMode.remove", () => preset, "library.remove", () => removed = true);
+            Assert.That(question.Named(), Is.Null, "a button without a preset of the player's asks nothing");
+            preset = "Evening";
+            Assert.That(question.Named(), Is.EqualTo("Evening"));
+            Assert.That((question.Accept, removed), Is.EqualTo(("library.remove", false)));
+            question.Reset();
+            Assert.That(removed, Is.True);
+        }
+
+        [Test]
         public void ADefault_IsOnlyOfferedWhileTheValueIsOffIt()
         {
             float value = 0.8f;

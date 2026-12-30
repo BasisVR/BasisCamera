@@ -5,24 +5,22 @@ using UnityEngine;
 namespace Basis.BasisUI.HandHeldCamera
 {
     /// <summary>
-    /// The look and what goes with it, as on the camera's Effects drawer. The single effects have sections of their own further down, with everything
-    /// that shapes them; this has what those do not: the look, its strength, the print, and the effects of other packages.
+    /// What goes with the look, as on the camera's Effects drawer. The single effects have sections of their own further down, with everything
+    /// that shapes them; this has what those do not: the strength of the look, the print, and the effects of other packages.
     /// </summary>
     public partial class BasisHandHeldCameraPanelProvider
     {
-        private const string CustomLookEntry = "custom";
         /// <summary>Ticks without a move of the look's strength before the other rows are read again.</summary>
         private const int LookSettleTicks = 10;
 
         private PanelSectionToggle _effectsSection;
         private PanelElementDescriptor _effectsGroup;
-        private PanelDropdown _behaviourDropdown, _lookDropdown, _stampDropdown, _borderDropdown, _fogUseDropdown, _motionBlurUseDropdown;
+        private PanelDropdown _behaviourDropdown, _stampDropdown, _borderDropdown, _fogUseDropdown, _motionBlurUseDropdown;
         private PanelSlider _lookStrengthSlider;
         private readonly List<(CameraEffect Effect, PanelSlider Slider, PanelDropdown Dropdown)> _addedEffectRows = new List<(CameraEffect, PanelSlider, PanelDropdown)>();
         private readonly List<float> _lastAddedEffects = new List<float>();
-        private readonly List<string> _lookEntries = new List<string>(), _lookLabels = new List<string>();
-        private CameraEffectTexts.Looks _looks;
-        private int _lastLook = -1, _lastBehaviour = -1, _lastStamp = -1, _lastBorder = -1, _lastFogUse = -1, _lookMovesSeen, _lookSettle;
+        private bool? _strengthShown;
+        private int _lastBehaviour = -1, _lastStamp = -1, _lastBorder = -1, _lastFogUse = -1, _lookMovesSeen, _lookSettle;
         private float _lastLookStrength = float.NaN, _lastMotionBlur = float.NaN;
 
         private void BuildBehaviourRow(RectTransform content)
@@ -44,13 +42,6 @@ namespace Basis.BasisUI.HandHeldCamera
 
         private void BuildEffectsRows(RectTransform content)
         {
-            _looks = new CameraEffectTexts.Looks();
-            _lookDropdown = PanelDropdown.CreateNewEntry(content);
-            _lookDropdown.Descriptor.SetTitle(BasisLocalization.Get(CameraEffectTexts.LookKey));
-            _lookDropdown.Descriptor.SetTooltip(BasisLocalization.Get(CameraEffectTexts.LookKey + ".description"));
-            NameLooks(0);
-            _lookDropdown.OnValueChanged = _ => OnLookPicked();
-
             _lookStrengthSlider = PanelSlider.CreateNew(content);
             _lookStrengthSlider.SetSliderSettings(PanelSlider.SliderSettings.Percentage(BasisLocalization.Get(CameraEffectTexts.StrengthKey)));
             _lookStrengthSlider.Descriptor.SetTooltip(BasisLocalization.Get(CameraEffectTexts.StrengthKey + ".description"));
@@ -109,41 +100,6 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastAddedEffects.Add(float.NaN);
         }
 
-        /// <summary>The camera's look goes by its own name while it is as it comes, and by the same name with a mark after something in it was changed.</summary>
-        private void NameLooks(int shown)
-        {
-            _lookEntries.Clear();
-            _lookLabels.Clear();
-            for (int Index = 0; Index < _looks.Count; Index++)
-            {
-                _lookEntries.Add(Index == 0 ? CameraEffectTexts.NoneKey : _looks.IdOf(Index));
-                _lookLabels.Add(_looks.NameOf(Index > 0 && shown == Index + _looks.Count ? shown : Index));
-            }
-            if (shown == _looks.Count)
-            {
-                _lookEntries.Add(CustomLookEntry);
-                _lookLabels.Add(_looks.NameOf(shown));
-            }
-            _lookDropdown.AssignEntries(new List<string>(_lookEntries), new List<string>(_lookLabels));
-            _lookDropdown.SetResetDefault(CameraEffectTexts.NoneKey);
-        }
-
-        private void OnLookPicked()
-        {
-            if (_activeCamera == null || _lookDropdown == null)
-            {
-                return;
-            }
-            int index = _lookDropdown.Index;
-            if (index < 0 || index >= _looks.Count)
-            {
-                _lastLook = -1;
-                return;
-            }
-            _activeCamera.SetLook(_looks.IdOf(index));
-            ApplyActiveCameraToControls();
-        }
-
         private void AssignEffectsResetDefaults()
         {
             _lookStrengthSlider?.SetResetDefault(100f);
@@ -187,11 +143,11 @@ namespace Basis.BasisUI.HandHeldCamera
             {
                 ApplyActiveCameraToControls();
             }
-            if (_lookDropdown == null || !_lookDropdown.gameObject.activeInHierarchy)
+            if (_stampDropdown == null || !_stampDropdown.gameObject.activeInHierarchy)
             {
                 return;
             }
-            SyncLookName();
+            SyncStrengthRow();
             SyncSlider(_lookStrengthSlider, _activeCamera.LookStrength * 100f, ref _lastLookStrength);
             SyncChoice(_stampDropdown, (int)_activeCamera.PhotoStamp, ref _lastStamp, CameraEffectTexts.StampKeys);
             SyncChoice(_borderDropdown, (int)_activeCamera.PhotoBorder, ref _lastBorder, CameraEffectTexts.BorderKeys);
@@ -208,23 +164,16 @@ namespace Basis.BasisUI.HandHeldCamera
                 dropdown?.SetValueWithoutNotify(effect.Options == null ? string.Empty : effect.Options[(int)value]);
             }
         }
-        private void SyncLookName()
+        /// <summary>Only a camera with a look has a strength of it.</summary>
+        private void SyncStrengthRow()
         {
-            int look = _looks.IndexOf(_activeCamera);
-            if (_lastLook == look || (_lookDropdown.DropdownComponent != null && _lookDropdown.DropdownComponent.IsExpanded))
+            if (_strengthShown == _activeCamera.HasLook || _lookStrengthSlider == null)
             {
                 return;
             }
-            _lastLook = look;
-            NameLooks(look);
-            int entry = look == _looks.Count ? _looks.Count : look % _looks.Count;
-            _lookDropdown.SetValueWithoutNotify(_lookEntries[entry]);
-            bool hasLook = _activeCamera.HasLook;
-            if (_lookStrengthSlider != null && _lookStrengthSlider.gameObject.activeSelf != hasLook)
-            {
-                _lookStrengthSlider.gameObject.SetActive(hasLook);
-                RebuildEffectsLayout();
-            }
+            _strengthShown = _activeCamera.HasLook;
+            _lookStrengthSlider.gameObject.SetActive(_activeCamera.HasLook);
+            RebuildEffectsLayout();
         }
         private void BuildMotionBlurUseRow(RectTransform content)
         {
@@ -290,7 +239,8 @@ namespace Basis.BasisUI.HandHeldCamera
 
         private void ForgetShownEffects()
         {
-            _lastLook = _lastBehaviour = _lastStamp = _lastBorder = _lastFogUse = -1;
+            _strengthShown = null;
+            _lastBehaviour = _lastStamp = _lastBorder = _lastFogUse = -1;
             _lastLookStrength = float.NaN;
             for (int Index = 0; Index < _lastAddedEffects.Count; Index++)
             {
@@ -308,7 +258,7 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             _effectsSection = null;
             _effectsGroup = null;
-            _behaviourDropdown = _lookDropdown = _stampDropdown = _borderDropdown = _fogUseDropdown = _motionBlurUseDropdown = null;
+            _behaviourDropdown = _stampDropdown = _borderDropdown = _fogUseDropdown = _motionBlurUseDropdown = null;
             _lookStrengthSlider = null;
             _addedEffectRows.Clear();
             _lastAddedEffects.Clear();

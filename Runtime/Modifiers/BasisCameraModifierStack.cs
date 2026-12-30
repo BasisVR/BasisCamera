@@ -169,6 +169,7 @@ namespace Basis.Cinematics
         /// </summary>
         public const float MinFaceSmoothing = 0f, MaxFaceSmoothing = 5f, MinFaceDeadZone = 0f, MaxFaceDeadZone = 90f, MinFaceDelay = 0f, MaxFaceDelay = 5f, MaxOrbitSpeed = 90f;
         public const float MinTalkerHold = 1f, MaxTalkerHold = 10f;
+        public const float MinKeepOutDistance = 0.2f, MaxKeepOutDistance = 5f;
         public const float MaxFreeDistance = 2f, MaxFreeAngle = 45f, MaxTurnSpeed = 360f;
 
         public void Sanitize()
@@ -285,6 +286,12 @@ namespace Basis.Cinematics
             follow.moveStyle = Known(follow.moveStyle);
             follow.freeDistance = Within(follow.freeDistance, MaxFreeDistance);
             follow.bounce = Within(follow.bounce, 1f);
+            if (!Enum.IsDefined(typeof(BasisCameraKeepOut), follow.keepOut))
+            {
+                follow.keepOut = BasisCameraKeepOut.Off;
+            }
+            // Files from before it have a 0.
+            follow.keepOutDistance = follow.keepOutDistance > 0f ? Mathf.Clamp(follow.keepOutDistance, MinKeepOutDistance, MaxKeepOutDistance) : BasisCameraFollowSettings.Default.keepOutDistance;
             turn.style = Known(turn.style);
             turn.freeAngle = Within(turn.freeAngle, MaxFreeAngle);
             turn.maxSpeed = Within(turn.maxSpeed, MaxTurnSpeed);
@@ -526,6 +533,7 @@ namespace Basis.Cinematics
                Near(a.faceDeadZone, b.faceDeadZone) && Near(a.faceDelay, b.faceDelay) &&
                Near(a.distanceChange, b.distanceChange) &&
                a.moveStyle == b.moveStyle && Near(a.freeDistance, b.freeDistance) && Near(a.bounce, b.bounce) &&
+               a.keepOut == b.keepOut && Near(a.keepOutDistance, b.keepOutDistance) &&
                Near(a.direction, b.direction) && Near(a.orbitSpeed, b.orbitSpeed);
 
         private static bool MatchesTurn(in BasisCameraTurnSettings a, in BasisCameraTurnSettings b)

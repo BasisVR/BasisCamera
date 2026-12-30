@@ -284,6 +284,12 @@ namespace Basis.BasisUI.HandHeldCamera
                 ApplyActiveCameraToControls();
             }
 
+            // One can be saved on the camera too.
+            if (_ownPresetsSeen != Basis.Cinematics.BasisCameraOwnPresets.Version)
+            {
+                RebuildOwnPresetList();
+            }
+
             bool changed = _activeCamera.RefreshCameraMode();
 
             if (!ReadoutIsShown)

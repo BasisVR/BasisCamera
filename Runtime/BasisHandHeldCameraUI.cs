@@ -931,6 +931,7 @@ public partial class BasisHandHeldCameraUI
             vrHandFlyTurnReach = HHC != null ? HHC.vrHandFlyTurnReach : baseline.vrHandFlyTurnReach,
             vrHandFlyTurnSensitivity = HHC != null ? HHC.vrHandFlyTurnSensitivity : baseline.vrHandFlyTurnSensitivity,
             resizeWithGesture = HHC != null ? HHC.ResizeWithGesture : baseline.resizeWithGesture,
+            followPlaySpace = HHC != null ? HHC.followPlaySpace : baseline.followPlaySpace,
             printPhoto = HHC != null && HHC.printPhotoEnabled,
             gifDurationSeconds = HHC != null ? HHC.GifDurationSeconds : baseline.gifDurationSeconds,
             gifFrameRate = HHC != null ? HHC.GifFrameRate : baseline.gifFrameRate,
@@ -1612,6 +1613,7 @@ public partial class BasisHandHeldCameraUI
         HHC.SetHandFlyTurnReach(settings.vrHandFlyTurnReach);
         HHC.SetHandFlyTurnSensitivity(settings.vrHandFlyTurnSensitivity);
         HHC.SetResizeWithGesture(settings.resizeWithGesture);
+        HHC.followPlaySpace = settings.followPlaySpace;
         HHC.printPhotoEnabled = settings.printPhoto;
 
         // Through the setters, not the fields: a settings file is text on disk, and these

@@ -130,6 +130,22 @@ namespace Basis.Tests.Camera
             NothingOverlapsOrSticksOut(cells, width, height);
         }
 
+        /// <summary>The presets: twelve buttons that fill rows and one below them, without any slider.</summary>
+        [Test]
+        public void WithoutSliders_ButtonsInRowsStillStandInTwoColumns()
+        {
+            var cells = Drawer(1, 13, 0, 0, false);
+            for (int i = 0; i < cells.Length; i++)
+            {
+                cells[i].InRows = true;
+            }
+            cells[12].NewRow = true;
+            var (width, height) = CameraDrawerLayout.Arrange(cells, cells.Length);
+            Assert.That((width, height), Is.EqualTo((476f, 684f)));
+            Assert.That((cells[12].X, cells[12].Y), Is.EqualTo((118f, 642f)));
+            NothingOverlapsOrSticksOut(cells, width, height);
+        }
+
         [Test]
         public void SlidersThatDoNotFitBelowStandBeside()
         {

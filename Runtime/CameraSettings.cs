@@ -569,6 +569,8 @@ public partial class BasisHandHeldCameraUI
         public float vrHandFlyTurnReach;
         public float vrHandFlyTurnSensitivity;
         public bool resizeWithGesture;
+        /// <summary>On in files from before it.</summary>
+        public bool followPlaySpace = true;
 
         // GIF recording. Every default is set in the constructor, so an older file that lacks
         // them loads the intended values without a migration.

@@ -294,9 +294,12 @@ namespace Basis.Tests.Camera
         public void Presets_ApplyAndShowWhichOneIsOn()
         {
             _screen.Tick(0.1f);
+            FocusableButton[] rail = _screen.transform.Find("Left Side/Settings Rail").GetComponentsInChildren<FocusableButton>();
+            Assert.That(rail[0].TooltipText, Is.EqualTo(BasisLocalization.Get("camera.modePreset")), "it stands above the zoom");
             FocusableButton[] presets = OpenDrawer("camera.modePreset").GetComponentsInChildren<FocusableButton>();
-            Assert.That(presets.Length, Is.EqualTo(BasisCameraModes.Ordered.Length - 1));
-            for (int Index = 0; Index < presets.Length; Index++)
+            int builtIn = BasisCameraModes.Ordered.Length - 1;
+            Assert.That(presets.Length, Is.GreaterThan(builtIn), "the presets and the button that saves one");
+            for (int Index = 0; Index < builtIn; Index++)
             {
                 presets[Index].onClick.Invoke();
                 Assert.That(_camera.CameraMode, Is.EqualTo(BasisCameraModes.Ordered[Index]));

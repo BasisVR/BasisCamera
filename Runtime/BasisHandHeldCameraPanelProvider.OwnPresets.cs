@@ -14,7 +14,7 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelElementDescriptor _ownPresetGroup, _ownPresetStatus;
         private PanelTextField _ownPresetName;
         private PanelButton _ownPresetSave;
-        private int _ownPresetFirstRow = -1;
+        private int _ownPresetFirstRow = -1, _ownPresetsSeen;
 
         private void BuildOwnPresetSection(RectTransform parent)
         {
@@ -63,6 +63,7 @@ namespace Basis.BasisUI.HandHeldCamera
 
         private void BuildOwnPresetList(RectTransform content)
         {
+            _ownPresetsSeen = BasisCameraOwnPresets.Version;
             IReadOnlyList<BasisCameraOwnPreset> presets = BasisCameraOwnPresets.Presets;
             for (int Index = 0; Index < presets.Count; Index++)
             {

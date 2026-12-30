@@ -66,6 +66,8 @@ namespace Basis.Cinematics
         public readonly IReadOnlyList<string> OptionKeys;
         public readonly Func<BasisCameraModifierStack, int> Get;
         public readonly Action<BasisCameraModifierStack, int> Set;
+        /// <summary>The one page of sliders the drawer shows it with, or none it hides it on. A page can swap one choice for another this way.</summary>
+        internal BasisCameraSliderPage? OnlyWith, NotWith;
         private readonly Func<BasisCameraModifierStack, bool> _isFor;
 
         internal BasisCameraFollowChoice(string labelKey, IReadOnlyList<string> optionKeys, Func<BasisCameraModifierStack, bool> isFor, Func<BasisCameraModifierStack, int> get, Action<BasisCameraModifierStack, int> set)
@@ -110,6 +112,7 @@ namespace Basis.Cinematics
         /// <summary>The styles as they are offered, the usual one first.</summary>
         internal static readonly BasisCameraMoveStyle[] Styles = { BasisCameraMoveStyle.Smooth, BasisCameraMoveStyle.Steady, BasisCameraMoveStyle.Weighted, BasisCameraMoveStyle.Simple };
         internal static readonly string[] StyleKeys = { "camera.moveStyle.smooth", "camera.moveStyle.steady", "camera.moveStyle.weighted", "camera.moveStyle.simple" };
+        internal static readonly string[] KeepOuts = { "ui.option.off", "camera.keepOut.capsule", "camera.keepOut.sphere" };
         internal static int IndexOf(BasisCameraMoveStyle style) => Mathf.Max(0, Array.IndexOf(Styles, style));
         private static readonly string[] DollyModes = { "camera.dollyMode.manual", "camera.dollyMode.followSubject", "camera.dollyMode.play" };
         private static readonly string[] DollySyncs = { "camera.dollySync.local", "camera.dollySync.networked", "camera.dollySync.locked" };
@@ -136,7 +139,7 @@ namespace Basis.Cinematics
         private static bool Weighs(BasisCameraModifierStack s) => s.HasEffect(BasisCameraEffectModifier.RigWeight) && !s.TurnsWithWeight;
 
         /// <summary>An effect of the Movement tab, as a switch.</summary>
-        private static BasisCameraFollowChoice Effect(BasisCameraEffectModifier effect, Func<BasisCameraModifierStack, bool> isFor)
+        private static BasisCameraFollowChoice Effect(BasisCameraEffectModifier effect, Func<BasisCameraModifierStack, bool> isFor, BasisCameraSliderPage? notWith = null)
             => new BasisCameraFollowChoice(BasisCameraModifiers.NameKey(effect), null, isFor, s => s.HasEffect(effect) ? 1 : 0, (s, v) =>
             {
                 if (v != 0)
@@ -147,7 +150,7 @@ namespace Basis.Cinematics
                 {
                     s.RemoveEffect(effect);
                 }
-            });
+            }) { NotWith = notWith };
 
         // What settles or leads the subject does so for the place and the aim at once, so it is offered once.
         private static BasisCameraFollowSlider[] SubjectSliders(Func<BasisCameraModifierStack, bool> isFor) => new[]
@@ -203,6 +206,8 @@ namespace Basis.Cinematics
 
             new BasisCameraFollowSlider("camera.lateralTrackingX", BasisCameraSliderPage.Limits, 0f, 1f, 0.05f, Follows, s => s.follow.lateralTracking, (s, v) => s.follow.lateralTracking = v),
             new BasisCameraFollowSlider("camera.teleportDistance", BasisCameraSliderPage.Limits, 1f, 40f, 0.5f, Places, s => s.follow.teleportDistance, (s, v) => s.follow.teleportDistance = v),
+            new BasisCameraFollowSlider("camera.keepOutDistance", BasisCameraSliderPage.Limits, BasisCameraModifierStack.MinKeepOutDistance, BasisCameraModifierStack.MaxKeepOutDistance, 0.1f, Follows,
+                s => s.follow.keepOutDistance, (s, v) => s.follow.keepOutDistance = v, s => s.follow.keepOut != BasisCameraKeepOut.Off),
             TalkerHold(BasisCameraSliderPage.Limits, OnlyMovesToGroup),
 
             new BasisCameraFollowSlider("camera.freeDistance", BasisCameraSliderPage.Style, 0f, BasisCameraModifierStack.MaxFreeDistance, 0.05f, Follows, s => s.follow.freeDistance, (s, v) => s.follow.freeDistance = v, s => s.follow.moveStyle == BasisCameraMoveStyle.Steady),
@@ -215,7 +220,9 @@ namespace Basis.Cinematics
             GroupLook(OnlyMovesToGroup),
             new BasisCameraFollowChoice("camera.moveStyle", StyleKeys, Follows, s => IndexOf(s.follow.moveStyle), (s, v) => s.follow.moveStyle = Styles[v]),
             Effect(BasisCameraEffectModifier.SteadySubject, Moves),
-            Effect(BasisCameraEffectModifier.LookAhead, Moves),
+            // One row more and the sliders no longer fit under the buttons, so these two share a place.
+            Effect(BasisCameraEffectModifier.LookAhead, Moves, BasisCameraSliderPage.Limits),
+            new BasisCameraFollowChoice("camera.keepOut", KeepOuts, Follows, s => (int)s.follow.keepOut, (s, v) => s.follow.keepOut = (BasisCameraKeepOut)v) { OnlyWith = BasisCameraSliderPage.Limits },
             new BasisCameraFollowChoice("camera.dollyMode", DollyModes, OnTrack, s => (int)s.dolly.mode, SetDollyMode),
             new BasisCameraFollowChoice("camera.dollyEaseIn", Eases, s => OnTrack(s) && Plays(s), s => (int)s.dolly.easeIn, (s, v) => s.dolly.easeIn = (BasisCameraEase)v),
             new BasisCameraFollowChoice("camera.dollyEaseOut", Eases, s => OnTrack(s) && Plays(s), s => (int)s.dolly.easeOut, (s, v) => s.dolly.easeOut = (BasisCameraEase)v),

@@ -122,6 +122,15 @@ namespace Basis.Cinematics
                     state.HasOcclusionDistance = false;
                 }
 
+                if (stack.follow.keepOut != BasisCameraKeepOut.Off && stack.positionModifier == BasisCameraPositionModifier.FollowSubject && subject.Valid)
+                {
+                    state.Position = StayOut(stack, state, subject, scale, cut ? float.PositiveInfinity : deltaTime);
+                }
+                else
+                {
+                    state.IsKeptOut = false;
+                }
+
                 // After occlusion, which moves the camera along the sight line and so has a path of its
                 // own that wants sweeping.
                 if (stack.HasEffect(BasisCameraEffectModifier.AvoidCollision))
@@ -560,6 +569,68 @@ namespace Basis.Cinematics
             correction *= state.SteadyShare;
             anchor += correction;
             lookPoint += correction;
+        }
+
+        /// <summary>Metres at default scale from the feet of a person to their eyes.</summary>
+        private const float KeepOutHeight = 1.6f;
+        /// <summary>Metres at default scale above the feet the zone does not push the camera below.</summary>
+        private const float KeepOutFloor = 0.1f;
+        /// <summary>Degrees per second the camera goes round the zone when its place has crossed to the other side.</summary>
+        private const float KeepOutTurnSpeed = 240f;
+
+        /// <summary>
+        /// Where the camera stands with the zone round the subject left free: on its edge while its place is inside. A place that
+        /// goes through the middle has its way out on the other side at once, so the camera goes round there instead of jumping.
+        /// </summary>
+        private static Vector3 StayOut(BasisCameraModifierStack stack, BasisCameraModifierState state, in BasisCameraSubject subject, float scale, float deltaTime)
+        {
+            Vector3 place = state.Position;
+            float radius = stack.follow.keepOutDistance * scale;
+
+            Vector3 center = subject.AnchorPos;
+            if (stack.subject.modifier != BasisCameraSubjectModifier.FixedPoint)
+            {
+                float height = KeepOutHeight * scale;
+                center = subject.GroundPos;
+                center.y += stack.follow.keepOut == BasisCameraKeepOut.Capsule ? Mathf.Clamp(place.y - center.y, 0f, height) : height * 0.5f;
+            }
+
+            Vector3 away = place - center;
+            float distance = away.magnitude;
+            if (distance >= radius && !state.IsKeptOut)
+            {
+                return place;
+            }
+
+            float flat = new Vector2(away.x, away.z).magnitude;
+            Vector3 side = subject.Yaw * Vector3.forward;
+            float yaw = flat > 1e-3f ? Mathf.Atan2(away.x, away.z) * Mathf.Rad2Deg
+                : state.IsKeptOut ? state.KeepOutYaw : Mathf.Atan2(side.x, side.z) * Mathf.Rad2Deg;
+            float pitch = distance > 1e-3f ? Mathf.Atan2(away.y, flat) * Mathf.Rad2Deg : 0f;
+
+            bool arrived = true;
+            if (state.IsKeptOut)
+            {
+                float most = KeepOutTurnSpeed * deltaTime;
+                float yawLeft = Mathf.DeltaAngle(state.KeepOutYaw, yaw), pitchLeft = pitch - state.KeepOutPitch;
+                arrived = Mathf.Abs(yawLeft) <= most && Mathf.Abs(pitchLeft) <= most;
+                yaw = state.KeepOutYaw + Mathf.Clamp(yawLeft, -most, most);
+                pitch = state.KeepOutPitch + Mathf.Clamp(pitchLeft, -most, most);
+            }
+            state.KeepOutYaw = BasisCameraDamping.NormalizeAngle(yaw);
+            state.KeepOutPitch = pitch;
+            state.IsKeptOut = distance < radius || !arrived;
+            if (!state.IsKeptOut)
+            {
+                return place;
+            }
+
+            float reach = Mathf.Max(distance, radius);
+            float up = Mathf.Sin(pitch * Mathf.Deg2Rad) * reach;
+            // Not into the ground: as low as the place itself at most, and further out for it.
+            up = Mathf.Max(up, Mathf.Min(place.y, subject.GroundPos.y + KeepOutFloor * scale) - center.y);
+            float outward = Mathf.Sqrt(Mathf.Max(0f, reach * reach - up * up));
+            return center + new Vector3(Mathf.Sin(yaw * Mathf.Deg2Rad) * outward, up, Mathf.Cos(yaw * Mathf.Deg2Rad) * outward);
         }
 
         /// <summary>

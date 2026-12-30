@@ -58,13 +58,14 @@ namespace Basis.HandheldCameraSystem
             content.AddChoice(Title, () => names.Length, at => at < 0 ? custom : names[at], () => IndexOf(modes, camera.FollowMode),
                 at => camera.SetFollowMode(modes[at]), standard: () => 0);
             AnchorChoice.Add(content, () => camera.FollowMode == BasisCameraFollowMode.Anchor);
-            FollowControls.AddChoices(content, BasisCameraFollowSliders.Position);
+            FollowControls controls = new FollowControls(camera, BasisCameraFollowSliders.Position);
+            controls.AddChoices(content);
             string track = BasisLocalization.Get("camera.placeWaypointHere"), play = BasisLocalization.Get("camera.dollyPlay"), restart = BasisLocalization.Get("camera.dollyRestart");
             bool OnTrack(bool withPoints) => camera.FollowMode == BasisCameraFollowMode.Dolly && camera.DollyWaypointCount > 0 == withPoints;
             content.AddWideButton(() => new FocusableButtonState { label = track }, () => camera.SpawnWaypointAtCamera(), null, () => OnTrack(false));
             content.AddWideButton(() => new FocusableButtonState { label = play, isFocused = camera.IsDollyPlaying }, () => camera.SetDollyPlaying(!camera.IsDollyPlaying), null, () => OnTrack(true) && camera.Modifiers.dolly.mode == BasisCameraDollyMode.Play);
             content.AddWideButton(() => new FocusableButtonState { label = restart }, camera.RestartDolly, null, () => OnTrack(true) && camera.Modifiers.dolly.mode == BasisCameraDollyMode.Play);
-            FollowControls.AddSliders(content, BasisCameraFollowSliders.Position);
+            controls.AddSliders(content);
         }
         private static int IndexOf(IReadOnlyList<BasisCameraFollowMode> modes, BasisCameraFollowMode? mode)
         {
@@ -100,8 +101,9 @@ namespace Basis.HandheldCameraSystem
             content.AddChoice(Title, () => Aims.Length, at => at < 0 ? custom : names[at], () => Array.IndexOf(Aims, camera.Modifiers.rotationModifier), at => camera.SetAim(Aims[at]), standard: () => 0,
                 missing: at => camera.CanUse(Aims[at]) ? null : point);
             AnchorChoice.Add(content, () => camera.Modifiers.rotationModifier == BasisCameraRotationModifier.LookAtAnchor);
-            FollowControls.AddChoices(content, BasisCameraFollowSliders.Rotation);
-            FollowControls.AddSliders(content, BasisCameraFollowSliders.Rotation);
+            FollowControls controls = new FollowControls(camera, BasisCameraFollowSliders.Rotation);
+            controls.AddChoices(content);
+            controls.AddSliders(content);
         }
     }
 
@@ -179,25 +181,27 @@ namespace Basis.HandheldCameraSystem
         };
 
         private readonly BasisHandHeldCamera _camera;
+        private readonly BasisCameraFollowSliders.Table _table;
         private readonly IReadOnlyList<BasisCameraFollowSlider> _sliders;
         private readonly bool[] _shown;
         private readonly List<BasisCameraSliderPage> _pages = new List<BasisCameraSliderPage>();
         private readonly string[] _names = Array.ConvertAll(PageKeys, BasisLocalization.Get);
         private BasisCameraSliderPage _wanted, _page;
 
-        private FollowControls(BasisHandHeldCamera camera, IReadOnlyList<BasisCameraFollowSlider> sliders)
+        public FollowControls(BasisHandHeldCamera camera, BasisCameraFollowSliders.Table table)
         {
             _camera = camera;
-            _sliders = sliders;
-            _shown = new bool[sliders.Count];
+            _table = table;
+            _sliders = table.Sliders;
+            _shown = new bool[_sliders.Count];
         }
 
-        public static void AddChoices(CameraDrawerContent content, BasisCameraFollowSliders.Table table)
+        public void AddChoices(CameraDrawerContent content)
         {
             BasisHandHeldCamera camera = content.Camera;
-            foreach (BasisCameraFollowChoice choice in table.Choices)
+            foreach (BasisCameraFollowChoice choice in _table.Choices)
             {
-                bool Shown() => choice.IsFor(camera.Modifiers);
+                bool Shown() => choice.IsFor(camera.Modifiers) && IsWithPage(choice);
                 if (choice.IsSwitch)
                 {
                     string title = BasisLocalization.Get(choice.LabelKey);
@@ -213,19 +217,28 @@ namespace Basis.HandheldCameraSystem
                 content.AddChoice(choice.LabelKey, () => names.Length, at => names[at], () => choice.Get(camera.Modifiers), at => camera.SetFollowChoice(choice, at), Shown, () => camera.FollowChoiceStandard(choice));
             }
         }
+        private bool IsWithPage(BasisCameraFollowChoice choice)
+        {
+            if (choice.OnlyWith == null && choice.NotWith == null)
+            {
+                return true;
+            }
+            bool any = Look() > 0;
+            return choice.OnlyWith != null ? any && choice.OnlyWith == _page : !any || choice.NotWith != _page;
+        }
         /// <summary>The sliders a few at a time, with a list of which, and the reset of the whole drawer.</summary>
-        public static void AddSliders(CameraDrawerContent content, BasisCameraFollowSliders.Table table)
+        public void AddSliders(CameraDrawerContent content)
         {
             BasisHandHeldCamera camera = content.Camera;
-            FollowControls controls = new FollowControls(camera, table.Sliders);
+            BasisCameraFollowSliders.Table table = _table;
             // Asked first, so that what it finds is there for the sliders after it.
-            content.AddChoice(PageKey, () => controls._pages.Count, at => controls._names[at < 0 ? 0 : (int)controls._pages[at]], () => controls._pages.IndexOf(controls._page), at => controls._wanted = controls._pages[at], () => controls.Look() > 1);
+            content.AddChoice(PageKey, () => _pages.Count, at => _names[at < 0 ? 0 : (int)_pages[at]], () => _pages.IndexOf(_page), at => _wanted = _pages[at], () => Look() > 1);
             for (int Index = 0; Index < table.Sliders.Count; Index++)
             {
                 int at = Index;
                 BasisCameraFollowSlider slider = table.Sliders[Index];
                 content.AddSlider(slider.LabelKey, slider.Min * slider.Scale, slider.Max * slider.Scale, slider.Step * slider.Scale, () => camera.FollowValue(slider),
-                    value => camera.SetFollowValue(slider, value), slider.Scale != 1f, () => controls._shown[at] && slider.Page == controls._page, () => camera.FollowStandard(table, slider));
+                    value => camera.SetFollowValue(slider, value), slider.Scale != 1f, () => _shown[at] && slider.Page == _page, () => camera.FollowStandard(table, slider));
             }
             content.AddReset(() => camera.FollowValuesChanged(table), () => camera.ResetFollowValues(table));
         }

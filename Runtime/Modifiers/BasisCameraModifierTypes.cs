@@ -47,6 +47,16 @@ namespace Basis.Cinematics
         Playspace = 3,
     }
 
+    /// <summary>The space round the subject the camera stays out of, whatever its place would be.</summary>
+    public enum BasisCameraKeepOut
+    {
+        Off = 0,
+        /// <summary>The same distance from the whole height of a person.</summary>
+        Capsule = 1,
+        /// <summary>The distance from their middle.</summary>
+        Sphere = 2,
+    }
+
     public enum BasisCameraAimPoint
     {
         /// <summary>What was the default, and is still in saved files: read as <see cref="Head"/>.</summary>

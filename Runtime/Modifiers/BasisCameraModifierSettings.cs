@@ -82,6 +82,11 @@ namespace Basis.Cinematics
         [Tooltip("Weighted: how far past its place the camera may swing.")]
         [Range(0f, 1f)] public float bounce;
 
+        public BasisCameraKeepOut keepOut;
+
+        [Tooltip("Metres at default avatar scale the camera stays away from the subject while a keep-out zone is on.")]
+        public float keepOutDistance;
+
         public static BasisCameraFollowSettings Default => new BasisCameraFollowSettings
         {
             positionOffset = new Vector3(0f, 0f, 1.4f),
@@ -96,6 +101,7 @@ namespace Basis.Cinematics
             moveStyle = BasisCameraMoveStyle.Steady,
             freeDistance = 0.3f,
             bounce = 0.35f,
+            keepOutDistance = 1f,
         };
     }
 

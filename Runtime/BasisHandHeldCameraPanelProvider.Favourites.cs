@@ -34,6 +34,7 @@ namespace Basis.BasisUI.HandHeldCamera
             new CameraFavourite("camera.rightHandFlyRotate", c => c.vrRightHandFlyRotateEnabled, (c, v) => c.SetVRRightHandFlyRotateEnabled(v)),
             new CameraFavourite("camera.autoLevel", c => c.useAutoLeveling, (c, v) => c.useAutoLeveling = v),
             new CameraFavourite("camera.resize", c => c.ResizeWithGesture, (c, v) => c.SetResizeWithGesture(v)),
+            new CameraFavourite("camera.followPlaySpace", c => c.followPlaySpace, (c, v) => c.followPlaySpace = v),
             new CameraFavourite("camera.puckPreview", c => c.puckLookAtPreview, (c, v) => c.SetPuckLookAtPreview(v)),
             new CameraFavourite("camera.rollControl", c => c.cameraRollEnabled, (c, v) => c.SetCameraRollEnabled(v)),
             new CameraFavourite("camera.directToScreen", c => c.DirectToScreen, (c, v) => c.SetDirectToScreen(v)),

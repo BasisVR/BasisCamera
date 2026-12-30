@@ -89,6 +89,8 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelSlider _distanceChangeSlider;
         private PanelDropdown _moveStyleDropdown;
         private PanelSlider _freeDistanceSlider;
+        private PanelDropdown _keepOutDropdown;
+        private PanelSlider _keepOutSlider;
         private PanelSlider _moveBounceSlider;
         private PanelSlider _placeTeleportSlider;
         private PanelSlider _followLateralSlider;
@@ -594,11 +596,42 @@ namespace Basis.BasisUI.HandHeldCamera
                 _directionSlider?.SetValueWithoutNotify(Stack.Direction);
             };
 
+            BuildKeepOut(content);
+
             _positionAdvancedSection = PanelSectionToggle.CreateNewEntry(content);
             _positionAdvancedGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(
                 _positionAdvancedSection, content, BasisLocalization.Get("camera.modifier.advanced"), false);
             _positionAdvancedSection.Descriptor.SetTooltip(BasisLocalization.Get("camera.modifier.advanced.description"));
             DeferRows(_positionAdvancedSection, _positionAdvancedGroup, BuildPositionAdvancedRows);
+        }
+
+        private void BuildKeepOut(RectTransform content)
+        {
+            _keepOutDropdown = PanelDropdown.CreateNewEntry(content);
+            _keepOutDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.keepOut"));
+            _keepOutDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.keepOut.description"));
+            _keepOutDropdown.AssignLocalizedEntries(new List<string>(BasisCameraFollowSliders.KeepOuts), new List<string>(BasisCameraFollowSliders.KeepOuts));
+            _keepOutDropdown.OnValueChanged = _ =>
+            {
+                int index = _keepOutDropdown.Index;
+                if (Stack == null || index < 0 || index >= BasisCameraFollowSliders.KeepOuts.Length)
+                {
+                    return;
+                }
+                Stack.follow.keepOut = (BasisCameraKeepOut)index;
+                RefreshModifierVisibility();
+            };
+            _keepOutSlider = PanelSlider.CreateNew(content);
+            _keepOutSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(BasisLocalization.Get("camera.keepOutDistance"),
+                BasisCameraModifierStack.MinKeepOutDistance, BasisCameraModifierStack.MaxKeepOutDistance, false, 2, ValueDisplayMode.Meters));
+            _keepOutSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.keepOutDistance.description"));
+            _keepOutSlider.OnValueChanged = v =>
+            {
+                if (Stack != null)
+                {
+                    Stack.follow.keepOutDistance = v;
+                }
+            };
         }
 
         private void BuildPositionAdvancedRows(RectTransform content)
@@ -1952,6 +1985,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _moveStyleDropdown?.SetResetDefault(BasisCameraFollowSliders.StyleKeys[BasisCameraFollowSliders.IndexOf(stack.follow.moveStyle)]);
             _freeDistanceSlider?.SetResetDefault(stack.follow.freeDistance);
             _moveBounceSlider?.SetResetDefault(stack.follow.bounce * 100f);
+            _keepOutDropdown?.SetResetDefault(BasisCameraFollowSliders.KeepOuts[(int)stack.follow.keepOut]);
+            _keepOutSlider?.SetResetDefault(stack.follow.keepOutDistance);
             _turnStyleDropdown?.SetResetDefault(BasisCameraFollowSliders.StyleKeys[BasisCameraFollowSliders.IndexOf(stack.turn.style)]);
             _freeAngleSlider?.SetResetDefault(stack.turn.freeAngle);
             _turnBounceSlider?.SetResetDefault(stack.rigWeight.bounce * 100f);
@@ -2092,6 +2127,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _moveStyleDropdown?.SetValueWithoutNotify(BasisCameraFollowSliders.StyleKeys[BasisCameraFollowSliders.IndexOf(stack.follow.moveStyle)]);
             _freeDistanceSlider?.SetValueWithoutNotify(stack.follow.freeDistance);
             _moveBounceSlider?.SetValueWithoutNotify(stack.follow.bounce * 100f);
+            _keepOutDropdown?.SetValueWithoutNotify(BasisCameraFollowSliders.KeepOuts[(int)stack.follow.keepOut]);
+            _keepOutSlider?.SetValueWithoutNotify(stack.follow.keepOutDistance);
             _turnStyleDropdown?.SetValueWithoutNotify(BasisCameraFollowSliders.StyleKeys[BasisCameraFollowSliders.IndexOf(stack.turn.style)]);
             _freeAngleSlider?.SetValueWithoutNotify(stack.turn.freeAngle);
             _turnBounceSlider?.SetValueWithoutNotify(stack.rigWeight.bounce * 100f);
@@ -2259,6 +2296,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _moveStyleDropdown?.gameObject.SetActive(follow);
             _freeDistanceSlider?.gameObject.SetActive(follow && stack.follow.moveStyle == BasisCameraMoveStyle.Steady);
             _moveBounceSlider?.gameObject.SetActive(follow && stack.follow.moveStyle == BasisCameraMoveStyle.Weighted);
+            _keepOutDropdown?.gameObject.SetActive(follow);
+            _keepOutSlider?.gameObject.SetActive(follow && stack.follow.keepOut != BasisCameraKeepOut.Off);
             _placeTeleportSlider?.gameObject.SetActive(follow);
             _followLateralSlider?.gameObject.SetActive(follow);
             bool face = follow && stack.follow.bindingMode == BasisCameraBindingMode.FaceSubject;
@@ -2579,6 +2618,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _distanceChangeSlider = null;
             _moveStyleDropdown = null;
             _freeDistanceSlider = null;
+            _keepOutDropdown = null;
+            _keepOutSlider = null;
             _moveBounceSlider = null;
             _turnStyleDropdown = null;
             _freeAngleSlider = null;

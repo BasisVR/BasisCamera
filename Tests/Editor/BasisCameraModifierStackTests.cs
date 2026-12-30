@@ -201,6 +201,8 @@ namespace Basis.Tests.Camera
                 s => s.follow.moveStyle = BasisCameraMoveStyle.Simple,
                 s => s.follow.freeDistance += 0.5f,
                 s => s.follow.bounce = 0.1f,
+                s => s.follow.keepOut = BasisCameraKeepOut.Sphere,
+                s => s.follow.keepOutDistance += 0.5f,
                 s => s.turn.style = BasisCameraMoveStyle.Simple,
                 s => s.turn.freeAngle += 1f,
                 s => s.turn.maxSpeed += 10f,

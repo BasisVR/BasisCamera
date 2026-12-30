@@ -21,6 +21,8 @@ namespace Basis.HandheldCameraSystem
         /// <summary>Fills the drawer. Called once for each camera.</summary>
         public abstract void Build(CameraDrawerContent content);
         public virtual bool IsAvailable(BasisHandHeldCamera camera) => true;
+        /// <summary>Its tab stands above the zoom one.</summary>
+        internal virtual bool OnTop => false;
     }
 
     /// <summary>The drawers besides zoom, focus and exposure, the camera's own Effects, Layers, Position, Rotation, Who and Fly Speed among them. Cameras already open pick up changes on their next frame.</summary>
@@ -37,6 +39,7 @@ namespace Basis.HandheldCameraSystem
             registry.Add(new RotationDrawer());
             registry.Add(new WhoDrawer());
             registry.Add(new FlySpeedDrawer());
+            registry.Add(new PresetsDrawer());
         }
 
         internal static int Version => registry.Version;
@@ -176,6 +179,8 @@ namespace Basis.HandheldCameraSystem
         }
         /// <summary>From here on wide buttons fill rows, for a drawer whose buttons come and go.</summary>
         public void UseRows() => _rows = true;
+        /// <summary>Puts a wide button at the start of a row, whichever of the ones before it are shown.</summary>
+        internal void StartRow(FocusableButton button) => _parts.SetNewRow(button, true);
         /// <summary>A button that shows what is chosen and opens a list of everything there is. While the list is open it takes the place of the rest of the drawer.</summary>
         /// <param name="label">A localization key, or the text itself.</param>
         /// <param name="nameOf">The name of a choice. Called every frame, so hand back strings that are already made. Also asked about whatever <paramref name="now"/> gives.</param>

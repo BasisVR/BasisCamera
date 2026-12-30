@@ -10,7 +10,7 @@ namespace Basis.HandheldCameraSystem
     public class FocusableButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler
     {
         private const float IconAlone = 72f, IconWithLabel = 58f, IconLift = 17f, LabelDrop = -36f, LabelAlone = 44f, LabelWithIcon = 34f, LabelWide = 32f, LeastWide = 18f, WideMargin = 20f, ArrowRoom = 26f, ArrowSide = 15f, ArrowWidth = 4f;
-        private const float HoverScale = 1.0125f, PressScale = 0.92f, IconHoverScale = 1.1f, DisabledAlpha = 0.35f;
+        private const float HoverScale = 1.0125f, PressScale = 0.92f, IconHoverScale = 1.1f, DisabledAlpha = 0.35f, DangerShade = 0.7f, DangerHoverShade = 0.82f, DangerPressedShade = 0.2f;
 
         [SerializeField] protected Button _button;
         [SerializeField] protected ScreenShape _background;
@@ -27,7 +27,7 @@ namespace Basis.HandheldCameraSystem
         private ScreenSpring _scale = new ScreenSpring(1f);
         private float _hover, _press, _focus, _enabled = 1f;
         private readonly PointersOver _pointers = new PointersOver();
-        private bool _hasState, _settled, _wide;
+        private bool _hasState, _settled, _wide, _isDanger;
         private RectTransform _arrow;
         private readonly ScreenShape[] _arrowSides = new ScreenShape[2];
 
@@ -167,6 +167,15 @@ namespace Basis.HandheldCameraSystem
             }
         }
         public void Repaint() => _settled = false;
+        /// <summary>Red, for a button that removes something.</summary>
+        internal bool IsDanger
+        {
+            set
+            {
+                _isDanger = value;
+                Repaint();
+            }
+        }
 
         public void Tick(CameraScreenTheme theme, float deltaTime)
         {
@@ -187,6 +196,10 @@ namespace Basis.HandheldCameraSystem
             back = Color.Lerp(back, _showIdleBackground ? theme.ButtonHover : theme.BarButtonHover, _hover);
             back = Color.Lerp(back, _showIdleBackground ? theme.ButtonPressed : theme.BarButtonPressed, _press);
             back = Color.Lerp(back, _fillWhenFocused ? theme.Accent : theme.BarButton, _focus);
+            if (_isDanger)
+            {
+                back = ScreenMotion.WithAlpha(theme.Danger * (Mathf.Lerp(DangerShade, DangerHoverShade, _hover) - DangerPressedShade * _press), 1f);
+            }
             _background.color = back;
             float iconScale = Mathf.Lerp(1f, IconHoverScale, _hover);
             _iconElement.rectTransform.localScale = new Vector3(iconScale, iconScale, 1f);

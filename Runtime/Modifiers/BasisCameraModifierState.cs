@@ -26,6 +26,10 @@ namespace Basis.Cinematics
         public float OcclusionDistance;
         public bool HasOcclusionDistance;
 
+        /// <summary>Which way out of the keep-out zone the camera stands, in degrees, while it is held out of it.</summary>
+        public float KeepOutYaw, KeepOutPitch;
+        public bool IsKeptOut;
+
         public Vector3 LastAnchor;
         public bool HasLastAnchor;
         public float SmoothedLateralSpeed;
@@ -144,6 +148,7 @@ namespace Basis.Cinematics
             Initialized = true;
             Cut = false;
             HasOcclusionDistance = false;
+            IsKeptOut = false;
 
             PreviousPosition = position;
             HasPreviousPosition = true;
@@ -167,6 +172,7 @@ namespace Basis.Cinematics
             OperatorOffset = Vector3.zero;
             HasFollowFrame = false;
             HasOcclusionDistance = false;
+            IsKeptOut = false;
             HasDollyZoomReference = false;
             HasTrackTarget = false;
             CameraLag = TrackLag = DistanceHeld = Trail = Vector3.zero;
@@ -247,6 +253,7 @@ namespace Basis.Cinematics
             Initialized = false;
             Cut = true;
             HasOcclusionDistance = false;
+            IsKeptOut = false;
             DollyCompleted = false;
             HasPreviousPosition = false;
             HasDollyZoomReference = false;

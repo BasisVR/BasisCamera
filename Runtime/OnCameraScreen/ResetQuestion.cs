@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Basis.HandheldCameraSystem
 {
-    /// <summary>Asks whether one control goes back to its default: its name, what it is and what it would be.</summary>
+    /// <summary>Asks whether one control goes back to its default: its name, what it is and what it would be. Or whether to remove what it stands for.</summary>
     public sealed class ResetQuestion : MonoBehaviour
     {
         private const float ClosedScale = 0.94f, ButtonWidth = 256f, ButtonGap = 12f;
@@ -84,14 +84,20 @@ namespace Basis.HandheldCameraSystem
         /// <summary>Opens on a control whose value has moved.</summary>
         public bool Ask(ControlDefault control)
         {
-            if (!control.TryDescribe(out string now, out string standard))
+            string change = control.Named?.Invoke();
+            if (change == null)
             {
-                return false;
+                if (control.Named != null || !control.TryDescribe(out string now, out string standard))
+                {
+                    return false;
+                }
+                change = string.Format(CultureInfo.InvariantCulture, CameraText.Of(ChangeKey), now, standard);
             }
             _action = control.Reset;
             _title.text = CameraText.Of(control.Label);
-            _change.text = string.Format(CultureInfo.InvariantCulture, CameraText.Of(ChangeKey), now, standard);
-            _reset.ApplyState(new FocusableButtonState { label = CameraText.Of("ui.reset") }, _sprites);
+            _change.text = change;
+            _reset.IsDanger = control.Named != null;
+            _reset.ApplyState(new FocusableButtonState { label = CameraText.Of(control.Accept) }, _sprites);
             _cancel.ApplyState(new FocusableButtonState { label = CameraText.Of("ui.cancel") }, _sprites);
             if (!gameObject.activeSelf)
             {
