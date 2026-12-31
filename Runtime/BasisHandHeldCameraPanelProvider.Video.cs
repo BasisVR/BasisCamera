@@ -4,9 +4,8 @@ using UnityEngine;
 namespace Basis.BasisUI.HandHeldCamera
 {
     /// <summary>
-    /// The video section on the Image tab, directly under the GIF section it shares its
-    /// plumbing with: record the camera feed to a video file beside the photos. Distinct
-    /// from Output's live streaming — this writes a file to keep, that publishes a feed.
+    /// The video section on the Recording tab: record the camera feed to a video file beside the photos. Advanced Settings opens the Picture
+    /// section below it, with the codec, how its bits are spent and what else an encoder is told.
     /// </summary>
     public partial class BasisHandHeldCameraPanelProvider
     {
@@ -17,9 +16,11 @@ namespace Basis.BasisUI.HandHeldCamera
         private PanelToggle _videoTimeLimitToggle;
         private PanelToggle _videoAutoNewClipToggle;
         private PanelSlider _videoDurationSlider;
-        private PanelSlider _videoRecordFrameRateSlider;
-        private PanelDropdown _videoSizeDropdown;
-        private PanelSlider _videoQualitySlider;
+        private PanelSectionToggle _pictureSection;
+        private PanelElementDescriptor _pictureGroup;
+        private PanelToggle _videoAdvancedToggle;
+        private PanelDropdown _videoSizeDropdown, _videoRateDropdown, _videoQualityDropdown, _videoCodecDropdown, _videoControlDropdown, _videoPresetDropdown, _videoKeyframesDropdown, _videoTimingDropdown;
+        private PanelSlider _videoWidthSlider, _videoQuantizerSlider, _videoBitRateSlider;
         private PanelDropdown _videoFormatDropdown;
         private readonly System.Collections.Generic.List<BasisVideoFormat> _videoFormatsShown = new System.Collections.Generic.List<BasisVideoFormat>(3);
         private int _videoFormatsMask;
@@ -31,15 +32,17 @@ namespace Basis.BasisUI.HandHeldCamera
         private bool? _lastVideoTimeLimit;
         private bool? _lastVideoAutoNewClip;
         private float _lastVideoDuration = float.NaN;
-        private float _lastVideoFrameRate = float.NaN;
-        private RectTransform _evenRatesRow;
-        private readonly PanelButton[] _evenRateButtons = new PanelButton[BasisCameraRecordingLimits.MaxEvenFrameRates];
-        private readonly int[] _evenRates = new int[BasisCameraRecordingLimits.MaxEvenFrameRates];
-        private int _evenRatesForHz;
-        private int _lastVideoWidth = -1;
-        private float _lastVideoQuality = float.NaN;
+        private bool? _lastVideoAdvanced;
+        private float _lastVideoWidth = float.NaN, _lastVideoQuantizer = float.NaN, _lastVideoBitRate = float.NaN;
+        private bool _videoOwnWidth;
+        private int _videoRatesForHz = -1;
+        private System.Collections.Generic.List<int> _videoRatesShown = new System.Collections.Generic.List<int>();
+        private string _videoQualityTold, _lastVideoSize, _lastVideoRate, _lastVideoControl, _lastVideoPreset, _lastVideoKeyframes, _lastVideoTiming;
+        private int _videoCodecsTold = -1;
+        private float _videoLookAt;
+        private string _videoIdleNote;
+        private const string CustomQualityKey = "camera.video.quality.custom";
         private int _videoMinuteMegabytes = -1;
-        private string _videoMinuteText;
 
         private void BuildVideoGroup(RectTransform parent)
         {
@@ -57,13 +60,59 @@ namespace Basis.BasisUI.HandHeldCamera
 
             BasisHandHeldCameraUI.CameraSettings defaults = new BasisHandHeldCameraUI.CameraSettings();
 
+            _videoSizeDropdown = VideoList(content, BasisVideoMenu.SizeKey, index =>
+            {
+                _videoOwnWidth = index >= BasisCameraRecordingLimits.VideoWidthPresets.Length;
+                if (!_videoOwnWidth) _activeCamera.SetVideoRecordingWidth(BasisCameraRecordingLimits.VideoWidthPresets[index]);
+                RefreshVideoRows();
+            });
+            var sizes = new System.Collections.Generic.List<string>();
+            foreach (int width in BasisCameraRecordingLimits.VideoWidthPresets) sizes.Add(BasisVideoMenu.SizeName(width));
+            var sizeLabels = new System.Collections.Generic.List<string>(sizes) { BasisLocalization.Get(BasisVideoMenu.CustomKey) };
+            sizes.Add(BasisVideoMenu.CustomKey);
+            _videoSizeDropdown.AssignEntries(sizes, sizeLabels);
+            _videoSizeDropdown.SetResetDefault(BasisVideoMenu.SizeName(defaults.videoWidth));
+
+            _videoWidthSlider = VideoSlider(content, BasisVideoMenu.WidthKey, BasisVideoMenu.SizeKey, BasisCameraRecordingLimits.MinVideoWidth, BasisCameraRecordingLimits.MaxVideoWidth, defaults.videoWidth,
+                v => _activeCamera?.SetVideoRecordingWidth((int)v & ~1));
+
+            _videoRateDropdown = VideoList(content, BasisVideoMenu.RateKey, index =>
+            {
+                if (index < _videoRatesShown.Count) _activeCamera.SetVideoRecordingFrameRate(_videoRatesShown[index]);
+            });
+            _videoRateDropdown.SetResetDefault(defaults.videoFrameRate.ToString());
+            _videoRatesForHz = -1;
+
+            _videoQualityDropdown = VideoList(content, BasisVideoMenu.QualityKey, index =>
+            {
+                if (index < BasisVideoEncoding.Levels) _activeCamera.SetVideoRecordingLevel((BasisVideoQualityLevel)index);
+                RefreshVideoRows();
+            });
+            _videoQualityDropdown.SetResetDefault(BasisVideoMenu.LevelKeys[(int)BasisVideoEncoding.LevelOf(defaults.videoQuantizer)]);
+            _videoQualityTold = null;
+
+            if (BasisVideoFormats.HasChoice)
+            {
+                _videoFormatDropdown = PanelDropdown.CreateNewEntry(content);
+                _videoFormatDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.video.format"));
+                _videoFormatDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.video.format.description"));
+                _videoFormatsMask = 0;
+                BasisVideoFormats.AskAgain();
+                ShowVideoFormats();
+                _videoFormatDropdown.OnValueChanged = _ =>
+                {
+                    int index = _videoFormatDropdown.Index;
+                    if (_activeCamera != null && index >= 0 && index < _videoFormatsShown.Count) _activeCamera.SetVideoRecordingFormat(_videoFormatsShown[index]);
+                };
+            }
+
             _videoTimeLimitToggle = Favouritable(PanelToggle.CreateNewEntry(content), "camera.video.timeLimit");
             _videoTimeLimitToggle.Descriptor.SetTitle(BasisLocalization.Get("camera.video.timeLimit"));
             _videoTimeLimitToggle.Descriptor.SetTooltip(BasisLocalization.Get("camera.video.timeLimit.description"));
             _videoTimeLimitToggle.OnValueChanged = v =>
             {
                 if (_activeCamera != null) _activeCamera.VideoRecordingTimeLimit = v;
-                RefreshVideoLimitVisibility();
+                RefreshVideoRows();
             };
 
             _videoDurationSlider = PanelSlider.CreateNew(content);
@@ -83,63 +132,14 @@ namespace Basis.BasisUI.HandHeldCamera
                 if (_activeCamera != null) _activeCamera.VideoContinuousClips = v;
             };
 
-            if (BasisVideoFormats.HasChoice)
+            _videoAdvancedToggle = Favouritable(PanelToggle.CreateNewEntry(content), BasisVideoMenu.AdvancedKey);
+            _videoAdvancedToggle.Descriptor.SetTitle(BasisLocalization.Get(BasisVideoMenu.AdvancedKey));
+            _videoAdvancedToggle.Descriptor.SetTooltip(BasisLocalization.Get(BasisVideoMenu.AdvancedKey + ".description"));
+            _videoAdvancedToggle.OnValueChanged = v =>
             {
-                _videoFormatDropdown = PanelDropdown.CreateNewEntry(content);
-                _videoFormatDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.video.format"));
-                _videoFormatDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.video.format.description"));
-                _videoFormatsMask = 0;
-                BasisVideoFormats.AskAgain();
-                ShowVideoFormats();
-                _videoFormatDropdown.OnValueChanged = _ =>
-                {
-                    int index = _videoFormatDropdown.Index;
-                    if (_activeCamera != null && index >= 0 && index < _videoFormatsShown.Count) _activeCamera.SetVideoRecordingFormat(_videoFormatsShown[index]);
-                };
-            }
-
-            _videoRecordFrameRateSlider = PanelSlider.CreateNew(content);
-            _videoRecordFrameRateSlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.video.frameRate"),
-                BasisCameraRecordingLimits.MinVideoFrameRate, BasisCameraRecordingLimits.MaxVideoFrameRate,
-                true, 0, ValueDisplayMode.Hz));
-            _videoRecordFrameRateSlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.video.frameRate.description"));
-            _videoRecordFrameRateSlider.SetResetDefault(defaults.videoFrameRate);
-            _videoRecordFrameRateSlider.OnValueChanged = v => _activeCamera?.SetVideoRecordingFrameRate((int)v);
-
-            _evenRatesRow = PanelElementDescriptor.BuildActionRow(content, "CameraVideoEvenRatesRow");
-            for (int Index = 0; Index < _evenRateButtons.Length; Index++)
-            {
-                int at = Index;
-                _evenRateButtons[Index] = PanelButton.CreateNew(_evenRatesRow);
-                _evenRateButtons[Index].OnClicked += () => _activeCamera?.SetVideoRecordingFrameRate(_evenRates[at]);
-            }
-            _evenRatesRow.gameObject.SetActive(false);
-            _evenRatesForHz = 0;
-            ShowEvenRates();
-
-            _videoSizeDropdown = PanelDropdown.CreateNewEntry(content);
-            _videoSizeDropdown.Descriptor.SetTitle(BasisLocalization.Get("camera.video.size"));
-            _videoSizeDropdown.Descriptor.SetTooltip(BasisLocalization.Get("camera.video.size.description"));
-            _videoSizeDropdown.AssignEntries(BuildWidthLabels(BasisCameraRecordingLimits.VideoWidthPresets));
-            _videoSizeDropdown.OnValueChanged = _ =>
-            {
-                if (_activeCamera == null || _videoSizeDropdown == null) return;
-                int index = _videoSizeDropdown.Index;
-                if (index >= 0 && index < BasisCameraRecordingLimits.VideoWidthPresets.Length)
-                {
-                    _activeCamera.SetVideoRecordingWidth(BasisCameraRecordingLimits.VideoWidthPresets[index]);
-                }
+                if (_activeCamera != null) _activeCamera.VideoRecordingAdvanced = v;
+                RefreshVideoRows();
             };
-
-            _videoQualitySlider = PanelSlider.CreateNew(content);
-            _videoQualitySlider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(
-                BasisLocalization.Get("camera.video.quality"),
-                BasisCameraRecordingLimits.MinVideoQuality, BasisCameraRecordingLimits.MaxVideoQuality,
-                true, 0, ValueDisplayMode.Raw));
-            _videoQualitySlider.Descriptor.SetTooltip(BasisLocalization.Get("camera.video.quality.description"));
-            _videoQualitySlider.SetResetDefault(defaults.videoQuality);
-            _videoQualitySlider.OnValueChanged = v => _activeCamera?.SetVideoRecordingQuality((int)v);
 
             if (BasisCameraPhotoFolder.CanOpen)
             {
@@ -148,6 +148,85 @@ namespace Basis.BasisUI.HandHeldCamera
                 openFolderButton.Descriptor.SetTitle(BasisLocalization.Get("camera.openPhotosFolder"));
                 openFolderButton.OnClicked += () => BasisCameraPhotoFolder.Open();
             }
+        }
+
+        /// <summary>What an encoder is told, for those who want to say it themselves. Shown with Advanced Settings.</summary>
+        private void BuildPictureGroup(RectTransform parent)
+        {
+            _pictureSection = PanelSectionToggle.CreateNewEntry(parent);
+            _pictureGroup = PanelSectionToggleHelpers.CreateCollapsibleContentGroup(_pictureSection, parent, BasisLocalization.Get(BasisVideoMenu.PictureKey), false);
+            RectTransform content = _pictureGroup.ContentParent;
+            BasisHandHeldCameraUI.CameraSettings defaults = new BasisHandHeldCameraUI.CameraSettings();
+
+            if (BasisVideoFormats.HasChoice)
+            {
+                _videoCodecDropdown = VideoList(content, BasisVideoMenu.CodecKey, index => _activeCamera.VideoRecordingCodec = (BasisVideoCodec)System.Array.IndexOf(CodecEntries, _videoCodecDropdown.Entries[index]));
+                _videoCodecDropdown.SetResetDefault(CodecEntries[defaults.videoCodec]);
+                _videoCodecsTold = -1;
+            }
+            _videoControlDropdown = VideoList(content, BasisVideoMenu.ControlKey, index =>
+            {
+                _activeCamera.VideoRecordingRateControl = (BasisVideoRateControl)index;
+                RefreshVideoRows();
+            });
+            FillVideoList(_videoControlDropdown, BasisVideoMenu.ControlKeys, defaults.videoRateControl);
+            _videoQuantizerSlider = VideoSlider(content, BasisVideoMenu.QuantizerKey, BasisVideoMenu.QuantizerKey, BasisVideoEncoding.LeastQuantizer, BasisVideoEncoding.MostQuantizer, defaults.videoQuantizer,
+                v => _activeCamera?.SetVideoRecordingQuantizer((int)v));
+            _videoBitRateSlider = VideoSlider(content, BasisVideoMenu.BitRateKey, BasisVideoMenu.BitRateKey, BasisVideoEncoding.LeastMegabits, BasisVideoEncoding.MostMegabits, null,
+                v => _activeCamera?.SetVideoRecordingMegabits((int)v));
+            _videoPresetDropdown = VideoList(content, BasisVideoMenu.PresetKey, index => _activeCamera.VideoRecordingPreset = (BasisVideoPreset)index);
+            FillVideoList(_videoPresetDropdown, BasisVideoMenu.PresetKeys, defaults.videoPreset);
+
+            _videoKeyframesDropdown = VideoList(content, BasisVideoMenu.KeyframesKey, index => _activeCamera.SetVideoRecordingKeySeconds(BasisVideoMenu.KeySeconds[index]));
+            var seconds = new System.Collections.Generic.List<string>();
+            foreach (float each in BasisVideoMenu.KeySeconds) seconds.Add(KeySecondsText(each));
+            _videoKeyframesDropdown.AssignEntries(seconds);
+            _videoKeyframesDropdown.SetResetDefault(KeySecondsText(defaults.videoKeySeconds));
+
+            _videoTimingDropdown = VideoList(content, BasisVideoMenu.TimingKey, index => _activeCamera.VideoRecordingUneven = index == 1);
+            FillVideoList(_videoTimingDropdown, BasisVideoMenu.TimingKeys, 0);
+        }
+
+        /// <summary>In the order of <see cref="BasisVideoCodec"/>.</summary>
+        [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup] private static readonly string[] CodecEntries = { "camera.video.codec.auto", "H.264", "HEVC", "AV1" };
+
+        private static string KeySecondsText(float seconds) => seconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " s";
+
+        private PanelDropdown VideoList(RectTransform content, string key, System.Action<int> picked)
+        {
+            PanelDropdown list = PanelDropdown.CreateNewEntry(content);
+            list.Descriptor.SetTitle(BasisLocalization.Get(key));
+            list.Descriptor.SetTooltip(BasisLocalization.Get(key + ".description"));
+            list.OnValueChanged = _ =>
+            {
+                if (_activeCamera != null && list.Index >= 0) picked(list.Index);
+            };
+            return list;
+        }
+
+        private static void FillVideoList(PanelDropdown list, string[] keys, int standard)
+        {
+            var labels = new System.Collections.Generic.List<string>(keys.Length);
+            foreach (string key in keys) labels.Add(BasisLocalization.Get(key));
+            list.AssignEntries(new System.Collections.Generic.List<string>(keys), labels);
+            list.SetResetDefault(keys[standard]);
+        }
+
+        private static PanelSlider VideoSlider(RectTransform content, string key, string helpKey, int least, int most, int? standard, System.Action<float> moved)
+        {
+            PanelSlider slider = PanelSlider.CreateNew(content);
+            slider.SetSliderSettings(PanelSlider.SliderSettings.Advanced(BasisLocalization.Get(key), least, most, true, 0, ValueDisplayMode.Raw));
+            slider.Descriptor.SetTooltip(BasisLocalization.Get(helpKey + ".description"));
+            if (standard != null) slider.SetResetDefault(standard.Value);
+            slider.OnValueChanged = v => moved(v);
+            return slider;
+        }
+
+        private static void SyncList(PanelDropdown list, string value, ref string cached)
+        {
+            if (list == null || value == cached || list.DropdownComponent != null && list.DropdownComponent.IsExpanded) return;
+            cached = value;
+            list.SetValueWithoutNotify(value);
         }
 
         private void OnVideoRecordClicked()
@@ -174,21 +253,21 @@ namespace Basis.BasisUI.HandHeldCamera
             if (_activeCamera == null) return;
 
             _videoDurationSlider?.SetValueWithoutNotify(_activeCamera.VideoRecordingDurationSeconds);
-            _videoRecordFrameRateSlider?.SetValueWithoutNotify(_activeCamera.VideoRecordingFrameRate);
-            _videoQualitySlider?.SetValueWithoutNotify(_activeCamera.VideoRecordingQuality);
             _lastVideoDuration = _activeCamera.VideoRecordingDurationSeconds;
-            _lastVideoFrameRate = _activeCamera.VideoRecordingFrameRate;
-            _lastVideoQuality = _activeCamera.VideoRecordingQuality;
-            _lastVideoWidth = -1;
-            SyncWidthDropdown(_videoSizeDropdown, BasisCameraRecordingLimits.VideoWidthPresets, _activeCamera.VideoRecordingWidth, ref _lastVideoWidth);
+            _videoOwnWidth = false;
+            _lastVideoWidth = _lastVideoQuantizer = _lastVideoBitRate = float.NaN;
+            _lastVideoAdvanced = null;
+            _lastVideoSize = _lastVideoRate = _lastVideoControl = _lastVideoPreset = _lastVideoKeyframes = _lastVideoTiming = null;
+            _videoRatesForHz = -1;
+            _videoQualityTold = null;
+            _videoCodecsTold = -1;
+            _videoLookAt = 0f;
             _lastVideoFormat = null;
             ShowVideoFormats();
             _lastVideoTimeLimit = null;
             _lastVideoAutoNewClip = null;
             SyncToggle(_videoTimeLimitToggle, _activeCamera.VideoRecordingTimeLimit, ref _lastVideoTimeLimit);
             SyncToggle(_videoAutoNewClipToggle, _activeCamera.VideoContinuousClips, ref _lastVideoAutoNewClip);
-            RefreshVideoLimitVisibility();
-
             _lastVideoButtonLabel = null;
             _lastVideoStatusText = null;
             _lastVideoInteractable = null;
@@ -196,19 +275,42 @@ namespace Basis.BasisUI.HandHeldCamera
         }
 
         /// <summary>
-        /// The length slider and the auto-new-clip toggle only exist while there is a limit for
-        /// them to act on — the one sets it, the other says what reaching it does.
+        /// Brings every row in step with the camera and takes away the ones that say nothing now: the length without a limit, a width while one of
+        /// the usual sizes is picked, a bit rate beside constant quality.
         /// </summary>
-        private void RefreshVideoLimitVisibility()
+        private void RefreshVideoRows()
         {
-            if (_activeCamera == null) return;
+            if (_activeCamera == null || _videoSizeDropdown == null) return;
+
+            string size = BasisVideoMenu.SizeName(_activeCamera.VideoRecordingWidth);
+            bool ownWidth = _videoOwnWidth || size == null, byQuality = _activeCamera.VideoRecordingRateControl == BasisVideoRateControl.Quality;
+            SyncList(_videoSizeDropdown, ownWidth ? BasisVideoMenu.CustomKey : size, ref _lastVideoSize);
+            SyncSlider(_videoWidthSlider, _activeCamera.VideoRecordingWidth, ref _lastVideoWidth);
+            SyncSlider(_videoQuantizerSlider, _activeCamera.VideoRecordingQuantizer, ref _lastVideoQuantizer);
+            SyncSlider(_videoBitRateSlider, _activeCamera.VideoMegabitsNow, ref _lastVideoBitRate);
+            SyncToggle(_videoAdvancedToggle, _activeCamera.VideoRecordingAdvanced, ref _lastVideoAdvanced);
+            SyncList(_videoControlDropdown, BasisVideoMenu.ControlKeys[(int)_activeCamera.VideoRecordingRateControl], ref _lastVideoControl);
+            SyncList(_videoPresetDropdown, BasisVideoMenu.PresetKeys[(int)_activeCamera.VideoRecordingPreset], ref _lastVideoPreset);
+            SyncList(_videoKeyframesDropdown, _videoKeyframesDropdown?.Entries[BasisVideoMenu.KeySecondsAt(_activeCamera.VideoRecordingKeySeconds)], ref _lastVideoKeyframes);
+            SyncList(_videoTimingDropdown, BasisVideoMenu.TimingKeys[_activeCamera.VideoRecordingUneven ? 1 : 0], ref _lastVideoTiming);
+            ShowFrameRates();
+            ShowQuality();
 
             bool limited = _activeCamera.VideoRecordingTimeLimit;
             bool changed = SetRowActive(_videoDurationSlider, limited);
             changed |= SetRowActive(_videoAutoNewClipToggle, limited);
-            if (!changed) return;
+            changed |= SetRowActive(_videoWidthSlider, ownWidth);
+            bool pictureChanged = SetRowActive(_videoQuantizerSlider, byQuality);
+            pictureChanged |= SetRowActive(_videoBitRateSlider, !byQuality);
+            if (_pictureSection != null && _pictureSection.gameObject.activeSelf != _activeCamera.VideoRecordingAdvanced)
+            {
+                PanelSectionToggleHelpers.SetSectionVisible(_pictureSection, _pictureGroup, _activeCamera.VideoRecordingAdvanced);
+                pictureChanged = true;
+            }
+            if (!changed && !pictureChanged) return;
 
             RefreshSearch();
+            if (pictureChanged && _pictureGroup != null) ForceLayoutRebuild(_pictureGroup);
             ForceLayoutRebuild(_videoGroup);
         }
 
@@ -226,14 +328,17 @@ namespace Basis.BasisUI.HandHeldCamera
             if (_activeCamera == null || _videoRecordButton == null) return;
 
             SyncSlider(_videoDurationSlider, _activeCamera.VideoRecordingDurationSeconds, ref _lastVideoDuration);
-            SyncSlider(_videoRecordFrameRateSlider, _activeCamera.VideoRecordingFrameRate, ref _lastVideoFrameRate);
-            SyncSlider(_videoQualitySlider, _activeCamera.VideoRecordingQuality, ref _lastVideoQuality);
-            SyncWidthDropdown(_videoSizeDropdown, BasisCameraRecordingLimits.VideoWidthPresets, _activeCamera.VideoRecordingWidth, ref _lastVideoWidth);
             SyncToggle(_videoTimeLimitToggle, _activeCamera.VideoRecordingTimeLimit, ref _lastVideoTimeLimit);
             SyncToggle(_videoAutoNewClipToggle, _activeCamera.VideoContinuousClips, ref _lastVideoAutoNewClip);
-            RefreshVideoLimitVisibility();
+            RefreshVideoRows();
             ShowVideoFormats();
-            ShowEvenRates();
+            ShowCodecs();
+            // The disk and a codec's try answer in their own time.
+            if (Time.unscaledTime >= _videoLookAt)
+            {
+                _videoLookAt = Time.unscaledTime + 1f;
+                _videoIdleNote = VideoFormatText();
+            }
 
             TickRecordingControls(
                 _activeCamera.VideoRecordingState, _activeCamera.VideoSecondsRemaining,
@@ -242,34 +347,82 @@ namespace Basis.BasisUI.HandHeldCamera
                 _activeCamera.LastVideoFileName, _activeCamera.LastVideoFailure,
                 "camera.video", _videoRecordButton, _videoStatus,
                 ref _lastVideoButtonLabel, ref _lastVideoStatusText, ref _lastVideoInteractable,
-                idleNote: VideoFormatText(), savedNote: VideoRateText());
+                idleNote: _videoIdleNote, savedNote: VideoRateText(), recordingNote: _activeCamera.VideoFramesLost > 0 ? BasisLocalization.Get("camera.video.dropped", _activeCamera.VideoFramesLost) : null);
         }
 
-        /// <summary>In VR, buttons for the rates that come out even at the headset's own.</summary>
-        private void ShowEvenRates()
+        /// <summary>The usual frame rates, and in VR the ones that come out even at the headset's own, marked.</summary>
+        private void ShowFrameRates()
         {
-            if (_evenRatesRow == null)
+            int saved = _activeCamera.VideoRecordingFrameRate, hz = BasisCameraRenderRate.TryGetHeadsetHz(out float headsetHz) ? Mathf.RoundToInt(headsetHz) : 0;
+            if (hz != _videoRatesForHz || !_videoRatesShown.Contains(saved))
             {
-                return;
-            }
-            int hz = BasisCameraRenderRate.TryGetHeadsetHz(out float headsetHz) ? Mathf.RoundToInt(headsetHz) : 0;
-            if (hz == _evenRatesForHz)
-            {
-                return;
-            }
-            _evenRatesForHz = hz;
-            int count = BasisCameraRecordingLimits.EvenFrameRates(hz, _evenRates);
-            for (int Index = 0; Index < _evenRateButtons.Length; Index++)
-            {
-                PanelButton button = _evenRateButtons[Index];
-                button.gameObject.SetActive(Index < count);
-                if (Index < count)
+                _videoRatesForHz = hz;
+                _videoRatesShown = BasisVideoMenu.RatesFor(hz, saved);
+                var entries = new System.Collections.Generic.List<string>(_videoRatesShown.Count);
+                var labels = new System.Collections.Generic.List<string>(_videoRatesShown.Count);
+                foreach (int rate in _videoRatesShown)
                 {
-                    button.Descriptor.SetTitle(_evenRates[Index] + " Hz");
-                    button.Descriptor.SetTooltip(BasisLocalization.Get("camera.video.evenRate.description", hz));
+                    entries.Add(rate.ToString());
+                    labels.Add(BasisVideoMenu.IsEven(rate, hz) ? BasisLocalization.Get("camera.video.evenRate", rate) : rate.ToString());
                 }
+                _videoRateDropdown.AssignEntries(entries, labels);
+                for (int Index = 0; Index < _videoRatesShown.Count; Index++)
+                {
+                    if (BasisVideoMenu.IsEven(_videoRatesShown[Index], hz)) _videoRateDropdown.SetOptionTooltip(Index, BasisLocalization.Get("camera.video.evenRate.description", hz));
+                }
+                _lastVideoRate = null;
             }
-            _evenRatesRow.gameObject.SetActive(count > 0);
+            int at = _videoRatesShown.IndexOf(saved);
+            SyncList(_videoRateDropdown, _videoRateDropdown.Entries[at], ref _lastVideoRate);
+        }
+
+        /// <summary>The level the settings stand for. A number or a bit rate of its own is an entry after the levels.</summary>
+        private void ShowQuality()
+        {
+            BasisVideoQualityLevel? level = _activeCamera.VideoRecordingLevel;
+            string told = level != null ? BasisVideoMenu.LevelKeys[(int)level.Value] : _activeCamera.VideoRecordingRateControl == BasisVideoRateControl.Quality ? _activeCamera.VideoRecordingQuantizer.ToString() : _activeCamera.VideoMegabitsNow + " Mbit/s";
+            if (told == _videoQualityTold || _videoQualityDropdown.DropdownComponent != null && _videoQualityDropdown.DropdownComponent.IsExpanded) return;
+
+            _videoQualityTold = told;
+            var entries = new System.Collections.Generic.List<string>(BasisVideoMenu.LevelKeys);
+            var labels = new System.Collections.Generic.List<string>(entries.Count + 1);
+            foreach (string key in BasisVideoMenu.LevelKeys) labels.Add(BasisLocalization.Get(key));
+            if (level == null)
+            {
+                entries.Add(CustomQualityKey);
+                labels.Add(BasisLocalization.Get(CustomQualityKey, told));
+            }
+            _videoQualityDropdown.AssignEntries(entries, labels);
+            _videoQualityDropdown.SetValueWithoutNotify(level != null ? told : CustomQualityKey);
+        }
+
+        /// <summary>What this computer writes at the chosen size and rate. Each codec is tried once, and only while the list can be seen.</summary>
+        private void ShowCodecs()
+        {
+            if (_videoCodecDropdown == null || !_activeCamera.VideoRecordingAdvanced) return;
+
+            BasisVideoCodec wanted = _activeCamera.VideoRecordingCodec;
+            bool mp4 = _activeCamera.VideoRecordingFormat == BasisVideoFormat.Mp4;
+            BasisVideoCodec best = mp4 ? BasisVideoCodec.H264 : _activeCamera.VideoCodecFor(BasisVideoCodec.Auto);
+            int mask = 1 << (int)BasisVideoCodec.Auto | 1 << (int)BasisVideoCodec.H264;
+            for (BasisVideoCodec each = BasisVideoCodec.Hevc; each <= BasisVideoCodec.Av1 && !mp4; each++)
+            {
+                if (wanted == each || _activeCamera.VideoCodecFor(each) == each) mask |= 1 << (int)each;
+            }
+            int state = mask | (int)best << 8 | (int)wanted << 16;
+            if (state == _videoCodecsTold || _videoCodecDropdown.DropdownComponent != null && _videoCodecDropdown.DropdownComponent.IsExpanded) return;
+
+            _videoCodecsTold = state;
+            var entries = new System.Collections.Generic.List<string>(4);
+            var labels = new System.Collections.Generic.List<string>(4);
+            for (int Index = 0; Index < CodecEntries.Length; Index++)
+            {
+                if ((mask & 1 << Index) == 0) continue;
+                entries.Add(CodecEntries[Index]);
+                labels.Add(Index > 0 ? CodecEntries[Index] : best == BasisVideoCodec.Auto ? BasisLocalization.Get(CodecEntries[0]) : BasisLocalization.Get("camera.video.codec.autoNow", BasisVideoMenu.CodecName(best)));
+            }
+            _videoCodecDropdown.AssignEntries(entries, labels);
+            _videoCodecDropdown.SetValueWithoutNotify(CodecEntries[(int)(mp4 && wanted != BasisVideoCodec.Auto ? BasisVideoCodec.H264 : wanted)]);
         }
 
         /// <summary>
@@ -280,13 +433,17 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             if (_videoFormatDropdown == null) return;
 
+            BasisVideoFormat wanted = _activeCamera != null ? _activeCamera.VideoRecordingFormat : BasisVideoFormat.Avi;
             int mask = 1;
             for (int Index = 1; Index < BasisVideoFormats.NameKeys.Length && _activeCamera != null; Index++)
             {
                 BasisVideoFormatState state = _activeCamera.VideoFormatState((BasisVideoFormat)Index);
-                if (state == BasisVideoFormatState.Good || state == BasisVideoFormatState.Refused || state == BasisVideoFormatState.Unknown && (_videoFormatsMask & 1 << Index) != 0) mask |= 1 << Index;
+                bool asking = state == BasisVideoFormatState.Unknown && (Index == (int)wanted || (_videoFormatsMask & 1 << Index) != 0);
+                if (asking || state == BasisVideoFormatState.Good || state == BasisVideoFormatState.Refused)
+                {
+                    mask |= 1 << Index;
+                }
             }
-            BasisVideoFormat wanted = _activeCamera != null ? _activeCamera.VideoRecordingFormat : BasisVideoFormat.Avi;
             if (mask == _videoFormatsMask && wanted == _lastVideoFormat) return;
 
             if (mask != _videoFormatsMask)
@@ -316,10 +473,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _videoFormatDropdown.SetValueWithoutNotify(BasisLocalization.Get(BasisVideoFormats.NameKeys[(int)_videoFormatsShown[index]]));
         }
 
-        /// <summary>The size of a minute, and before it why a chosen format is not used.</summary>
+        /// <summary>What the video is written as, and before it why a chosen format is not used.</summary>
         private string VideoFormatText()
         {
-            string minute = VideoMinuteText();
+            string written = VideoWrittenText();
+            TellMinute();
             BasisVideoFormat wanted = _activeCamera.VideoRecordingFormat;
             string key = _activeCamera.VideoFormatState(wanted) switch
             {
@@ -328,20 +486,38 @@ namespace Basis.BasisUI.HandHeldCamera
                 BasisVideoFormatState.Refused => "camera.video.status.refused",
                 _ => null
             };
-            if (key == null && _activeCamera.VideoFitsOnlyAt(out int width, out int height)) return BasisLocalization.Get("camera.video.status.smaller", width, height) + "\n" + minute;
-            return key == null ? minute : BasisLocalization.Get(key, wanted.ToString().ToUpperInvariant()) + "\n" + minute;
+            if (key == null && _activeCamera.VideoFitsOnlyAt(out int width, out int height)) return BasisLocalization.Get("camera.video.status.smaller", width, height) + "\n" + written;
+            return key == null ? written : BasisLocalization.Get(key, wanted.ToString().ToUpperInvariant()) + "\n" + written;
         }
 
-        /// <summary>How large a minute gets, in steps of ten so that it does not flicker while a slider moves.</summary>
-        private string VideoMinuteText()
+        /// <summary>What writes the video and how long the disk lasts with it, before that a codec this computer does not write.</summary>
+        private string VideoWrittenText()
+        {
+            BasisVideoFormat format = _activeCamera.VideoRecordingFormat;
+            BasisVideoCodec codec = _activeCamera.VideoCodecNow, wanted = _activeCamera.VideoRecordingCodec;
+            string text = string.Empty;
+            if (codec != BasisVideoCodec.Auto && format != BasisVideoFormat.Avi && _activeCamera.VideoFormatState(format) == BasisVideoFormatState.Good)
+            {
+                if (format == BasisVideoFormat.Mkv && wanted != BasisVideoCodec.Auto && wanted != codec) text = BasisLocalization.Get("camera.video.status.noCodec", BasisVideoMenu.CodecName(wanted)) + "\n";
+                text += BasisLocalization.Get(BasisVideoFormats.OnGraphicsCard(codec) ? "camera.video.status.onCard" : "camera.video.status.onProcessor", BasisVideoMenu.CodecName(codec));
+            }
+            long free = BasisHandHeldCamera.VideoBytesFree;
+            double left = BasisRecordingDisk.SecondsLeft(free, _activeCamera.VideoMegabytesPerMinute);
+            if (left < 0) return text;
+
+            (bool hours, int count) = BasisVideoMenu.Lasts(left);
+            string room = BasisLocalization.Get(hours ? "camera.video.status.roomHours" : "camera.video.status.roomMinutes", BasisVideoMenu.Gigabytes(free), count);
+            return text.Length > 0 ? text + " " + room : room;
+        }
+
+        /// <summary>How large a minute gets, in steps of ten so that it does not flicker while a slider moves: under the quality's help.</summary>
+        private void TellMinute()
         {
             int megabytes = Mathf.Max(10, Mathf.RoundToInt(_activeCamera.VideoMegabytesPerMinute / 10f) * 10);
-            if (megabytes == _videoMinuteMegabytes && _videoMinuteText != null) return _videoMinuteText;
+            if (megabytes == _videoMinuteMegabytes) return;
 
             _videoMinuteMegabytes = megabytes;
-            _videoMinuteText = BasisLocalization.Get("camera.video.minuteSize", megabytes);
-            _videoQualitySlider?.Descriptor.SetTooltip(BasisLocalization.Get("camera.video.quality.description") + "\n" + _videoMinuteText);
-            return _videoMinuteText;
+            _videoQualityDropdown?.Descriptor.SetTooltip(BasisLocalization.Get(BasisVideoMenu.QualityKey + ".description") + "\n" + BasisLocalization.Get("camera.video.minuteSize", megabytes));
         }
 
         /// <summary>A game slower than the chosen rate cannot fill the video, so the finished one says what it got.</summary>
@@ -349,6 +525,10 @@ namespace Basis.BasisUI.HandHeldCamera
         {
             if (_activeCamera.LastVideoSwitchedFrom is BasisVideoFormat stopped) return BasisLocalization.Get("camera.video.status.switched", stopped.ToString().ToUpperInvariant()) + VideoStopText();
             if (_activeCamera.LastVideoWentOnIn != null) return BasisLocalization.Get("camera.video.status.wentOn", _activeCamera.LastVideoWentOnIn) + VideoStopText();
+            if (_activeCamera.LastVideoCodecMissed != BasisVideoCodec.Auto && _activeCamera.LastVideoCodec != BasisVideoCodec.Auto)
+            {
+                return BasisLocalization.Get("camera.video.status.codecMissed", BasisVideoMenu.CodecName(_activeCamera.LastVideoCodecMissed), BasisVideoMenu.CodecName(_activeCamera.LastVideoCodec));
+            }
             float measured = _activeCamera.LastVideoMeasuredRate;
             int wanted = _activeCamera.LastVideoFrameRate;
             return measured > 0f && measured < wanted * 0.97f ? BasisLocalization.Get("camera.video.status.rate", Mathf.RoundToInt(measured), wanted) : null;
@@ -367,12 +547,11 @@ namespace Basis.BasisUI.HandHeldCamera
             _videoAutoNewClipToggle = null;
             _lastVideoAutoNewClip = null;
             _videoDurationSlider = null;
-            _videoRecordFrameRateSlider = null;
-            _evenRatesRow = null;
-            _evenRatesForHz = 0;
-            System.Array.Clear(_evenRateButtons, 0, _evenRateButtons.Length);
-            _videoSizeDropdown = null;
-            _videoQualitySlider = null;
+            _pictureSection = null;
+            _pictureGroup = null;
+            _videoAdvancedToggle = null;
+            _videoSizeDropdown = _videoRateDropdown = _videoQualityDropdown = _videoCodecDropdown = _videoControlDropdown = _videoPresetDropdown = _videoKeyframesDropdown = _videoTimingDropdown = null;
+            _videoWidthSlider = _videoQuantizerSlider = _videoBitRateSlider = null;
             _videoFormatDropdown = null;
             _videoFormatsMask = 0;
             _lastVideoFormat = null;
@@ -380,10 +559,8 @@ namespace Basis.BasisUI.HandHeldCamera
             _lastVideoStatusText = null;
             _lastVideoInteractable = null;
             _lastVideoDuration = float.NaN;
-            _lastVideoFrameRate = float.NaN;
-            _lastVideoWidth = -1;
-            _lastVideoQuality = float.NaN;
-            _videoMinuteText = null;
+            _videoMinuteMegabytes = -1;
+            _videoIdleNote = null;
         }
     }
 }

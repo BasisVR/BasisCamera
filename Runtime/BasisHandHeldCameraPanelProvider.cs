@@ -87,6 +87,10 @@ namespace Basis.BasisUI.HandHeldCamera
 
         /// <summary>Tab the panel was left on, so reopening it lands back where the user was.</summary>
         private static int _lastTabIndex;
+        private const string RecordingTabKey = "camera.tab.recording";
+        private static bool _recordingNext;
+        /// <summary>The panel turns to the recording settings the next time it is looked at.</summary>
+        internal static void ShowRecordingNext() => _recordingNext = true;
 
         private PanelDropdown _selector;
         private PanelElementDescriptor _emptyState;
@@ -573,10 +577,13 @@ namespace Basis.BasisUI.HandHeldCamera
                 PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_outputSection, _outputGroup, false, OnSectionExpanded);
             });
 
-            AddTab("camera.tab.recording", content =>
+            AddTab(RecordingTabKey, content =>
             {
                 BuildVideoGroup(content);
                 PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_videoSection, _videoGroup, true, OnSectionExpanded);
+
+                BuildPictureGroup(content);
+                PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_pictureSection, _pictureGroup, true, OnSectionExpanded);
 
                 BuildGifGroup(content);
                 PanelSectionToggleHelpers.FinalizeCollapsibleGroup(_gifSection, _gifGroup, false, OnSectionExpanded);
@@ -4295,6 +4302,17 @@ namespace Basis.BasisUI.HandHeldCamera
         private void OnPanelTick()
         {
             BuildUnfinishedRows();
+
+            if (_recordingNext && _tabGroup != null)
+            {
+                _recordingNext = false;
+                int recording = _searchTabKeys.IndexOf(RecordingTabKey);
+                if (recording >= 0)
+                {
+                    PrepareTabForShow(recording);
+                    _tabGroup.SetValue(recording);
+                }
+            }
 
             if (_activeCamera == null) return;
 

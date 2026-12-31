@@ -5,11 +5,12 @@ using OpusSharp.Core;
 
 namespace Basis
 {
-    /// <summary>H.264 pictures and Opus sound in a Matroska file.</summary>
+    /// <summary>Pictures of any codec and Opus sound in a Matroska file.</summary>
     internal sealed class BasisMkvContainer : IBasisVideoContainer
     {
         private const int OpusRate = 48000, PacketSamples = 960, PacketValues = PacketSamples * BasisRecordingAudioBuffer.Channels, OpusBitRate = 192000;
 
+        private readonly BasisVideoCodec codec;
         private readonly FileStream file;
         private readonly BasisMatroskaWriter writer;
         private readonly OpusEncoder opus;
@@ -24,15 +25,18 @@ namespace Basis
         public bool PlaysUnfinished => true;
         public long FullAtBytes => long.MaxValue;
 
-        internal BasisMkvContainer(string path, byte[] firstPicture, int width, int height, int frameRate, int audioSampleRate, int audioChannels)
+        internal BasisMkvContainer(string path, BasisVideoCodec codec, byte[] firstPicture, int width, int height, int frameRate, int audioSampleRate, int audioChannels)
         {
-            byte[] configuration = BasisH264Stream.Configuration(firstPicture) ?? throw new BasisMediaException("the first picture has no parameters");
+            this.codec = codec;
+            string name = codec == BasisVideoCodec.Av1 ? "V_AV1" : codec == BasisVideoCodec.Hevc ? "V_MPEGH/ISO/HEVC" : "V_MPEG4/ISO/AVC";
+            byte[] found = codec == BasisVideoCodec.Av1 ? BasisAv1Stream.Configuration(firstPicture) : codec == BasisVideoCodec.Hevc ? BasisHevcStream.Configuration(firstPicture) : BasisH264Stream.Configuration(firstPicture);
+            byte[] configuration = found ?? throw new BasisMediaException("the first picture has no parameters");
             file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
             try
             {
                 if (audioSampleRate <= 0)
                 {
-                    writer = new BasisMatroskaWriter(file, "V_MPEG4/ISO/AVC", configuration, width, height, frameRate);
+                    writer = new BasisMatroskaWriter(file, name, configuration, width, height, frameRate);
                     return;
                 }
                 opus = new OpusEncoder(OpusRate, audioChannels, OpusPredefinedValues.OPUS_APPLICATION_AUDIO);
@@ -40,7 +44,7 @@ namespace Basis
                 int ahead = 0;
                 opus.Ctl(EncoderCTL.OPUS_GET_LOOKAHEAD, ref ahead);
                 if (audioSampleRate != OpusRate) resampler = new BasisSoundResampler(audioSampleRate, OpusRate);
-                writer = new BasisMatroskaWriter(file, "V_MPEG4/ISO/AVC", configuration, width, height, frameRate, "A_OPUS",
+                writer = new BasisMatroskaWriter(file, name, configuration, width, height, frameRate, "A_OPUS",
                     BasisMatroskaWriter.OpusHead(audioChannels, ahead, audioSampleRate), OpusRate, audioChannels, ahead / (double)OpusRate);
             }
             catch
@@ -52,7 +56,9 @@ namespace Basis
 
         public void WriteVideo(ReadOnlySpan<byte> data, long time, long duration, bool key)
         {
-            int length = BasisH264Stream.ToLengths(data, ref picture, out bool isKey);
+            bool isKey;
+            int length = codec == BasisVideoCodec.Av1 ? BasisAv1Stream.ToUnits(data, ref picture, out isKey)
+                : codec == BasisVideoCodec.Hevc ? BasisHevcStream.ToLengths(data, ref picture, out isKey) : BasisH264Stream.ToLengths(data, ref picture, out isKey);
             if (length > 0) writer.WriteVideo(picture.AsSpan(0, length), time / 10000000.0, isKey);
         }
 

@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 
 namespace Basis
 {
-    /// <summary>H.264 from the system for both files: MP4 written by Windows with AAC, or our own Matroska with Opus.</summary>
+    /// <summary>Pictures from the system's encoders for both files: H.264 in an MP4 written by Windows with AAC, or any codec in our own Matroska with Opus.</summary>
     internal sealed class BasisWindowsVideoBackend : IBasisVideoBackend
     {
         private readonly bool mp4, allowHardware;
@@ -22,10 +22,21 @@ namespace Basis
             if (!BasisWindowsMedia.TryLoad(out string missing)) throw new BasisMediaException(missing);
         }
 
-        public IBasisPictureEncoder OpenEncoder(int width, int height, int frameRate, int bitRate, ref int choice, out string reason) => BasisWindowsH264Encoder.Open(width, height, frameRate, bitRate, allowHardware, ref choice, out reason);
+        public IBasisPictureEncoder OpenEncoder(int width, int height, int frameRate, in BasisVideoEncoding encoding, ref int choice, out string reason) =>
+            BasisWindowsVideoEncoder.Open(Order(encoding.Codec, mp4), width, height, frameRate, encoding, allowHardware, ref choice, out reason);
 
-        public IBasisVideoContainer OpenContainer(string path, byte[] firstPicture, int width, int height, int frameRate, int bitRate, int audioSampleRate, int audioChannels) =>
-            mp4 ? new Mp4Container(path, firstPicture, width, height, frameRate, bitRate, audioSampleRate, audioChannels) : new BasisMkvContainer(path, firstPicture, width, height, frameRate, audioSampleRate, audioChannels);
+        /// <summary>What is asked for and what comes after it, best first. H.264 is always the last, since every computer has it.</summary>
+        internal static BasisVideoCodec[] Order(BasisVideoCodec wanted, bool mp4)
+        {
+            if (mp4 || wanted == BasisVideoCodec.H264)
+            {
+                return new[] { BasisVideoCodec.H264 };
+            }
+            return wanted == BasisVideoCodec.Hevc ? new[] { BasisVideoCodec.Hevc, BasisVideoCodec.H264 } : new[] { BasisVideoCodec.Av1, BasisVideoCodec.Hevc, BasisVideoCodec.H264 };
+        }
+
+        public IBasisVideoContainer OpenContainer(string path, BasisVideoCodec codec, byte[] firstPicture, int width, int height, int frameRate, int bitRate, int audioSampleRate, int audioChannels) =>
+            mp4 ? new Mp4Container(path, firstPicture, width, height, frameRate, bitRate, audioSampleRate, audioChannels) : new BasisMkvContainer(path, codec, firstPicture, width, height, frameRate, audioSampleRate, audioChannels);
 
         /// <summary>The writer wants the parameter sets with the type and every picture after the one before it.</summary>
         private sealed class Mp4Container : IBasisVideoContainer

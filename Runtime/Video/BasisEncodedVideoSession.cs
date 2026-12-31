@@ -22,6 +22,10 @@ namespace Basis
     public interface IBasisPictureEncoder : IDisposable
     {
         BasisEncodedPicture Encoded { get; set; }
+        BasisVideoCodec Codec { get; }
+
+        /// <summary>Whether it keeps the quality of every picture and not a bit rate.</summary>
+        bool KeepsQuality { get; }
         void Encode(byte[] nv12, long time, long duration);
 
         /// <summary>Delivers what is still inside.</summary>
@@ -50,8 +54,8 @@ namespace Basis
         /// The first encoder from <paramref name="choice"/> on that takes this size, best first; the choice then says which one it is. Null with a
         /// reason when none is left.
         /// </summary>
-        IBasisPictureEncoder OpenEncoder(int width, int height, int frameRate, int bitRate, ref int choice, out string reason);
-        IBasisVideoContainer OpenContainer(string path, byte[] firstPicture, int width, int height, int frameRate, int bitRate, int audioSampleRate, int audioChannels);
+        IBasisPictureEncoder OpenEncoder(int width, int height, int frameRate, in BasisVideoEncoding encoding, ref int choice, out string reason);
+        IBasisVideoContainer OpenContainer(string path, BasisVideoCodec codec, byte[] firstPicture, int width, int height, int frameRate, int bitRate, int audioSampleRate, int audioChannels);
     }
 
     /// <summary>
@@ -103,12 +107,13 @@ namespace Basis
         /// <summary>What the encoder at work has not given back, oldest first. The first <see cref="handed"/> of them are inside it.</summary>
         private readonly List<Picture> owed = new List<Picture>();
         private readonly Stack<Pixels> spare = new Stack<Pixels>();
+        private readonly BasisVideoEncoding encoding;
         private BasisSteadyPictures steady;
         private Pixels lastShown;
         private long repeatFrom, repeatUntil;
         private QueuedFrame? held;
         private long heldBeat;
-        private int picturesRepeated;
+        private int picturesRepeated, codec;
         private int handed;
 
         private int evenWidth, evenHeight, bitRate;
@@ -148,11 +153,14 @@ namespace Basis
         /// <summary>Pictures that stand once more because the game had none in time.</summary>
         public int FramesRepeated => Volatile.Read(ref picturesRepeated);
 
+        /// <summary>What the pictures are written as; <see cref="BasisVideoCodec.Auto"/> until an encoder is open.</summary>
+        public BasisVideoCodec Codec => (BasisVideoCodec)Volatile.Read(ref codec);
+
         /// <summary>The size in the file, smaller than asked for when no encoder takes that.</summary>
         public int EncodedWidth => evenWidth;
         public int EncodedHeight => evenHeight;
 
-        public BasisEncodedVideoSession(IBasisVideoBackend backend, int width, int height, int quality, int frameRate, string finalPath, BasisRecordingAudioBuffer audio = null, double audioStartTime = 0, BasisVideoPartNames names = null)
+        public BasisEncodedVideoSession(IBasisVideoBackend backend, int width, int height, int quality, int frameRate, string finalPath, BasisRecordingAudioBuffer audio = null, double audioStartTime = 0, BasisVideoPartNames names = null, BasisVideoEncoding? encoding = null)
         {
             this.backend = backend;
             this.width = width;
@@ -160,6 +168,7 @@ namespace Basis
             this.quality = quality;
             this.frameRate = Math.Max(1, frameRate);
             this.audio = audio;
+            this.encoding = encoding ?? BasisVideoEncoding.Usual;
             SetSize(16);
             this.finalPath = partPath = finalPath;
             this.names = names ?? NamesAfter(finalPath);
@@ -189,7 +198,15 @@ namespace Basis
         {
             evenWidth = Math.Max(2, width * sixteenths / 16 & ~1);
             evenHeight = Math.Max(2, height * sixteenths / 16 & ~1);
-            bitRate = BitRate(evenWidth, evenHeight, frameRate, quality);
+            bitRate = encoding.Control == BasisVideoRateControl.Quality ? BitRate(evenWidth, evenHeight, frameRate, BasisVideoEncoding.SliderFor(encoding.Quantizer))
+                : encoding.BitRate > 0 ? encoding.BitRate : BitRate(evenWidth, evenHeight, frameRate, quality);
+        }
+
+        private IBasisPictureEncoder Ask(ref int choice, out string refused)
+        {
+            BasisVideoEncoding wish = encoding;
+            wish.BitRate = bitRate;
+            return backend.OpenEncoder(evenWidth, evenHeight, frameRate, wish, ref choice, out refused);
         }
 
         /// <summary>Bits a second for the quality slider, which was made for JPEG. Larger pictures and higher rates need less for each pixel.</summary>
@@ -329,8 +346,8 @@ namespace Basis
                 {
                     return null;
                 }
-                // One that ran for a second may do so again; one that did not is not asked again.
-                choice = picturesWritten - before >= frameRate ? 0 : choice + 1;
+                // One that ran for a second may do so again, once. After that only one that ran for a minute, or the recording would fall into many short files.
+                choice = picturesWritten - before >= frameRate * (movedOnBecause == null ? 1 : 60) ? 0 : choice + 1;
                 movedOnBecause = problem;
                 Warn($"A video encoder stopped after {picturesWritten - before} pictures ({problem}), {owed.Count} go to the next one.");
             }
@@ -339,14 +356,14 @@ namespace Basis
         /// <summary>The next encoder that takes the size. While none ever did, the largest size one takes.</summary>
         private IBasisPictureEncoder Open(ref int choice, out string refused)
         {
-            IBasisPictureEncoder encoder = backend.OpenEncoder(evenWidth, evenHeight, frameRate, bitRate, ref choice, out refused);
+            IBasisPictureEncoder encoder = Ask(ref choice, out refused);
             if (encoder == null && !anyOpened)
             {
                 for (int Sixteenths = 15; encoder == null && Sixteenths >= LeastSixteenths; Sixteenths--)
                 {
                     SetSize(Sixteenths);
                     choice = 0;
-                    encoder = backend.OpenEncoder(evenWidth, evenHeight, frameRate, bitRate, ref choice, out _);
+                    encoder = Ask(ref choice, out _);
                 }
                 if (encoder == null)
                 {
@@ -358,6 +375,14 @@ namespace Basis
                 }
             }
             anyOpened |= encoder != null;
+            if (encoder != null)
+            {
+                Volatile.Write(ref codec, (int)encoder.Codec);
+                if (encoding.Control == BasisVideoRateControl.Quality && !encoder.KeepsQuality)
+                {
+                    Warn($"The {encoder.Codec} encoder has no constant quality: about {bitRate / 1000000f:0.#} Mbit/s.");
+                }
+            }
             return encoder;
         }
 
@@ -436,6 +461,11 @@ namespace Basis
                     frameReady.WaitOne(100);
                     DrainAudio(); // the game may stand still while its sound goes on
                 }
+                if (encoding.Uneven)
+                {
+                    Show(frame, 0);
+                    return true;
+                }
                 int missing = steady.Place(frame.Timestamp, frameRate, out long beat);
                 if (missing < 0)
                 {
@@ -476,6 +506,10 @@ namespace Basis
             lastShown = picture;
             picture.Uses = 1;
             Owe(picture, beat, false);
+            if (encoding.Uneven)
+            {
+                owed[owed.Count - 1].Timestamp = frame.Timestamp;
+            }
             if (evenWidth == (width & ~1) && evenHeight == (height & ~1))
             {
                 BasisNv12Converter.FromRgba(frame.Rgba, width, height, picture.Nv12, evenWidth, evenHeight);
@@ -507,7 +541,7 @@ namespace Basis
                     partPath = names.Next();
                     movedOnTo = partPath;
                 }
-                container = backend.OpenContainer(TemporaryPath, stream.ToArray(), evenWidth, evenHeight, frameRate, bitRate, audio?.SampleRate ?? 0, audio != null ? BasisRecordingAudioBuffer.Channels : 0);
+                container = backend.OpenContainer(TemporaryPath, Codec, stream.ToArray(), evenWidth, evenHeight, frameRate, bitRate, audio?.SampleRate ?? 0, audio != null ? BasisRecordingAudioBuffer.Channels : 0);
                 if (audio != null) audioScratch ??= new byte[audio.SampleRate / 10 * BasisRecordingAudioBuffer.BytesPerSampleFrame];
             }
             container.WriteVideo(stream, time, duration, false);

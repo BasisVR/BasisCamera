@@ -42,10 +42,11 @@ namespace Basis.HandheldCameraSystem
         {
             Add(new Part { rect = (RectTransform)field.transform, field = field }, Kind.Slider);
         }
-        internal void Add(FocusableButton button, Kind kind, bool inRows = false)
+        internal void Add(FocusableButton button, Kind kind, bool inRows = false, int columns = 0)
         {
             Add(new Part { rect = (RectTransform)button.transform, button = button }, kind);
             _cells[_parts.Count - 1].InRows = inRows;
+            _cells[_parts.Count - 1].Columns = columns;
         }
         /// <summary>A wide button that comes and goes without moving the slider.</summary>
         internal void SetBeside(FocusableButton button)
@@ -142,7 +143,7 @@ namespace Basis.HandheldCameraSystem
                 {
                     part.field.SetSize(cell.Width, cell.Height);
                 }
-                else if (part.button != null && (cell.Kind == Kind.Wide || cell.Kind == Kind.Reset))
+                else if (part.button != null && (cell.Kind == Kind.Wide || cell.Kind == Kind.Reset || cell.Kind == Kind.Option))
                 {
                     part.button.Resize(size);
                 }

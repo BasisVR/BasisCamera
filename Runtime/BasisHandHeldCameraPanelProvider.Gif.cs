@@ -259,7 +259,8 @@ namespace Basis.BasisUI.HandHeldCamera
             ref bool? lastInteractable,
             bool canStart = true,
             string idleNote = null,
-            string savedNote = null)
+            string savedNote = null,
+            string recordingNote = null)
         {
             string buttonLabel;
             string statusText;
@@ -277,6 +278,7 @@ namespace Basis.BasisUI.HandHeldCamera
                     statusText = clipNumber > 0
                         ? BasisLocalization.Get(keyPrefix + ".status.recordingClip", clipNumber, framesCaptured)
                         : BasisLocalization.Get(keyPrefix + ".status.recording", framesCaptured);
+                    if (recordingNote != null) statusText += "\n" + recordingNote;
                     break;
 
                 case BasisCameraRecordingState.Saving:

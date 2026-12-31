@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.12] - 2026-12-31
+
+- Videos can be recorded in HEVC and AV1 where the graphics card has an encoder for it. Auto picks the best one it is fast enough for.
+- Quality has six named levels and keeps the same quality in every picture instead of a fixed bit rate.
+- New Video drawer on the camera: resolution, frame rate, quality and format.
+- Advanced Settings on the Recording page: codec, rate control, encoder preset, keyframes and frame timing.
+- While recording, the camera shows the time, what is recorded and the free disk space, and says when frames are lost.
+- A quality you had chosen yourself keeps recording as before until you pick a new level.
+- Needs the current Basis developer branch.
+
 ## [0.0.11] - 2026-12-31
 
 - Focal length in millimetres next to Field of View, for people who think in lenses.

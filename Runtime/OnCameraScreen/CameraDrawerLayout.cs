@@ -10,7 +10,7 @@ namespace Basis.HandheldCameraSystem
     /// </summary>
     public static class CameraDrawerLayout
     {
-        public enum Kind { Slider, Small, Wide, Reset, Other }
+        public enum Kind { Slider, Small, Wide, Reset, Other, Caption, Option }
 
         public struct Cell
         {
@@ -26,6 +26,8 @@ namespace Basis.HandheldCameraSystem
             public bool NewRow;
             /// <summary>For wide buttons that stand in rows of two to the right of everything else, where they push nothing down.</summary>
             public bool Beside;
+            /// <summary>For an option: how many stand in a full row of its choice.</summary>
+            public int Columns;
             internal bool Held;
             public float Width, Height;
             public float X, Y;
@@ -34,6 +36,8 @@ namespace Basis.HandheldCameraSystem
         public const float Spacing = 4f, RowGap = 16f, BlockGap = 8f, Padding = 6f;
         public const float FieldWidth = 116f, FieldHeight = 600f, LeastFieldHeight = 456f;
         public const float WideWidth = 236f, WideHeight = 84f, ResetSide = 92f, StripHeight = 44f, BesideGap = 16f;
+        /// <summary>A drawer of choices whose options all show: a caption above each, and rows as wide as the drawer.</summary>
+        public const float TableWidth = 720f, OptionHeight = 62f, OptionGap = 8f, CaptionHeight = 30f, CaptionGap = 4f, TableMargin = 14f;
         private const int UprightColumns = 3, RowColumns = 2;
         /// <summary>What a drawer can hold before it reaches the buttons at the bottom of the screen.</summary>
         public const float Room = 916f;
@@ -42,6 +46,13 @@ namespace Basis.HandheldCameraSystem
         /// <param name="upright">The camera is held on its side.</param>
         public static (float Width, float Height) Arrange(Cell[] cells, int count, bool upright = false)
         {
+            for (int i = 0; i < count; i++)
+            {
+                if (cells[i].Kind == Kind.Option)
+                {
+                    return ArrangeTable(cells, count);
+                }
+            }
             if (upright)
             {
                 return ArrangeUpright(cells, count);
@@ -72,6 +83,42 @@ namespace Basis.HandheldCameraSystem
                 }
             }
             return (width + BesideGap + RowColumns * (WideWidth + Spacing) - Spacing, Math.Max(height, (next + RowColumns - 1) / RowColumns * (WideHeight + RowGap) - RowGap));
+        }
+
+        /// <summary>Captions and their options from top to bottom. Options that are missing leave no hole, and a row that is not full keeps the width of the others.</summary>
+        private static (float Width, float Height) ArrangeTable(Cell[] cells, int count)
+        {
+            float top = TableMargin;
+            int inRow = 0, columns = 1;
+            for (int i = 0; i < count; i++)
+            {
+                ref var cell = ref cells[i];
+                if (!cell.Shown)
+                {
+                    continue;
+                }
+                if (cell.Kind == Kind.Caption)
+                {
+                    top += inRow > 0 ? OptionHeight + OptionGap : 0f;
+                    inRow = 0;
+                    (cell.Width, cell.Height) = (Math.Min(cell.Width, TableWidth), CaptionHeight);
+                    (cell.X, cell.Y) = (TableMargin + cell.Width * 0.5f + CaptionGap, top + CaptionHeight * 0.5f);
+                    top += CaptionHeight + CaptionGap;
+                }
+                else if (cell.Kind == Kind.Option)
+                {
+                    if (inRow > 0 && (inRow == columns || cell.Columns != columns))
+                    {
+                        top += OptionHeight + OptionGap;
+                        inRow = 0;
+                    }
+                    columns = cell.Columns;
+                    (cell.Width, cell.Height) = ((TableWidth - (columns - 1) * OptionGap) / columns, OptionHeight);
+                    (cell.X, cell.Y) = (TableMargin + inRow * (cell.Width + OptionGap) + cell.Width * 0.5f, top + OptionHeight * 0.5f);
+                    inRow++;
+                }
+            }
+            return (TableWidth + 2f * TableMargin, top + (inRow > 0 ? OptionHeight : 0f) + TableMargin);
         }
 
         private static (float Width, float Height) ArrangeLevel(Cell[] cells, int count)

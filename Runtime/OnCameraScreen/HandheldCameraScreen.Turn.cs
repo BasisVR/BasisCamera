@@ -83,6 +83,10 @@ namespace Basis.HandheldCameraSystem
             _question.SetAngle(_angle);
             _tabs.Turn(_laidOut, _angle, _placeShown);
             _status.Shown = _tooltip.Shown = _placeShown;
+            if (_signs != null)
+            {
+                _signs.Shown = _placeShown;
+            }
             PlaceStatus(rotation);
         }
         /// <summary>At the top of the camera, or beside its shutter while it is held on its side.</summary>

@@ -83,6 +83,7 @@ namespace Basis.HandheldCameraSystem
         private ScreenBackdrop _backdrop;
         private CaptureMode _shownMode;
         private Component _tooltipPart;
+        private RecordingSigns _signs;
         private ScreenSpring _markerX, _markerY;
         private Vector2 _leftRest, _rightRest, _dockRest, _cursorSeen;
         private string[] _zoomStepLabels;
@@ -136,6 +137,7 @@ namespace Basis.HandheldCameraSystem
             _exposure.Bind(_sprites);
             BindParts();
             BindReset();
+            _signs = RecordingSigns.Make(this);
             _settingsButton.ApplyState(new FocusableButtonState { labelKey = "menu.provider.cameraSettings", spriteName = "Action/Settings" }, _sprites);
             _closeButton.ApplyState(new FocusableButtonState { labelKey = "ui.close", spriteName = "Action/Close" }, _sprites);
             BasisLocalization.OnLanguageChanged += RefreshLabels;
@@ -177,6 +179,23 @@ namespace Basis.HandheldCameraSystem
                 BasisSettingsSystem.OnSettingsFinishedChanges -= _backdrop.ApplyMenuGradient;
                 _backdrop.Release();
             }
+        }
+        internal RecordingSigns Signs => _signs;
+        /// <summary>A line of text in the font of the screen, for a part made in code.</summary>
+        internal TMP_Text MakeText(string name, Transform parent)
+        {
+            TMP_Text text = Instantiate(_status.Label, parent);
+            text.name = name;
+            text.raycastTarget = false;
+            text.textWrappingMode = TextWrappingModes.NoWrap;
+            text.enableAutoSizing = false;
+            text.text = string.Empty;
+            RectTransform rect = text.rectTransform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.localRotation = Quaternion.identity;
+            rect.localScale = Vector3.one;
+            return text;
         }
         public void OnPointerEnter(PointerEventData eventData) => _pointers.Enter(eventData);
         public void OnPointerExit(PointerEventData eventData) => _pointers.Exit(eventData);
@@ -481,7 +500,11 @@ namespace Basis.HandheldCameraSystem
         private void TickStatus(CaptureMode mode, bool recording, float seconds, float deltaTime)
         {
             _announceFor -= deltaTime;
-            StatusKind kind = recording ? StatusKind.Recording : mode.IsSaving(_camera) ? StatusKind.Saving : _announceFor > 0f ? StatusKind.Announce : StatusKind.None;
+            // A video tells its time in the corner, beside what else there is to know about it.
+            bool video = recording && mode is VideoCaptureMode;
+            _signs.Tick(_theme, _camera, video, deltaTime);
+            _signs.Place(_angle, IsUpright);
+            StatusKind kind = recording && !video ? StatusKind.Recording : mode.IsSaving(_camera) ? StatusKind.Saving : _announceFor > 0f ? StatusKind.Announce : StatusKind.None;
             bool changed = kind != _statusKind;
             _statusKind = kind;
             switch (kind)
@@ -520,7 +543,7 @@ namespace Basis.HandheldCameraSystem
             {
                 _status.Pop();
             }
-            _status.Tick(_theme, kind != StatusKind.None, recording, deltaTime);
+            _status.Tick(_theme, kind != StatusKind.None, kind == StatusKind.Recording, deltaTime);
         }
         private void SetLight(bool recording)
         {

@@ -39,15 +39,24 @@ namespace Basis
                 int kind = stream[start] & 31;
                 if (kind == UnitDelimiter || kind == Sequence || kind == Picture) continue;
                 if (kind == KeySlice) key = true;
-                if (output == null || output.Length < written + 4 + length) Array.Resize(ref output, Math.Max(written + 4 + length, (output?.Length ?? 0) * 2));
-                output[written] = (byte)(length >> 24);
-                output[written + 1] = (byte)(length >> 16);
-                output[written + 2] = (byte)(length >> 8);
-                output[written + 3] = (byte)length;
-                stream.Slice(start, length).CopyTo(output.AsSpan(written + 4));
-                written += 4 + length;
+                AddUnit(stream.Slice(start, length), ref output, ref written);
             }
             return written;
+        }
+
+        internal static void AddUnit(ReadOnlySpan<byte> unit, ref byte[] output, ref int written)
+        {
+            int length = unit.Length;
+            if (output == null || output.Length < written + 4 + length)
+            {
+                Array.Resize(ref output, Math.Max(written + 4 + length, (output?.Length ?? 0) * 2));
+            }
+            output[written] = (byte)(length >> 24);
+            output[written + 1] = (byte)(length >> 16);
+            output[written + 2] = (byte)(length >> 8);
+            output[written + 3] = (byte)length;
+            unit.CopyTo(output.AsSpan(written + 4));
+            written += 4 + length;
         }
 
         /// <summary>The avcC record from the parameter sets in <paramref name="stream"/>, null when it does not hold both.</summary>

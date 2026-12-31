@@ -50,7 +50,7 @@ namespace Basis
             KeyPicture = new Guid("9cdf01d8-a0f0-43ba-b077-eaa06cbd728a"), Unthrottled = new Guid("08b845d8-2b74-4afe-9d53-be16d2d5ae4f"),
             IsAsync = new Guid("f81a699a-649a-497d-8c73-29f8fed6ad7a"), UnlockAsync = new Guid("e5666d6b-3422-4eb6-a421-da7db1f8e207"),
             VideoEncoders = new Guid("f79eac7d-e545-4387-bdee-d647d7bde42a"), AudioEncoders = new Guid("91c64bd0-f91e-4d8c-9276-db248279d975"),
-            Video = FourCC("vids"), Audio = FourCC("auds"), H264 = FourCC("H264"), Nv12 = FourCC("NV12"), Pcm = Format(1), Aac = Format(0x1610);
+            Video = FourCC("vids"), Audio = FourCC("auds"), H264 = FourCC("H264"), Hevc = FourCC("HEVC"), Av1 = FourCC("AV01"), Nv12 = FourCC("NV12"), Pcm = Format(1), Aac = Format(0x1610);
 
         private static readonly object gate = new object();
         private static bool tried;

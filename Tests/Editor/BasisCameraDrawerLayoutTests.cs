@@ -257,5 +257,30 @@ namespace Basis.Tests.Camera
             Assert.That((focus[1].Y, focus[2].Y), Is.EqualTo((focus[0].Y, focus[0].Y)));
             NothingOverlapsOrSticksOut(focus, width, height);
         }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AChoiceWithEveryOptionShown_KeepsItsRowsUnderItsCaption(bool upright)
+        {
+            var cells = new List<Cell>();
+            foreach (int columns in new[] { 4, 4, 3, 4 })
+            {
+                cells.Add(new Cell { Kind = Kind.Caption, Shown = true, Width = 150f, Height = CameraDrawerLayout.CaptionHeight });
+                for (int i = 0; i < (columns == 3 ? 6 : 4); i++)
+                {
+                    cells.Add(new Cell { Kind = Kind.Option, Columns = columns, Shown = true });
+                }
+            }
+            var all = cells.ToArray();
+            var (width, height) = CameraDrawerLayout.Arrange(all, all.Length, upright);
+            NothingOverlapsOrSticksOut(all, width, height);
+            Assert.That(width, Is.EqualTo(CameraDrawerLayout.TableWidth + 2f * CameraDrawerLayout.TableMargin));
+            Assert.That(height, Is.LessThanOrEqualTo(CameraDrawerLayout.Room));
+            Assert.That(all[14].Y > all[13].Y && all[14].X == all[11].X, Is.True, "six in rows of three");
+            all[^2].Shown = false; // a format this computer cannot write leaves no hole
+            float last = all[^2].X;
+            CameraDrawerLayout.Arrange(all, all.Length, upright);
+            Assert.That(all[^1].X, Is.EqualTo(last));
+        }
     }
 }

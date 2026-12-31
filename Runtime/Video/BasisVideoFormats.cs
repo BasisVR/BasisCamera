@@ -36,17 +36,18 @@ namespace Basis
     {
         private readonly struct Key : IEquatable<Key>
         {
-            private readonly int format, width, height, rate;
-            public Key(BasisVideoFormat format, int width, int height, int rate)
+            private readonly int format, codec, width, height, rate;
+            public Key(BasisVideoFormat format, BasisVideoCodec codec, int width, int height, int rate)
             {
                 this.format = (int)format;
+                this.codec = (int)codec;
                 this.width = width;
                 this.height = height;
                 this.rate = rate;
             }
-            public bool Equals(Key other) => format == other.format && width == other.width && height == other.height && rate == other.rate;
+            public bool Equals(Key other) => format == other.format && codec == other.codec && width == other.width && height == other.height && rate == other.rate;
             public override bool Equals(object other) => other is Key key && Equals(key);
-            public override int GetHashCode() => HashCode.Combine(format, width, height, rate);
+            public override int GetHashCode() => HashCode.Combine(format, codec, width, height, rate);
         }
 
         public static readonly string[] NameKeys = { "camera.video.format.avi", "camera.video.format.mp4", "camera.video.format.mkv" };
@@ -56,8 +57,10 @@ namespace Basis
         {
             public readonly BasisVideoFormatState State;
             public readonly int Width, Height;
-            public Answer(BasisVideoFormatState state, int width, int height)
+            public readonly BasisVideoCodec Codec;
+            public Answer(BasisVideoFormatState state, int width, int height, BasisVideoCodec codec = BasisVideoCodec.Auto)
             {
+                Codec = codec;
                 State = state;
                 Width = width;
                 Height = height;
@@ -66,7 +69,11 @@ namespace Basis
 
         private static readonly ConcurrentDictionary<Key, Answer> known = new ConcurrentDictionary<Key, Answer>();
         private static readonly object oneAtATime = new object();
+        private static int onCard;
         private static int trials;
+
+        /// <summary>Whether what writes this codec is part of the graphics card. Known once a try with it is over.</summary>
+        public static bool OnGraphicsCard(BasisVideoCodec codec) => (Volatile.Read(ref onCard) & 1 << (int)codec) != 0;
 
         /// <summary>Whether this platform has anything besides AVI at all.</summary>
         public static bool HasChoice
@@ -85,11 +92,11 @@ namespace Basis
         public static string Extension(BasisVideoFormat format) => format == BasisVideoFormat.Mp4 ? ".mp4" : format == BasisVideoFormat.Mkv ? ".mkv" : ".avi";
 
         /// <summary>The kept answer. Asks in the background when there is none yet.</summary>
-        public static BasisVideoFormatState Check(BasisVideoFormat format, int width, int height, int frameRate)
+        public static BasisVideoFormatState Check(BasisVideoFormat format, int width, int height, int frameRate, BasisVideoCodec codec = BasisVideoCodec.H264)
         {
             if (format == BasisVideoFormat.Avi) return BasisVideoFormatState.Good;
             if (!HasChoice) return BasisVideoFormatState.NoSystemParts;
-            Key key = KeyOf(format, width, height, frameRate);
+            Key key = KeyOf(format, width, height, frameRate, codec);
             if (known.TryGetValue(key, out Answer answer)) return answer.State;
             known[key] = new Answer(BasisVideoFormatState.Unknown, width, height);
             int rate = RateOf(frameRate);
@@ -98,41 +105,48 @@ namespace Basis
                 lock (oneAtATime)
                 {
                     // Both hold the same pictures. What is left of MKV is our own and works everywhere.
-                    bool tried = format == BasisVideoFormat.Mkv & known.TryGetValue(KeyOf(BasisVideoFormat.Mp4, width, height, rate), out Answer other) && other.State == BasisVideoFormatState.Good;
-                    known[key] = tried ? other : Try(format, width, height, rate);
+                    bool tried = format == BasisVideoFormat.Mkv & codec == BasisVideoCodec.H264 & known.TryGetValue(KeyOf(BasisVideoFormat.Mp4, width, height, rate, codec), out Answer other) && other.State == BasisVideoFormatState.Good;
+                    known[key] = tried ? other : Try(format, width, height, rate, codec);
                 }
             }) { IsBackground = true, Name = "BasisVideoTrial" }.Start();
             return BasisVideoFormatState.Unknown;
         }
 
         private static int RateOf(int frameRate) => frameRate <= 30 ? 30 : frameRate <= 60 ? 60 : 120;
-        private static Key KeyOf(BasisVideoFormat format, int width, int height, int frameRate) => new Key(format, width, height, RateOf(frameRate));
+        private static Key KeyOf(BasisVideoFormat format, int width, int height, int frameRate, BasisVideoCodec codec = BasisVideoCodec.H264) => new Key(format, format == BasisVideoFormat.Mp4 ? BasisVideoCodec.H264 : codec, width, height, RateOf(frameRate));
+
+        /// <summary>
+        /// What a wish for a codec comes out as in an MKV here: the wish itself, or what is used in its place. <see cref="BasisVideoCodec.Auto"/>
+        /// while it is not known; <see cref="Check"/> asks.
+        /// </summary>
+        public static BasisVideoCodec CodecOf(BasisVideoCodec wanted, int width, int height, int frameRate) =>
+            known.TryGetValue(KeyOf(BasisVideoFormat.Mkv, width, height, frameRate, wanted), out Answer answer) && answer.State == BasisVideoFormatState.Good ? answer.Codec : BasisVideoCodec.Auto;
 
         /// <summary>
         /// What a video is recorded as. Only a system without any encoder makes the wish an AVI: a recording asks every encoder itself, and one that
         /// failed in a try may work now.
         /// </summary>
-        public static BasisVideoFormat Usable(BasisVideoFormat wanted, int width, int height, int frameRate)
+        public static BasisVideoFormat Usable(BasisVideoFormat wanted, int width, int height, int frameRate, BasisVideoCodec codec = BasisVideoCodec.H264)
         {
             if (!HasChoice) return BasisVideoFormat.Avi;
-            BasisVideoFormatState state = known.TryGetValue(KeyOf(wanted, width, height, frameRate), out Answer answer) ? answer.State : BasisVideoFormatState.Unknown;
+            BasisVideoFormatState state = known.TryGetValue(KeyOf(wanted, width, height, frameRate, codec), out Answer answer) ? answer.State : BasisVideoFormatState.Unknown;
             return state == BasisVideoFormatState.NoSystemParts || state == BasisVideoFormatState.NoEncoder ? BasisVideoFormat.Avi : wanted;
         }
 
         /// <summary>Makes the size the largest one an encoder takes, where a try found that to be smaller. True when it did.</summary>
-        public static bool Fit(BasisVideoFormat format, int frameRate, ref int width, ref int height)
+        public static bool Fit(BasisVideoFormat format, int frameRate, ref int width, ref int height, BasisVideoCodec codec = BasisVideoCodec.H264)
         {
-            if (!known.TryGetValue(KeyOf(format, width, height, frameRate), out Answer answer) || answer.State != BasisVideoFormatState.Good || answer.Width == width && answer.Height == height) return false;
+            if (!known.TryGetValue(KeyOf(format, width, height, frameRate, codec), out Answer answer) || answer.State != BasisVideoFormatState.Good || answer.Width == width && answer.Height == height) return false;
             width = answer.Width;
             height = answer.Height;
             return true;
         }
 
         /// <summary>A recording in this format came out well, whatever a try had said.</summary>
-        public static void Worked(BasisVideoFormat format, int width, int height, int frameRate)
+        public static void Worked(BasisVideoFormat format, int width, int height, int frameRate, BasisVideoCodec codec = BasisVideoCodec.H264, BasisVideoCodec written = BasisVideoCodec.H264)
         {
-            Key key = KeyOf(format, width, height, frameRate);
-            if (known.TryGetValue(key, out Answer answer) && answer.State == BasisVideoFormatState.Refused) known[key] = new Answer(BasisVideoFormatState.Good, width, height);
+            Key key = KeyOf(format, width, height, frameRate, codec);
+            if (known.TryGetValue(key, out Answer answer) && answer.State == BasisVideoFormatState.Refused) known[key] = new Answer(BasisVideoFormatState.Good, width, height, written);
         }
 
         /// <summary>Lets every refused format be tried again. An encoder may have been busy.</summary>
@@ -152,7 +166,7 @@ namespace Basis
             return null;
         }
 
-        private static Answer Try(BasisVideoFormat format, int width, int height, int frameRate)
+        private static Answer Try(BasisVideoFormat format, int width, int height, int frameRate, BasisVideoCodec codec)
         {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             try
@@ -173,20 +187,79 @@ namespace Basis
                 BasisDebug.LogWarning($"Only AVI videos on this computer: {e.Message}", BasisDebug.LogTag.Camera);
                 return new Answer(BasisVideoFormatState.NoSystemParts, width, height);
             }
+            if (codec == BasisVideoCodec.Auto)
+            {
+                codec = Best(each => Writes(each, width, height, frameRate), each => BasisWindowsVideoEncoder.PicturesASecond(each, width, height, frameRate, Wish(each)), frameRate);
+            }
 #endif
             int fitWidth = width, fitHeight = height;
-            string problem = Record(Backend(format), format, ref fitWidth, ref fitHeight, frameRate);
+            string problem = Record(Backend(format), format, ref fitWidth, ref fitHeight, frameRate, ref codec);
             for (int Again = 0; problem == BasisMediaException.NoAnswer && Again < 2; Again++)
             {
-                problem = Record(Backend(format), format, ref fitWidth, ref fitHeight, frameRate);
+                problem = Record(Backend(format), format, ref fitWidth, ref fitHeight, frameRate, ref codec);
             }
-            if (problem == null) return new Answer(BasisVideoFormatState.Good, fitWidth, fitHeight);
+            if (problem == null)
+            {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+                if (BasisWindowsVideoEncoder.HasHardware(codec))
+                {
+                    int now = Volatile.Read(ref onCard), before;
+                    do
+                    {
+                        before = now;
+                        now = Interlocked.CompareExchange(ref onCard, before | 1 << (int)codec, before);
+                    }
+                    while (now != before);
+                }
+#endif
+                return new Answer(BasisVideoFormatState.Good, fitWidth, fitHeight, codec);
+            }
             BasisDebug.LogWarning($"No {format} videos at {width}x{height} and {frameRate} pictures a second: {problem}", BasisDebug.LogTag.Camera);
             return new Answer(BasisVideoFormatState.Refused, width, height);
         }
 
+        /// <summary>
+        /// What Auto stands for: the first of AV1 and HEVC that this computer writes and that is quicker than the recording needs, else H.264, which
+        /// every encoder gets through fastest.
+        /// </summary>
+        public static BasisVideoCodec Best(Func<BasisVideoCodec, bool> writes, Func<BasisVideoCodec, double> picturesASecond, int frameRate)
+        {
+            foreach (BasisVideoCodec each in new[] { BasisVideoCodec.Av1, BasisVideoCodec.Hevc })
+            {
+                if (writes(each) && picturesASecond(each) >= frameRate * RoomToSpare)
+                {
+                    return each;
+                }
+            }
+            return BasisVideoCodec.H264;
+        }
+
+        /// <summary>An encoder shares its card with a game, and what it was tried with is lighter than some scenes.</summary>
+        internal const double RoomToSpare = 1.15;
+
+        private static bool Writes(BasisVideoCodec codec, int width, int height, int frameRate)
+        {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+            if (!BasisWindowsVideoEncoder.HasHardware(codec))
+            {
+                return false;
+            }
+#endif
+            int fitWidth = width, fitHeight = height;
+            BasisVideoCodec written = codec;
+            return Record(Backend(BasisVideoFormat.Mkv), BasisVideoFormat.Mkv, ref fitWidth, ref fitHeight, frameRate, ref written) == null && written == codec && fitWidth == width && fitHeight == height;
+        }
+
+        private static BasisVideoEncoding Wish(BasisVideoCodec codec)
+        {
+            BasisVideoEncoding wish = BasisVideoEncoding.Usual;
+            (wish.Codec, wish.Control, wish.Quantizer) = (codec, BasisVideoRateControl.Quality, BasisVideoEncoding.UsualQuantizer);
+            (wish.Care, wish.BitRate) = (BasisVideoEncoding.CareOf(BasisVideoPreset.Quality), 20000000);
+            return wish;
+        }
+
         /// <summary>A few black pictures with silence, in the temporary folder. Null when the file came out, with the size that is in it.</summary>
-        internal static string Record(IBasisVideoBackend backend, BasisVideoFormat format, ref int width, ref int height, int frameRate)
+        internal static string Record(IBasisVideoBackend backend, BasisVideoFormat format, ref int width, ref int height, int frameRate, ref BasisVideoCodec codec)
         {
             string path = Path.Combine(Path.GetTempPath(), $"BasisVideoTrial_{System.Diagnostics.Process.GetCurrentProcess().Id}_{Environment.TickCount}_{Interlocked.Increment(ref trials)}{Extension(format)}");
             string written = null, more = null;
@@ -194,7 +267,7 @@ namespace Basis
             {
                 var audio = new BasisRecordingAudioBuffer(48000, 1f);
                 audio.Write(new float[9600], 2);
-                var session = new BasisEncodedVideoSession(backend, width, height, 30, frameRate, path, audio);
+                var session = new BasisEncodedVideoSession(backend, width, height, 30, frameRate, path, audio, encoding: Wish(codec));
                 if (!session.Start()) return session.FailureMessage;
                 for (int Index = 0; Index < 6; Index++)
                 {
@@ -207,6 +280,7 @@ namespace Basis
                     Thread.Sleep(10);
                 }
                 written = session.FinalPath;
+                codec = session.Codec;
                 more = session.MovedOnTo;
                 if (session.EncodedWidth < width - 1)
                 {

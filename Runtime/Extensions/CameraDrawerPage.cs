@@ -25,7 +25,7 @@ namespace Basis.HandheldCameraSystem
         internal virtual bool OnTop => false;
     }
 
-    /// <summary>The drawers besides zoom, focus and exposure, the camera's own Effects, Layers, Position, Rotation, Who and Fly Speed among them. Cameras already open pick up changes on their next frame.</summary>
+    /// <summary>The drawers besides zoom, focus and exposure, the camera's own Effects, Video, Layers, Position, Rotation, Who and Fly Speed among them. Cameras already open pick up changes on their next frame.</summary>
     [NoAutoStaticsCleanup]
     public static class CameraDrawers
     {
@@ -34,6 +34,7 @@ namespace Basis.HandheldCameraSystem
         static CameraDrawers()
         {
             registry.Add(new EffectsDrawer());
+            registry.Add(new VideoDrawer());
             registry.Add(new LayersDrawer());
             registry.Add(new PositionDrawer());
             registry.Add(new RotationDrawer());
@@ -176,6 +177,41 @@ namespace Basis.HandheldCameraSystem
             FocusableButton button = AddButton(state, pressed, canUse, shown, CameraDrawerLayout.Kind.Wide);
             button.Widen(WideButton);
             ResetTarget.Set(button, standard);
+            return button;
+        }
+        /// <summary>A choice whose options all show, under a caption. The options after it belong to it.</summary>
+        /// <param name="label">A localization key, or the text itself.</param>
+        internal void AddCaption(string label)
+        {
+            _column = null;
+            TMP_Text caption = Screen.MakeText("Caption", Root);
+            caption.fontSize = CaptionSize;
+            caption.alignment = TextAlignmentOptions.MidlineLeft;
+            caption.text = CameraText.Of(label);
+            Vector2 size = new Vector2(Mathf.Min(caption.preferredWidth + 2f, CameraDrawerLayout.TableWidth), CameraDrawerLayout.CaptionHeight);
+            LayoutElement layout = caption.gameObject.AddComponent<LayoutElement>();
+            layout.minWidth = layout.preferredWidth = size.x;
+            layout.minHeight = layout.preferredHeight = size.y;
+            Screen.Theme.Add(caption);
+            _parts.NextGroup();
+            _parts.Add(caption.rectTransform, CameraDrawerLayout.Kind.Caption);
+        }
+        private const float CaptionSize = 24f;
+        /// <summary>One option of the choice named by the caption before it.</summary>
+        /// <param name="columns">How many stand in a full row.</param>
+        internal FocusableButton AddOption(int columns, Func<FocusableButtonState> state, Action pressed, Func<bool> canUse = null, Func<bool> shown = null, ControlDefault standard = null)
+        {
+            if (_column == null)
+            {
+                AddColumn();
+            }
+            FocusableButton button = UnityEngine.Object.Instantiate(_buttonPrefab, _column);
+            button.name = "Option " + _slots.Count;
+            button.onClick.AddListener(() => pressed());
+            button.Widen(new Vector2(CameraDrawerLayout.TableWidth / columns, CameraDrawerLayout.OptionHeight));
+            ResetTarget.Set(button, standard);
+            _parts.Add(button, CameraDrawerLayout.Kind.Option, columns: columns);
+            _slots.Add(new Slot { button = button, state = state, canUse = canUse, shown = shown });
             return button;
         }
         /// <summary>From here on wide buttons fill rows, for a drawer whose buttons come and go.</summary>

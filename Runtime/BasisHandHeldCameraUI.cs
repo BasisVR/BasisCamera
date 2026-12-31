@@ -330,6 +330,13 @@ public partial class BasisHandHeldCameraUI
         }
     }
 
+    /// <summary>The settings panel, on the recording page.</summary>
+    internal static void OpenRecordingPanel()
+    {
+        Basis.BasisUI.HandHeldCamera.BasisHandHeldCameraPanelProvider.ShowRecordingNext();
+        BasisMainMenu.OpenWithProvider(Basis.BasisUI.HandHeldCamera.BasisHandHeldCameraPanelProvider.StaticTitle);
+    }
+
     private void OpenCameraPanel()
     {
         BasisMainMenu.OpenWithProvider(Basis.BasisUI.HandHeldCamera.BasisHandHeldCameraPanelProvider.StaticTitle);
@@ -952,6 +959,14 @@ public partial class BasisHandHeldCameraUI
             videoWidth = HHC != null ? HHC.VideoRecordingWidth : baseline.videoWidth,
             videoQuality = HHC != null ? HHC.VideoRecordingQuality : baseline.videoQuality,
             videoFormat = HHC != null ? (int)HHC.VideoRecordingFormat : baseline.videoFormat,
+            videoCodec = HHC != null ? (int)HHC.VideoRecordingCodec : baseline.videoCodec,
+            videoRateControl = HHC != null ? (int)HHC.VideoRecordingRateControl : baseline.videoRateControl,
+            videoQuantizer = HHC != null ? HHC.VideoRecordingQuantizer : baseline.videoQuantizer,
+            videoMegabits = HHC != null ? HHC.VideoRecordingMegabits : baseline.videoMegabits,
+            videoPreset = HHC != null ? (int)HHC.VideoRecordingPreset : baseline.videoPreset,
+            videoKeySeconds = HHC != null ? HHC.VideoRecordingKeySeconds : baseline.videoKeySeconds,
+            videoUneven = HHC != null && HHC.VideoRecordingUneven,
+            videoAdvanced = HHC != null && HHC.VideoRecordingAdvanced,
             videoTimeLimit = HHC == null || HHC.VideoRecordingTimeLimit,
             videoContinuousClips = HHC != null && HHC.VideoContinuousClips,
             photogrammetryDistanceMeters = HHC != null ? HHC.PhotogrammetryDistanceMeters : baseline.photogrammetryDistanceMeters,
@@ -1333,6 +1348,18 @@ public partial class BasisHandHeldCameraUI
             settings.focusMode = (int)(settings.useManualFocus && !settings.autoFocusFollowSubject ? BasisCameraFocusMode.PressedPerson : BasisCameraFocusMode.Subject);
             settings.keepAvatarSharp = true;
         }
+        if (settings.settingsVersion < 25)
+        {
+            var defaults = new CameraSettings();
+            bool chosen = settings.videoQuality != defaults.videoQuality;
+            // A number somebody chose records as it did until a level is picked.
+            settings.videoCodec = chosen ? (int)BasisVideoCodec.H264 : defaults.videoCodec;
+            settings.videoRateControl = chosen ? (int)BasisVideoRateControl.Variable : defaults.videoRateControl;
+            settings.videoPreset = chosen ? (int)BasisVideoPreset.Automatic : defaults.videoPreset;
+            settings.videoKeySeconds = chosen ? 1f : defaults.videoKeySeconds;
+            settings.videoQuantizer = defaults.videoQuantizer;
+            settings.videoMegabits = 0;
+        }
         settings.modifiers.Sanitize();
         settings.settingsVersion = CameraSettings.CurrentVersion;
     }
@@ -1637,6 +1664,14 @@ public partial class BasisHandHeldCameraUI
         HHC.SetVideoRecordingWidth(settings.videoWidth);
         HHC.SetVideoRecordingQuality(settings.videoQuality);
         HHC.SetVideoRecordingFormat(BasisVideoFormats.Sanitize(settings.videoFormat));
+        HHC.VideoRecordingCodec = (BasisVideoCodec)Mathf.Clamp(settings.videoCodec, 0, (int)BasisVideoCodec.Av1);
+        HHC.VideoRecordingRateControl = (BasisVideoRateControl)Mathf.Clamp(settings.videoRateControl, 0, (int)BasisVideoRateControl.Constant);
+        HHC.VideoRecordingPreset = (BasisVideoPreset)Mathf.Clamp(settings.videoPreset, 0, (int)BasisVideoPreset.Quality);
+        HHC.SetVideoRecordingQuantizer(settings.videoQuantizer);
+        HHC.SetVideoRecordingMegabits(settings.videoMegabits);
+        HHC.SetVideoRecordingKeySeconds(settings.videoKeySeconds);
+        HHC.VideoRecordingUneven = settings.videoUneven;
+        HHC.VideoRecordingAdvanced = settings.videoAdvanced;
         HHC.VideoRecordingTimeLimit = settings.videoTimeLimit;
         HHC.VideoContinuousClips = settings.videoContinuousClips;
         HHC.SetPhotogrammetryDistance(settings.photogrammetryDistanceMeters);

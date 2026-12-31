@@ -1,16 +1,16 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
-
 namespace Basis
 {
     /// <summary>
-    /// One H.264 encoder of the system, the graphics card's before the one that runs on the processor. Lives on the thread that made it. A picture
+    /// One video encoder of the system, the graphics card's before the one that runs on the processor. Lives on the thread that made it. A picture
     /// goes in as NV12 and comes out, usually some calls later.
     /// </summary>
-    internal sealed unsafe class BasisWindowsH264Encoder : IBasisPictureEncoder
+    internal sealed unsafe class BasisWindowsVideoEncoder : IBasisPictureEncoder
     {
         private const int NeedMoreInput = unchecked((int)0xC00D6D72), StreamChange = unchecked((int)0xC00D6D61), NoEventYet = unchecked((int)0xC00D3E80), NotAccepting = unchecked((int)0xC00D36B5);
         private const int EventNeedInput = 601, EventHaveOutput = 602, EventDrained = 603;
@@ -19,7 +19,8 @@ namespace Basis
 
         private static readonly Guid TransformId = new Guid("bf94c121-5b05-4e6f-8000-ba598961414d"), EventsId = new Guid("2cd0bd52-bcd5-4b89-b62c-eadc0c031e7d"), CodecId = new Guid("901db4c7-31ce-41a2-85dc-8fa0bf41b8da"), ShutdownId = new Guid("97ec2ea4-0e42-4937-97ac-9d6d328824e1"),
             RateControl = new Guid("1c0608e9-370c-4710-8a58-cb6181c42423"), MeanRate = new Guid("f7222374-2144-4815-b550-a37f8e12ee52"), MaxRate = new Guid("9651eae4-39b9-4ebf-85ef-d7f444ec7465"),
-            BufferSize = new Guid("0db96574-b6a4-4c8b-8106-3773de0310cd"), KeyDistance = new Guid("95f31b26-95a4-41aa-9303-246a7fc6eef1"), TwoWayPictures = new Guid("8d390aac-dc5c-4200-b57f-814d04babab2");
+            BufferSize = new Guid("0db96574-b6a4-4c8b-8106-3773de0310cd"), KeyDistance = new Guid("95f31b26-95a4-41aa-9303-246a7fc6eef1"), TwoWayPictures = new Guid("8d390aac-dc5c-4200-b57f-814d04babab2"),
+            QuantizerKey = new Guid("2cb5696b-23fb-4ce1-a0f9-ef5b90fd55ca"), QualityAgainstSpeed = new Guid("98332df8-03cd-476b-89fa-3f9e442dec9f");
 
         [StructLayout(LayoutKind.Sequential)]
         private struct OutputBuffer
@@ -52,18 +53,26 @@ namespace Basis
         [DllImport("kernel32", ExactSpelling = true)] private static extern int CloseHandle(IntPtr handle);
 
         public bool Hardware { get; }
+        public BasisVideoCodec Codec { get; }
+
+        /// <summary>Whether the encoder took the wish for the same quality in every picture. Without it, it goes by a bit rate.</summary>
+        public bool KeepsQuality { get; private set; }
+
+        /// <summary>The quality number it was given, on its own scale.</summary>
+        public int Quantizer { get; private set; }
         public BasisEncodedPicture Encoded { get; set; }
 
-        private BasisWindowsH264Encoder(void* transform, int width, int height, int frameRate, int bitRate, bool hardware)
+        private BasisWindowsVideoEncoder(void* transform, BasisVideoCodec codec, int width, int height, int frameRate, in BasisVideoEncoding encoding, bool hardware)
         {
             this.transform = transform;
+            Codec = codec;
             this.width = width;
             this.height = height;
             this.frameRate = frameRate;
             Hardware = hardware;
             try
             {
-                Configure(bitRate);
+                Configure(encoding);
             }
             catch
             {
@@ -73,16 +82,19 @@ namespace Basis
         }
 
         /// <summary>
-        /// The first encoder from <paramref name="choice"/> on that takes this size and rate, counted over the graphics card's and then the
-        /// processor's. <paramref name="reason"/> holds what the last one said when none does.
+        /// The first encoder from <paramref name="choice"/> on that takes this size and rate, counted over the graphics card's for every codec in
+        /// <paramref name="codecs"/> and then the processor's for H.264, the only one it is fast enough for. <paramref name="reason"/> holds what the
+        /// last one said when none does.
         /// </summary>
-        internal static BasisWindowsH264Encoder Open(int width, int height, int frameRate, int bitRate, bool allowHardware, ref int choice, out string reason)
+        internal static BasisWindowsVideoEncoder Open(ReadOnlySpan<BasisVideoCodec> codecs, int width, int height, int frameRate, in BasisVideoEncoding encoding, bool allowHardware, ref int choice, out string reason)
         {
-            reason = "no H.264 encoder";
+            reason = "no video encoder";
             int place = 0;
-            for (int Pass = allowHardware ? 0 : 1; Pass < 2; Pass++)
+            for (int Pass = allowHardware ? 0 : codecs.Length; Pass <= codecs.Length; Pass++)
             {
-                void** list = BasisWindowsMedia.Transforms(BasisWindowsMedia.VideoEncoders, Pass == 0 ? HardwareFlags : SoftwareFlags, BasisWindowsMedia.Video, BasisWindowsMedia.H264, out int count);
+                bool hardware = Pass < codecs.Length;
+                BasisVideoCodec codec = hardware ? codecs[Pass] : BasisVideoCodec.H264;
+                void** list = BasisWindowsMedia.Transforms(BasisWindowsMedia.VideoEncoders, hardware ? HardwareFlags : SoftwareFlags, BasisWindowsMedia.Video, FormatOf(codec), out int count);
                 try
                 {
                     for (int Index = 0; Index < count; Index++, place++)
@@ -99,7 +111,7 @@ namespace Basis
                         try
                         {
                             choice = place;
-                            return new BasisWindowsH264Encoder(made, width, height, frameRate, bitRate, Pass == 0);
+                            return new BasisWindowsVideoEncoder(made, codec, width, height, frameRate, encoding, hardware);
                         }
                         catch (BasisMediaException e)
                         {
@@ -115,8 +127,93 @@ namespace Basis
             return null;
         }
 
-        private void Configure(int bitRate)
+        internal static Guid FormatOf(BasisVideoCodec codec) => codec == BasisVideoCodec.Av1 ? BasisWindowsMedia.Av1 : codec == BasisVideoCodec.Hevc ? BasisWindowsMedia.Hevc : BasisWindowsMedia.H264;
+
+        /// <summary>Whether the graphics card brings an encoder for this. Only a try tells whether it works.</summary>
+        internal static bool HasHardware(BasisVideoCodec codec)
         {
+            void** list = BasisWindowsMedia.Transforms(BasisWindowsMedia.VideoEncoders, HardwareFlags, BasisWindowsMedia.Video, FormatOf(codec), out int count);
+            BasisWindowsMedia.FreeTransforms(list, count);
+            return count > 0;
+        }
+
+        /// <summary>How many pictures a second the graphics card's encoder for this gets through, 0 when it has none that works. An idle card is slow at
+        /// first, so it gets up to five short rounds, and the best counts. Done as soon as that is enough for the frame rate.</summary>
+        internal static double PicturesASecond(BasisVideoCodec codec, int width, int height, int frameRate, in BasisVideoEncoding encoding)
+        {
+            const int RunIn = 10, Counted = 40, Rounds = 5;
+            int choice = 0, given = 0;
+            using BasisWindowsVideoEncoder encoder = Open(new[] { codec }, width, height, frameRate, encoding, true, ref choice, out _);
+            if (encoder == null || encoder.Codec != codec || !encoder.Hardware)
+            {
+                return 0;
+            }
+            var pictures = new byte[2][];
+            for (int Index = 0; Index < pictures.Length; Index++)
+            {
+                pictures[Index] = new byte[width * height * 3 / 2];
+                Speckle(pictures[Index], width * height, Index);
+            }
+            encoder.Encoded = (_, _, _) => given++;
+            double best = 0;
+            int at = 0;
+            for (int Round = 0; Round < Rounds && best < frameRate * BasisVideoFormats.RoomToSpare; Round++)
+            {
+                long from = 0;
+                for (int Index = 0; Index < RunIn + Counted; Index++, at++)
+                {
+                    if (Index == RunIn)
+                    {
+                        from = Stopwatch.GetTimestamp();
+                    }
+                    encoder.Encode(pictures[at & 1], at * 10000000L / frameRate, 10000000L / frameRate);
+                }
+                best = Math.Max(best, Counted * (double)Stopwatch.Frequency / Math.Max(1, Stopwatch.GetTimestamp() - from));
+            }
+            encoder.Drain();
+            return given < Counted ? 0 : best;
+        }
+
+        /// <summary>Something with detail that moves, so that the encoder has as much to do as with a game.</summary>
+        private static void Speckle(byte[] nv12, int pixels, int moved)
+        {
+            uint seed = 1;
+            for (int Index = 0; Index < pixels; Index++)
+            {
+                seed = seed * 1664525 + 1013904223;
+                nv12[Index] = (byte)(64 + ((Index / 8 + moved * 3) & 63) + (seed >> 28));
+            }
+            Array.Fill(nv12, (byte)128, pixels, nv12.Length - pixels);
+        }
+
+        /// <summary>The same quality in every picture: the mode first, then the number, on the scale the encoder says it has.</summary>
+        private bool AskForQuality(void* codec, int quantizer)
+        {
+            if (!Tell(codec, RateControl, 3))
+            {
+                return false;
+            }
+            int least = 0, most = 51;
+            Guid key = QuantizerKey;
+            Variant low = default, high = default, step = default;
+            if (((delegate* unmanaged[Stdcall]<void*, Guid*, Variant*, Variant*, Variant*, int>)BasisWindowsMedia.Table(codec)[5])(codec, &key, &low, &high, &step) >= 0 && (ushort)high.Number > (ushort)low.Number)
+            {
+                (least, most) = ((ushort)low.Number, (ushort)high.Number);
+            }
+            else if (Codec == BasisVideoCodec.Av1)
+            {
+                most = 255;
+            }
+            Quantizer = BasisVideoEncoding.QuantizerFor(Codec, quantizer, least, most);
+            // One number for every kind of picture. With one for each kind an encoder may answer yes and keep its own, so the answer is read back.
+            Variant all = new Variant { Kind = 21, Long = (ulong)Quantizer }, kept = default;
+            return ((delegate* unmanaged[Stdcall]<void*, Guid*, Variant*, int>)BasisWindowsMedia.Table(codec)[9])(codec, &key, &all) >= 0
+                && ((delegate* unmanaged[Stdcall]<void*, Guid*, Variant*, int>)BasisWindowsMedia.Table(codec)[8])(codec, &key, &kept) >= 0 && (ushort)kept.Number == Quantizer;
+        }
+
+        private void Configure(in BasisVideoEncoding encoding)
+        {
+            int bitRate = encoding.BitRate;
             void* attributes = null;
             if (((delegate* unmanaged[Stdcall]<void*, void**, int>)BasisWindowsMedia.Table(transform)[8])(transform, &attributes) >= 0 && attributes != null)
             {
@@ -133,22 +230,31 @@ namespace Basis
 
             if (BasisWindowsMedia.Query(transform, CodecId, out void* codec))
             {
-                // Peak rate above the mean, no pictures that need a later one, a key picture every second. An encoder may refuse any of these and still work.
-                Tell(codec, RateControl, 1);
-                Tell(codec, MeanRate, (uint)bitRate);
-                Tell(codec, MaxRate, (uint)Math.Min(int.MaxValue, bitRate * 3L / 2));
-                Tell(codec, BufferSize, (uint)bitRate);
+                // No pictures that need a later one. An encoder may refuse any of these and still work.
+                KeepsQuality = encoding.Control == BasisVideoRateControl.Quality && AskForQuality(codec, encoding.Quantizer);
+                if (!KeepsQuality)
+                {
+                    bool constant = encoding.Control == BasisVideoRateControl.Constant;
+                    Tell(codec, RateControl, constant ? 0u : 1u);
+                    Tell(codec, MeanRate, (uint)bitRate);
+                    Tell(codec, MaxRate, (uint)(constant ? bitRate : encoding.MaxBitRate > bitRate ? encoding.MaxBitRate : Math.Min(int.MaxValue, bitRate * 3L / 2)));
+                    Tell(codec, BufferSize, (uint)bitRate);
+                }
+                if (encoding.Care >= 0)
+                {
+                    Tell(codec, QualityAgainstSpeed, (uint)Math.Min(100, encoding.Care));
+                }
                 Tell(codec, TwoWayPictures, 0);
-                Tell(codec, KeyDistance, (uint)frameRate);
+                Tell(codec, KeyDistance, (uint)encoding.PicturesBetweenKeys(frameRate));
                 BasisWindowsMedia.Release(ref codec);
             }
 
-            void* output = PictureType(BasisWindowsMedia.H264);
+            void* output = PictureType(FormatOf(Codec));
             void* input = null;
             try
             {
                 BasisWindowsMedia.Set(output, BasisWindowsMedia.AverageBitRate, (uint)bitRate);
-                BasisWindowsMedia.Set(output, BasisWindowsMedia.Profile, 100);
+                BasisWindowsMedia.Set(output, BasisWindowsMedia.Profile, Codec == BasisVideoCodec.H264 ? 100u : 1u);
                 BasisWindowsMedia.Check(((delegate* unmanaged[Stdcall]<void*, uint, void*, uint, int>)BasisWindowsMedia.Table(transform)[16])(transform, outputStream, output, 0), "SetOutputType");
                 input = PictureType(BasisWindowsMedia.Nv12);
                 BasisWindowsMedia.Check(((delegate* unmanaged[Stdcall]<void*, uint, void*, uint, int>)BasisWindowsMedia.Table(transform)[15])(transform, inputStream, input, 0), "SetInputType");
@@ -253,12 +359,13 @@ namespace Basis
         {
             [FieldOffset(0)] public ushort Kind;
             [FieldOffset(8)] public uint Number;
+            [FieldOffset(8)] public ulong Long;
         }
 
-        private static void Tell(void* codec, Guid key, uint value)
+        private static bool Tell(void* codec, Guid key, uint value)
         {
             Variant variant = new Variant { Kind = 19, Number = value };
-            ((delegate* unmanaged[Stdcall]<void*, Guid*, Variant*, int>)BasisWindowsMedia.Table(codec)[9])(codec, &key, &variant);
+            return ((delegate* unmanaged[Stdcall]<void*, Guid*, Variant*, int>)BasisWindowsMedia.Table(codec)[9])(codec, &key, &variant) >= 0;
         }
 
         private void ReadOutputInfo()

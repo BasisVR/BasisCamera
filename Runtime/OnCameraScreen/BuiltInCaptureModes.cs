@@ -246,14 +246,7 @@ namespace Basis.HandheldCameraSystem
     {
         public override string Name => "Size";
         public override int Order => 30;
-        protected override string Describe(int width) => width switch
-        {
-            1280 => "720p",
-            1920 => "1080p",
-            2560 => "1440p",
-            3840 => "4K",
-            _ => width + "px",
-        };
+        protected override string Describe(int width) => BasisVideoMenu.SizeName(width) ?? width + "px";
         public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { label = LabelFor(camera.VideoRecordingWidth), labelKey = "camera.video.size", spriteName = "Feature/Resolution" };
         public override void Use(BasisHandHeldCamera camera)
         {

@@ -49,7 +49,7 @@ namespace Basis.Tests.Camera
                 if (Missing) throw new DllNotFoundException("mfplat.dll");
             }
 
-            public IBasisPictureEncoder OpenEncoder(int width, int height, int frameRate, int bitRate, ref int choice, out string reason)
+            public IBasisPictureEncoder OpenEncoder(int width, int height, int frameRate, in BasisVideoEncoding encoding, ref int choice, out string reason)
             {
                 reason = "too large";
                 for (; choice < Plans.Count; choice++)
@@ -61,7 +61,7 @@ namespace Basis.Tests.Camera
                 return null;
             }
 
-            public IBasisVideoContainer OpenContainer(string path, byte[] firstPicture, int width, int height, int frameRate, int bitRate, int audioSampleRate, int audioChannels)
+            public IBasisVideoContainer OpenContainer(string path, BasisVideoCodec codec, byte[] firstPicture, int width, int height, int frameRate, int bitRate, int audioSampleRate, int audioChannels)
             {
                 Files.Add(new FakeContainer(path));
                 return Files[Files.Count - 1];
@@ -74,6 +74,8 @@ namespace Basis.Tests.Camera
             private readonly Queue<(byte Bright, long Time)> inside = new Queue<(byte, long)>();
             private int pictures;
             public BasisEncodedPicture Encoded { get; set; }
+            public BasisVideoCodec Codec => BasisVideoCodec.H264;
+            public bool KeepsQuality => true;
 
             public FakeEncoder(Plan plan)
             {
@@ -210,6 +212,17 @@ namespace Basis.Tests.Camera
             Assert.AreEqual(new[] { 0, 0 }, backend.Opened.ToArray());
             Assert.AreEqual(30, Pictures("clip.mp4").Length);
             Assert.AreEqual(10, Pictures("clip_part002.mp4").Length);
+            Assert.IsNull(session.SwitchedBecause);
+        }
+
+        /// <summary>One that fails again and again does not cut the recording into many short files.</summary>
+        [Test]
+        public void AnEncoderThatKeepsFailing_GetsOneMoreChance()
+        {
+            var backend = new FakeBackend(new Plan { FailsAtPicture = 30 }, new Plan());
+            BasisEncodedVideoSession session = Record(backend, 200);
+            Assert.AreEqual(new[] { 0, 0, 1 }, backend.Opened.ToArray());
+            Assert.AreEqual(new[] { 30, 30, 140 }, new[] { Pictures("clip.mp4").Length, Pictures("clip_part002.mp4").Length, Pictures("clip_part003.mp4").Length });
             Assert.IsNull(session.SwitchedBecause);
         }
 
@@ -364,6 +377,48 @@ namespace Basis.Tests.Camera
             Assert.That(BasisWindowsMedia.Load(new PoorSystem { WithoutLibrary = "mfplat.dll" }), Is.EqualTo("mfplat.dll"));
             Assert.That(BasisWindowsMedia.Load(new PoorSystem { WithoutLibrary = "mfreadwrite.dll" }), Is.EqualTo("mfreadwrite.dll"));
             Assert.That(BasisWindowsMedia.Load(new PoorSystem { WithoutFunction = "MFTEnumEx" }), Is.EqualTo("MFTEnumEx"));
+        }
+
+        /// <summary>An encoder may answer yes to a quality and keep its own. One that says it keeps the quality must write more for a better one.</summary>
+        [Test]
+        public void WindowsOwnEncoder_FollowsTheQualityItWasGiven([Values(BasisVideoCodec.H264, BasisVideoCodec.Hevc, BasisVideoCodec.Av1)] BasisVideoCodec codec)
+        {
+            IBasisVideoBackend backend = BasisVideoFormats.Backend(BasisVideoFormat.Mkv);
+            try
+            {
+                backend.Prepare();
+            }
+            catch (System.Exception e)
+            {
+                Assert.Ignore(e.Message);
+            }
+            byte[] picture = new byte[640 * 360 * 3 / 2];
+            new System.Random(1).NextBytes(picture);
+            long[] bytes = new long[2];
+            BasisVideoQualityLevel[] levels = { BasisVideoQualityLevel.Maximum, BasisVideoQualityLevel.SmallerFiles };
+            for (int Index = 0; Index < levels.Length; Index++)
+            {
+                BasisVideoEncoding encoding = BasisVideoEncoding.Usual;
+                encoding.Codec = codec;
+                encoding.Control = BasisVideoRateControl.Quality;
+                encoding.Quantizer = BasisVideoEncoding.QuantizerOf(levels[Index]);
+                encoding.BitRate = 8000000;
+                int choice = 0, at = Index;
+                using (IBasisPictureEncoder encoder = backend.OpenEncoder(640, 360, 30, encoding, ref choice, out string _))
+                {
+                    if (encoder == null || !encoder.KeepsQuality)
+                    {
+                        Assert.Ignore("No encoder here keeps a quality.");
+                    }
+                    encoder.Encoded = (data, time, length) => bytes[at] += data.Length;
+                    for (int Frame = 0; Frame < 20; Frame++)
+                    {
+                        encoder.Encode(picture, Frame * 333333L, 333333L);
+                    }
+                    encoder.Drain();
+                }
+            }
+            Assert.That(bytes[0], Is.GreaterThan(bytes[1] * 1.2));
         }
 
         [Test]

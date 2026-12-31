@@ -282,8 +282,17 @@ public static partial class BasisCameraSettingsReadout
         Row("camera.video.length", Number(settings.videoDurationSeconds) + " s");
         Row("camera.video.frameRate", settings.videoFrameRate.ToString());
         Row("camera.video.size", settings.videoWidth + " px");
-        Row("camera.video.quality", settings.videoQuality.ToString());
+        BasisVideoRateControl control = (BasisVideoRateControl)settings.videoRateControl;
+        BasisVideoQualityLevel? level = BasisVideoEncoding.LevelOf(settings.videoQuantizer);
+        Row(BasisVideoMenu.QualityKey, control != BasisVideoRateControl.Quality ? settings.videoMegabits > 0 ? settings.videoMegabits + " Mbit/s" : settings.videoQuality.ToString()
+            : level != null ? BasisLocalization.Get(BasisVideoMenu.LevelKeys[(int)level.Value]) : settings.videoQuantizer.ToString());
         Row("camera.video.format", BasisLocalization.Get(BasisVideoFormats.NameKeys[(int)BasisVideoFormats.Sanitize(settings.videoFormat)]));
+        BasisVideoCodec codec = (BasisVideoCodec)settings.videoCodec;
+        Row(BasisVideoMenu.CodecKey, codec == BasisVideoCodec.Auto ? BasisLocalization.Get("camera.video.codec.auto") : BasisVideoMenu.CodecName(codec));
+        Row(BasisVideoMenu.ControlKey, BasisLocalization.Get(BasisVideoMenu.ControlKeys[Mathf.Clamp(settings.videoRateControl, 0, BasisVideoMenu.ControlKeys.Length - 1)]));
+        Row(BasisVideoMenu.PresetKey, BasisLocalization.Get(BasisVideoMenu.PresetKeys[Mathf.Clamp(settings.videoPreset, 0, BasisVideoMenu.PresetKeys.Length - 1)]));
+        Row(BasisVideoMenu.KeyframesKey, Number(settings.videoKeySeconds) + " s");
+        Row(BasisVideoMenu.TimingKey, BasisLocalization.Get(BasisVideoMenu.TimingKeys[settings.videoUneven ? 1 : 0]));
 
         Section("camera.photogrammetry");
         Row("camera.photogrammetry.distance", Number(settings.photogrammetryDistanceMeters) + " m");

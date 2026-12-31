@@ -8,6 +8,70 @@ using UnityEngine;
 
 namespace Basis.HandheldCameraSystem
 {
+    /// <summary>What a video is recorded as: the everyday choices of Video Recording in the settings panel. Shown while the camera makes videos.</summary>
+    internal sealed class VideoDrawer : CameraDrawerPage
+    {
+        private const int ShortColumns = 4, NamedColumns = 3;
+
+        public override string Name => "Video";
+        public override int Order => -7;
+        public override FocusableButtonState GetState(BasisHandHeldCamera camera) => new FocusableButtonState { labelKey = "camera.video", spriteName = "Mode/Video" };
+        public override bool IsAvailable(BasisHandHeldCamera camera) => camera.CaptureMode is VideoCaptureMode;
+        public override void Build(CameraDrawerContent content)
+        {
+            BasisHandHeldCamera camera = content.Camera;
+            BasisHandHeldCameraUI.CameraSettings standard = new BasisHandHeldCameraUI.CameraSettings();
+            // What a recording is made with stays as it is until it is over.
+            bool Free() => camera.VideoRecordingState == BasisCameraRecordingState.Idle;
+
+            content.AddCaption(BasisVideoMenu.SizeKey);
+            ControlDefault sizes = new ControlDefault(BasisVideoMenu.SizeKey, () => BasisVideoMenu.SizeName(camera.VideoRecordingWidth) ?? Text(camera.VideoRecordingWidth) + " px", () => BasisVideoMenu.SizeName(standard.videoWidth), () => camera.SetVideoRecordingWidth(standard.videoWidth));
+            foreach (int width in BasisCameraRecordingLimits.VideoWidthPresets)
+            {
+                string name = BasisVideoMenu.SizeName(width);
+                content.AddOption(ShortColumns, () => new FocusableButtonState { label = name, isFocused = camera.VideoRecordingWidth == width }, () => camera.SetVideoRecordingWidth(width), Free, standard: sizes);
+            }
+
+            content.AddCaption(BasisVideoMenu.RateKey);
+            ControlDefault rates = new ControlDefault(BasisVideoMenu.RateKey, () => Text(camera.VideoRecordingFrameRate), () => Text(standard.videoFrameRate), () => camera.SetVideoRecordingFrameRate(standard.videoFrameRate));
+            foreach (int rate in BasisVideoMenu.DrawerFrameRates)
+            {
+                string name = Text(rate);
+                content.AddOption(ShortColumns, () => new FocusableButtonState { label = name, isFocused = camera.VideoRecordingFrameRate == rate }, () => camera.SetVideoRecordingFrameRate(rate), Free, standard: rates);
+            }
+
+            content.AddCaption(BasisVideoMenu.QualityKey);
+            string[] levels = new string[BasisVideoEncoding.Levels];
+            for (int Index = 0; Index < levels.Length; Index++)
+            {
+                levels[Index] = BasisLocalization.Get(BasisVideoMenu.LevelKeys[Index]);
+            }
+            string own = BasisLocalization.Get(BasisVideoMenu.CustomKey);
+            BasisVideoQualityLevel usual = BasisVideoEncoding.LevelOf(standard.videoQuantizer).Value;
+            ControlDefault qualities = new ControlDefault(BasisVideoMenu.QualityKey, () => camera.VideoRecordingLevel is BasisVideoQualityLevel level ? levels[(int)level] : own, () => levels[(int)usual], () => camera.SetVideoRecordingLevel(usual));
+            for (int Index = 0; Index < levels.Length; Index++)
+            {
+                BasisVideoQualityLevel level = (BasisVideoQualityLevel)Index;
+                string name = levels[Index];
+                content.AddOption(NamedColumns, () => new FocusableButtonState { label = name, isFocused = camera.VideoRecordingLevel == level }, () => camera.SetVideoRecordingLevel(level), Free, standard: qualities);
+            }
+
+            content.AddCaption(BasisVideoMenu.FormatKey);
+            ControlDefault formats = new ControlDefault(BasisVideoMenu.FormatKey, () => NameOf(camera.VideoRecordingFormat), () => NameOf((BasisVideoFormat)standard.videoFormat), () => camera.SetVideoRecordingFormat((BasisVideoFormat)standard.videoFormat));
+            foreach (BasisVideoFormat format in new[] { BasisVideoFormat.Mkv, BasisVideoFormat.Mp4, BasisVideoFormat.Avi })
+            {
+                string name = NameOf(format);
+                content.AddOption(ShortColumns, () => new FocusableButtonState { label = name, isFocused = camera.VideoRecordingFormat == format }, () => camera.SetVideoRecordingFormat(format), Free,
+                    () => camera.VideoFormatState(format) is not (BasisVideoFormatState.NoSystemParts or BasisVideoFormatState.NoEncoder), formats);
+            }
+            string more = BasisLocalization.Get(BasisVideoMenu.MoreKey);
+            content.AddOption(ShortColumns, () => new FocusableButtonState { label = more }, BasisHandHeldCameraUI.OpenRecordingPanel);
+        }
+
+        private static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);
+        private static string NameOf(BasisVideoFormat format) => format == BasisVideoFormat.Mkv ? "MKV" : format == BasisVideoFormat.Mp4 ? "MP4" : "AVI";
+    }
+
     /// <summary>What the camera can see. The same list as Render Layers in the settings panel.</summary>
     internal sealed class LayersDrawer : CameraDrawerPage
     {

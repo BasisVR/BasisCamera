@@ -732,5 +732,17 @@ namespace Basis.Tests.Camera
             }
             Assert.Fail("The encode worker did not finish within five seconds.");
         }
+
+        /// <summary>A quality nobody has touched becomes the usual level. One that somebody chose records as it did.</summary>
+        [TestCase("{\"settingsVersion\":24,\"videoQuality\":90}", BasisVideoCodec.Auto, BasisVideoRateControl.Quality, BasisVideoPreset.Quality, 2f)]
+        [TestCase("{\"settingsVersion\":24,\"videoQuality\":75}", BasisVideoCodec.H264, BasisVideoRateControl.Variable, BasisVideoPreset.Automatic, 1f)]
+        [TestCase("{\"settingsVersion\":25,\"videoQuality\":75}", BasisVideoCodec.Auto, BasisVideoRateControl.Quality, BasisVideoPreset.Quality, 2f)]
+        [TestCase("{\"settingsVersion\":25,\"videoCodec\":2,\"videoRateControl\":2,\"videoPreset\":1,\"videoKeySeconds\":4}", BasisVideoCodec.Hevc, BasisVideoRateControl.Constant, BasisVideoPreset.Performance, 4f)]
+        public void AQualitySomebodyChoseGoesOnAsItWas(string file, BasisVideoCodec codec, BasisVideoRateControl control, BasisVideoPreset preset, float keySeconds)
+        {
+            var loaded = JsonUtility.FromJson<BasisHandHeldCameraUI.CameraSettings>(file);
+            BasisHandHeldCameraUI.MigrateSettingsForTest(loaded);
+            Assert.That(((BasisVideoCodec)loaded.videoCodec, (BasisVideoRateControl)loaded.videoRateControl, (BasisVideoPreset)loaded.videoPreset, loaded.videoKeySeconds), Is.EqualTo((codec, control, preset, keySeconds)));
+        }
     }
 }

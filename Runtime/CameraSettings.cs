@@ -18,7 +18,7 @@ public partial class BasisHandHeldCameraUI
         /// v12 added the Aim Along Track block. v14 puts the fly switch on the main menu.
         /// v19 added the styles the camera moves and turns in.
         /// </summary>
-        public const int CurrentVersion = 24;
+        public const int CurrentVersion = 25;
         public int settingsVersion = CurrentVersion;
 
         /// <summary>What other packages keep with the camera. Entries for a package that is not installed are left alone.</summary>
@@ -186,6 +186,14 @@ public partial class BasisHandHeldCameraUI
             videoWidth = 1920;
             videoQuality = 90;
             videoFormat = (int)BasisVideoFormat.Mkv;
+            videoCodec = (int)BasisVideoCodec.Auto;
+            videoRateControl = (int)BasisVideoRateControl.Quality;
+            videoQuantizer = BasisVideoEncoding.UsualQuantizer;
+            videoMegabits = 0;
+            videoPreset = (int)BasisVideoPreset.Quality;
+            videoKeySeconds = BasisVideoEncoding.UsualKeySeconds;
+            videoUneven = false;
+            videoAdvanced = false;
             videoTimeLimit = true;
             videoContinuousClips = false;
 
@@ -592,6 +600,20 @@ public partial class BasisHandHeldCameraUI
 
         /// <summary>A <see cref="BasisVideoFormat"/>. Kept as chosen even where this computer cannot write it.</summary>
         public int videoFormat;
+
+        /// <summary>A <see cref="BasisVideoCodec"/>, a <see cref="BasisVideoRateControl"/> and a <see cref="BasisVideoPreset"/>.</summary>
+        public int videoCodec, videoRateControl, videoPreset;
+
+        /// <summary>For constant quality. The named levels stand for six of these numbers.</summary>
+        public int videoQuantizer;
+
+        /// <summary>For the other rate controls. 0 goes by <see cref="videoQuality"/>, as every recording did before there were levels.</summary>
+        public int videoMegabits;
+        public float videoKeySeconds;
+        public bool videoUneven;
+
+        /// <summary>The recording page shows all it has.</summary>
+        public bool videoAdvanced;
 
         /// <summary>On, a recording stops itself after <see cref="videoDurationSeconds"/>; off, it runs until stopped.</summary>
         public bool videoTimeLimit;
