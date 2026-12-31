@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.13] - 2026-12-31
+
+- The box that shows time, format and free disk space while recording has its glass frame and round corners again.
+
 ## [0.0.12] - 2026-12-31
 
 - Videos can be recorded in HEVC and AV1 where the graphics card has an encoder for it. Auto picks the best one it is fast enough for.

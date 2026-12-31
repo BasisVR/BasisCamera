@@ -28,6 +28,7 @@ namespace Basis.HandheldCameraSystem
             _root.anchorMin = _root.anchorMax = Vector2.one;
             _facts = new SignBox(screen, _root, "Facts", 3, true, null);
             _losses = new SignBox(screen, _root, "Losses", 2, false, Warning);
+            screen.Adopt(_root);
         }
 
         internal static RecordingSigns Make(HandheldCameraScreen screen) => new RecordingSigns(screen);
